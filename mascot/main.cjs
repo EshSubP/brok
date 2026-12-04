@@ -441,7 +441,7 @@ function setupDictation() {
   try { systemPreferences.isTrustedAccessibilityClient(true); } catch {}
   setTimeout(() => spawn('open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], { stdio: 'ignore' }).on('error', () => {}), 400);
 }
-ipcMain.on('open-app', () => { spawn('open', ['-a', 'Brok Bot'], { stdio: 'ignore' }).on('error', () => {}); });
+ipcMain.on('open-app', () => AW.openMain());
 ipcMain.on('quit', () => app.quit());
 
 app.on('will-quit', () => { globalShortcut.unregisterAll(); tap?.kill(); });
