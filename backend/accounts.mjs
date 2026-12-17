@@ -53,8 +53,8 @@ function planUsage(id) {
   const bin = C.claudeBin(); if (!bin) return Promise.resolve(null);
   return new Promise(res => execFile(bin, ['-p', '/usage', '--output-format', 'json', '--no-session-persistence'], { env: env(dirOf(id)), cwd: os.tmpdir(), timeout: 30_000 }, (e, out) => {
     let text = ''; try { text = JSON.parse(out).result || ''; } catch {}
-    const v = text.split('\n').map(l => l.match(/^(.+?):\s*(\d+)% used(?:\s*·\s*resets\s*(.+))?$/)).filter(Boolean)
-      .map(m => ({ label: m[1].replace(/^Current /, '').replace(/^\w/, c => c.toUpperCase()), percent: +m[2], resets: (m[3] || '').replace(/\s*\([^)]*\)\s*$/, '') }));
+    const v = text.split('\n').map(l => l.match(/^(.+?):\s*(\d+)% used(.*)$/)).filter(Boolean)
+      .map(m => ({ label: m[1].replace(/^Current /, '').replace(/^\w/, c => c.toUpperCase()), percent: +m[2], resets: ((m[3].match(/resets\s+(.+)$/) || [])[1] || '').replace(/\s*\([^)]*\)\s*$/, '') }));
     usageCache.set(id, { at: now(), v }); res(v);
   }));
 }
@@ -96,6 +96,12 @@ export async function usage() {
   const ids = ['default', ...own(), ...(currentId() === 'legacy' ? ['legacy'] : [])];
   const out = await Promise.all(ids.map(async id => [id, (await authStatus(id)).loggedIn ? await planUsage(id) : null]));
   return Object.fromEntries(out);
+}
+export async function plan() {
+  const id = currentId(), key = keyMeta().find(k => k.id === id);
+  if (key) return { kind: 'key', limits: [] };
+  const st = await authStatus(id);
+  return { kind: 'plan', signedIn: !!st.loggedIn, limits: st.loggedIn ? (await planUsage(id)) || [] : [], out: isOut(id) };
 }
 export function menuStatus() {
   const id = currentId(), key = keyMeta().find(k => k.id === id);

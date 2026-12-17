@@ -2,7 +2,7 @@
 set -e
 root="$(cd "$(dirname "$0")" && pwd)"
 plist="$HOME/Library/LaunchAgents/local.brok.backend.plist"
-app="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$plist" 2>/dev/null || true)"
+app=""; [[ -f "$plist" ]] && app="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$plist" 2>/dev/null || true)"
 [[ -n "$app" ]] || app="$HOME/Applications/Brok.app/Contents/Resources/backend"
 if [[ ! -d "$app" ]]; then echo "installed app backend not found at: $app" >&2; exit 1; fi
 changed=0

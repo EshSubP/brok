@@ -4,6 +4,7 @@ const net = require('node:net');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const { pathToFileURL } = require('node:url');
 
 const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -70,7 +71,8 @@ function stopBackend() { app.quitting = true; if (child) { child.kill('SIGTERM')
 
 function allowMedia() {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => {
-    const local = String(details?.requestingUrl || wc.getURL()).startsWith(BASE) || /^http:\/\/127\.0\.0\.1:\d+\//.test(details?.requestingUrl || '');
+    const url = String(details?.requestingUrl || wc.getURL());
+    const local = url.startsWith(BASE) || /^http:\/\/127\.0\.0\.1:\d+\//.test(url) || url.startsWith(pathToFileURL(__dirname).href);
     cb(local && ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications'].includes(perm));
   });
 }

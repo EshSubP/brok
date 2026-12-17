@@ -192,6 +192,26 @@ function toolHtml(list) {
   return `<div class="row tools${open ? ' open' : ''}" data-tools="${esc(id)}"><div class="chipcard sum"><span class="ic">${ICON.wrench}</span>${label}</div><div class="toollist">${list.map(r => `<div class="tool ${r.b.status || ''}${shownTool.has(r.id) ? ' show' : ''}" data-tool="${esc(r.id)}"><span class="n">${esc(r.b.name)}</span><span class="s">${esc(String(r.b.summary || '').slice(0, 140))}</span>${r.b.result ? `<pre>${esc(r.b.result)}</pre>` : ''}</div>`).join('')}</div></div>`;
 }
 
+function patchRows(parts) {
+  const box = $('rows'), have = new Map();
+  for (const el of [...box.children]) if (el._k) have.set(el._k, el); else el.remove();
+  let at = box.firstChild;
+  for (const [k, html] of parts) {
+    if (!html) continue;
+    let el = have.get(k);
+    if (!el || el._h !== html) {
+      const t = document.createElement('template'); t.innerHTML = html;
+      const fresh = t.content.childElementCount === 1 ? t.content.firstElementChild : Object.assign(document.createElement('div'), { innerHTML: html });
+      fresh._k = k; fresh._h = html;
+      if (el) { if (el === at) at = fresh; el.replaceWith(fresh); have.delete(k); }
+      el = fresh;
+    }
+    have.delete(k);
+    if (el === at) at = at.nextSibling; else box.insertBefore(el, at);
+  }
+  for (const el of have.values()) el.remove();
+}
+
 let raf = 0;
 const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderChat(); }); };
 function renderChat() {
@@ -205,22 +225,22 @@ function renderChat() {
     return;
   }
   const parts = []; let group = [], lastT = 0;
-  const flush = () => { if (group.length) { parts.push(toolHtml(group)); group = []; } };
-  if (more) parts.push(`<div class="notice"><button class="btn" data-act="older">Show earlier messages</button></div>`);
+  const flush = () => { if (group.length) { parts.push(['t:' + group[0].id, toolHtml(group)]); group = []; } };
+  if (more) parts.push(['older', `<div class="notice"><button class="btn" data-act="older">Show earlier messages</button></div>`]);
   for (const k of order) {
     const r = rows.get(k), t = r.b.timestampMs || 0;
-    if (t && t - lastT > 45 * 60000 && r.b.kind !== 'tool-call') { flush(); parts.push(`<div class="stamp">${when(t)}</div>`); }
+    if (t && t - lastT > 45 * 60000 && r.b.kind !== 'tool-call') { flush(); parts.push(['s:' + k, `<div class="stamp">${when(t)}</div>`]); }
     if (t) lastT = t;
     if (r.b.kind === 'tool-call') { group.push(r); continue; }
-    flush(); parts.push(renderRow(r));
+    flush(); parts.push(['r:' + k, renderRow(r)]);
   }
   flush();
-  if (isLive(cur) && !rows.get(order[order.length - 1])?.b.isStreaming && !group.length) parts.push(`<div class="row"><div class="chipcard" style="width:auto;min-height:40px"><span class="spin"></span><span class="d">Thinking</span></div></div>`);
+  if (isLive(cur) && !rows.get(order[order.length - 1])?.b.isStreaming && !group.length) parts.push(['thinking', `<div class="row"><div class="chipcard" style="width:auto;min-height:40px"><span class="spin"></span><span class="d">Thinking</span></div></div>`]);
   const focusEl = document.activeElement, focusForm = focusEl?.closest?.('form'), focusKey = focusForm && (focusForm.dataset.form || focusForm.dataset.secret), focusName = focusEl?.name;
   const formVals = {};
   document.querySelectorAll('#rows form').forEach(f => { formVals[f.dataset.form || f.dataset.secret] = Object.fromEntries([...f.elements].filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? e.checked : e.value])); });
   const drafts = {}; document.querySelectorAll('#rows [data-draft]').forEach(t => drafts[t.closest('[data-row]').dataset.row] = t.value);
-  $('rows').innerHTML = parts.join('');
+  patchRows(parts);
   document.querySelectorAll('#rows form').forEach(f => { const v = formVals[f.dataset.form || f.dataset.secret]; if (v) for (const e of f.elements) if (e.name in v) e.type === 'checkbox' ? e.checked = v[e.name] : e.value = v[e.name]; });
   document.querySelectorAll('#rows [data-draft]').forEach(t => { const k = t.closest('[data-row]').dataset.row; if (k in drafts) t.value = drafts[k]; });
   if (focusKey && focusName) document.querySelector(`#rows form[data-form="${focusKey}"], #rows form[data-secret="${focusKey}"]`)?.elements[focusName]?.focus();
@@ -229,6 +249,7 @@ function renderChat() {
 
 function renderTop() {
   const a = byId(cur), tb = $('topbar'), tr = $('topright');
+  tb.classList.toggle('drag', view === 'chat');
   if (view !== 'chat' || !a) { tb.innerHTML = ''; tr.innerHTML = ''; return; }
   const live = isLive(cur);
   tb.innerHTML = `<button class="ident" id="identBtn">${face(a)}<span>${esc(a.name)}</span>${live ? '<span class="working"><i></i>Working</span>' : ''}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>`
@@ -237,13 +258,14 @@ function renderTop() {
   tr.innerHTML = (a.room ? '' : r('computer', ICON.screen, a.name + "'s computer")) + r('info', ICON.info, 'About ' + a.name);
 }
 
+const dictating = () => !!window.Dictate?.active();
 function renderComposer() {
   const a = byId(cur), live = isLive(cur), has = $('input').value.trim() || pending.length, send = $('send');
   $('input').placeholder = 'Message ' + (a?.name || 'Brok');
-  if (rec) { send.className = 'cb rec'; send.innerHTML = ICON.stop; send.title = 'Stop recording'; return; }
-  send.className = 'cb white';
-  send.innerHTML = has ? ICON.up : live ? ICON.stop : ICON.mic;
-  send.title = has ? 'Send' : live ? 'Stop' : 'Speak';
+  const stops = live && !has && !dictating();
+  send.innerHTML = stops ? ICON.stop : ICON.up;
+  send.title = stops ? 'Stop' : 'Send';
+  send.disabled = !stops && !has;
   const mb = $('modelBtn');
   if (model && !a?.room) { mb.hidden = false; const label = model.main ? (model.apiModel ? model.apiModel.replace(/^claude-/, '').replace(/-\d.*$/, '').replace(/^\w/, c => c.toUpperCase()) : 'Fast') : (model.model || model.fallback); mb.innerHTML = `${esc(label.charAt(0).toUpperCase() + label.slice(1))}${model.main ? '' : ICON.chev}`; }
   else mb.hidden = true;
@@ -273,10 +295,11 @@ const drafts = JSON.parse(localStorage.getItem('brokDrafts') || '{}');
 const saveDraft = () => { if (!cur) return; const v = $('input').value; if (v.trim()) drafts[cur] = v; else delete drafts[cur]; localStorage.setItem('brokDrafts', JSON.stringify(drafts)); };
 
 function showChat() { $('page').className = ''; $('page').innerHTML = ''; $('chatWrap').style.display = 'flex'; }
-function showPage(cls = '') { closeSide(); $('chatWrap').style.display = 'none'; $('page').className = 'show ' + cls; renderList(); renderTop(); }
+function showPage(cls = '') { if (dictating()) Dictate.leave(); saveDraft(); closeSide(); $('chatWrap').style.display = 'none'; $('page').className = 'show ' + cls; renderList(); renderTop(); }
 
 async function openAgent(id) {
   if (!byId(id)) id = S.main;
+  if (dictating()) Dictate.leave();
   saveDraft(); view = 'chat'; cur = id; unseen.delete(id); rows = new Map(); order = []; openTools = new Set(); picked = {}; model = null;
   showChat(); localStorage.setItem('brokCur', id);
   $('input').value = drafts[id] || ''; grow();
@@ -315,7 +338,7 @@ function connect() {
     const { agentId, running, handoff } = JSON.parse(e.data);
     S.live = S.live.filter(x => x !== agentId); if (running) S.live.push(agentId);
     if (handoff) S.handoffs[agentId] = handoff; else delete S.handoffs[agentId];
-    renderList(); if (agentId === cur) { renderTop(); renderComposer(); schedule(); }
+    renderList(); if (agentId === cur) { renderTop(); renderComposer(); schedule(); } if (agentId === TO.id) drawTakeover();
   });
   es.addEventListener('roster', () => refresh());
   es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if ((view === 'tasks' || view === 'routines') && families.some(f => /task|automation/i.test(f))) openPage(view); });
@@ -323,11 +346,20 @@ function connect() {
   es.addEventListener('hello', () => { if (connect.seen) { refresh(); if (view === 'chat' && cur) openAgent(cur); } connect.seen = true; });
 }
 
+let sending = false;
 async function send() {
+  if (sending) return;
+  if (!dictating()) return sendNow();
+  sending = true;
+  const chat = cur;
+  try { if (await Dictate.stop() && cur === chat && view === 'chat') await sendNow(); } finally { sending = false; }
+}
+async function sendNow() {
   const box = $('input'), text = box.value.trim();
-  if (!text && !pending.length) { if (isLive(cur)) await api('interrupt', { agentId: cur }).catch(e => toast(e.message)); else mic(); return; }
+  if (!text && !pending.length) { if (isLive(cur)) await api('interrupt', { agentId: cur }).catch(e => toast(e.message)); return; }
   if (pending.some(p => !p.path)) return toast('Wait for the files to finish uploading');
   const attachments = pending.map(p => ({ path: p.path, name: p.name }));
+  Dictate.sent(text);
   box.value = ''; pending = []; delete drafts[cur]; saveDraft(); drawChips(); grow(); renderComposer();
   try { await api('send', { agentId: cur, text, attachments }); } catch (e) { toast(e.message); box.value = text; renderComposer(); }
 }
@@ -344,24 +376,6 @@ async function addFiles(files) {
   }
 }
 const grow = () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(220, t.scrollHeight) + 'px'; };
-
-let rec = null;
-async function mic() {
-  if (rec) { rec.stop(); return; }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mr = new MediaRecorder(stream), chunks = [];
-    mr.ondataavailable = e => chunks.push(e.data);
-    mr.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop()); rec = null; renderComposer();
-      const blobA = new Blob(chunks, { type: mr.mimeType }); if (blobA.size < 2000) return;
-      const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(blobA); });
-      try { const j = await api('transcribe', { audio: b64, mime: mr.mimeType }); const t = $('input'); t.value = (t.value ? t.value + ' ' : '') + (j.text || '').trim(); grow(); renderComposer(); t.focus(); }
-      catch { toast('Voice needs an ElevenLabs key or on device Whisper, set up in Settings'); }
-    };
-    mr.start(); rec = mr; renderComposer();
-  } catch { toast('Brok needs microphone access for voice'); }
-}
 
 function popMenu(anchor, html, align = 'left') {
   const m = $('menu'); m.innerHTML = html; m.classList.add('show');
@@ -381,39 +395,91 @@ function modelMenu(anchor) {
   popMenu(anchor, `<div class="lbl">Brain for ${esc(byId(cur).name)}</div>${opt('', 'Default', model.fallback)}${opt('opus', 'Opus', 'smartest')}${opt('sonnet', 'Sonnet', 'balanced')}${opt('haiku', 'Haiku', 'fastest, lightest')}`, 'right');
 }
 
-function closeSide() { sideMode = null; $('side').className = ''; $('sideBody').innerHTML = ''; renderTop(); }
+const viewUrl = u => u + '&view_only=1';
+const TO = { id: null };
+function drawTakeover() {
+  const a = byId(TO.id); if (!a) return;
+  const ho = S.handoffs[a.id], live = isLive(a.id) && !ho;
+  $('toFace').innerHTML = face(a); $('toName').textContent = `You're using ${a.name}'s computer`;
+  $('toNote').textContent = ho ? ho.instruction : live ? `${a.name} is still working and may move things too.` : '';
+  $('toActs').innerHTML = (live ? `<button class="btn" data-act="takeover-stop">Stop ${esc(a.name)}</button>` : '') + `<button class="btn pri" data-act="takeover-end">${ho ? "I'm done" : 'Hand back'}</button>`;
+}
+async function openTakeover(id = cur) {
+  const a = byId(id); if (!a || a.room) return;
+  TO.id = id; $('takeover').className = 'open'; drawTakeover();
+  const keepAwake = () => api('box-hold', { agentId: id }).catch(() => {});
+  clearInterval(TO.awake); TO.awake = setInterval(keepAwake, 45_000); keepAwake();
+  const body = $('toBody'); body.innerHTML = `<div class="wake"><span>Waking up…</span></div>`;
+  try {
+    const st = await api('box', { agentId: id, wake: true }); if (TO.id !== id) return;
+    if (!st?.vncUrl) { body.innerHTML = `<div class="wake"><span>${esc(a.name)} works directly on your computer. Start Docker Desktop to give each Bot its own computer.</span></div>`; return; }
+    body.innerHTML = `<iframe src="${esc(st.vncUrl)}" allow="clipboard-read; clipboard-write"></iframe>`;
+    const f = body.querySelector('iframe'); f.addEventListener('load', () => f.focus()); f.focus();
+  } catch (e) { body.innerHTML = `<div class="wake"><span>${esc(e.message)}</span></div>`; }
+}
+async function endTakeover() {
+  const id = TO.id, ho = S.handoffs[id];
+  clearInterval(TO.awake); TO.id = null; $('takeover').className = ''; $('toBody').innerHTML = '';
+  if (ho) await api('handoff-end', { agentId: id, requestId: ho.requestId });
+  if (sideMode === 'computer' && cur === id) { delete $('sideBody').dataset.for; openSide('computer'); }
+}
+
+function closeSide() { sideMode = null; $('side').className = ''; $('sideBody').innerHTML = ''; delete $('sideBody').dataset.for; renderTop(); }
+const SIDE_TABS = [['info', 'Details'], ['library', 'Library'], ['computer', 'Computer']];
+function movePill(snap) {
+  const bar = $('sideBody').querySelector('.t-tabs'); if (!bar) return;
+  const on = bar.querySelector('[aria-selected="true"]'), pill = bar.querySelector('.t-tabs-pill'); if (!on) return;
+  if (snap) { pill.style.transition = 'none'; }
+  pill.style.transform = `translateX(${on.offsetLeft}px)`; pill.style.width = on.offsetWidth + 'px';
+  if (snap) { pill.offsetWidth; pill.style.transition = ''; }
+}
+const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const fmtWhen = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 async function openSide(mode) {
   if (view !== 'chat') return;
-  sideMode = mode; const sd = $('side'), body = $('sideBody'), a = byId(cur);
-  sd.className = 'open' + (mode === 'computer' ? ' wide' : ''); renderTop();
+  const a = byId(cur); if (a.room) mode = 'info';
+  sideMode = mode; const sd = $('side'), body = $('sideBody');
+  sd.className = 'open' + (mode === 'computer' && sd.classList.contains('wide') ? ' wide' : ''); renderTop();
+  $('sideTitle').textContent = '';
+  const fresh = body.dataset.for !== cur;
+  if (fresh) {
+    body.dataset.for = cur;
+    body.innerHTML = `<div class="bothead">${face(a, 's64')}<b>${esc(a.name)}</b>${a.room ? '' : `<div class="t-tabs" role="tablist"><span class="t-tabs-pill" aria-hidden="true"></span>${SIDE_TABS.map(([k, l]) => `<button class="t-tab" role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join('')}</div>`}</div><div id="tabBody"></div>`;
+  }
+  body.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === mode)));
+  movePill(fresh);
+  const tb = $('tabBody');
   if (mode === 'computer') {
-    $('sideTitle').textContent = a.name + "'s computer"; body.style.padding = '0';
-    body.innerHTML = '<div class="notice" style="margin-top:40px">Waking the computer…</div>';
+    tb.innerHTML = `<div class="screen"><div class="wake">${face(a, 's32')}<span>Waking up…</span></div></div><div class="cap">${esc(a.name)}'s screen</div>`;
     try {
-      const st = await api('box', { agentId: cur, wake: true }); if (sideMode !== 'computer') return;
-      body.innerHTML = st?.vncUrl ? `<iframe src="${esc(st.vncUrl)}" allow="clipboard-read; clipboard-write"></iframe>` : '<div class="notice" style="margin:40px 20px">This Bot works directly on your computer. Start Docker Desktop to give each Bot its own computer.</div>';
-    } catch (e) { body.innerHTML = `<div class="notice">${esc(e.message)}</div>`; }
+      const st = await api('box', { agentId: cur, wake: true }); if (sideMode !== 'computer' || body.dataset.for !== a.id) return;
+      tb.querySelector('.screen').innerHTML = st?.vncUrl ? `<iframe src="${esc(viewUrl(st.vncUrl))}" tabindex="-1"></iframe>` : `<div class="wake"><span>${esc(a.name)} works directly on your computer. Start Docker Desktop to give each Bot its own computer.</span></div>`;
+      if (st?.vncUrl) tb.querySelector('.cap').insertAdjacentHTML('afterend', `<div class="toacts"><button class="btn pri" data-act="takeover">Take over</button></div>`);
+    } catch (e) { tb.querySelector('.screen').innerHTML = `<div class="wake"><span>${esc(e.message)}</span></div>`; }
     return;
   }
-  body.style.padding = '';
-  if (mode === 'info') {
-    $('sideTitle').textContent = 'About ' + a.name;
-    const skills = a.room ? { skills: [] } : await api('skills', { agentId: cur }).catch(() => ({ skills: [] }));
-    body.innerHTML = `<div style="text-align:center;margin:6px 0 18px">${face(a, 's64').replace('class="face s64"', 'class="face s64" style="margin:0 auto"')}</div>
-      <div class="field"><label>Name</label><input id="eName" value="${esc(a.name)}"></div>
-      <div class="field"><label>What it does</label><input id="ePurpose" value="${esc(a.purpose)}"></div>
-      ${a.room ? '' : `<div class="field"><label>Instructions</label><textarea id="eDesc">${esc(a.description)}</textarea></div>
-      <div class="field"><label>Face</label><div id="aboutPick"></div></div>`}
-      <div style="display:flex;gap:8px;margin:4px 0 22px"><button class="btn pri" data-act="save-bot">Save</button>${a.id === S.main ? '' : `<button class="btn red" data-act="delete-bot">Delete</button>`}</div>
-      ${skills.skills?.length ? `<div class="group"><div class="lbl">Skills</div>${skills.skills.map(s => `<div class="line"><div class="nm"><b>${esc(s.name)}</b><small>${esc(s.description)}</small></div></div>`).join('')}</div>` : ''}`;
-    aboutSel = { shape: SHAPES.includes(a.shape) ? a.shape : 'pebble', color: colorOf(a) || (a.id === S.main ? 'magenta' : 'blue') };
-    const ap = $('aboutPick'); if (ap) { ap.innerHTML = facePicker(aboutSel); ap.onclick = e => { const b = e.target.closest('[data-shape],[data-pick-color]'); if (!b) return; if (b.dataset.shape) aboutSel.shape = b.dataset.shape; else aboutSel.color = b.dataset.pickColor; ap.innerHTML = facePicker(aboutSel); }; }
+  if (mode === 'library') {
+    tb.innerHTML = '<div class="notice">Loading…</div>';
+    const { files } = await api('bot-files', { agentId: cur }).catch(() => ({ files: [] })); if (sideMode !== 'library' || body.dataset.for !== a.id) return;
+    tb.innerHTML = files.length ? `<div class="libl">${files.map(f => `<button class="lib path" data-path="${esc(f.path)}" title="Click to open, Command click to show in Finder">${f.image ? `<img src="${esc(fileUrl(f.path))}" alt="" loading="lazy">` : `<span class="ic">${ICON.file}</span>`}<span class="nm"><b>${esc(f.name)}</b><small>${fmtWhen(f.at)} · ${fmtSize(f.size)}</small></span></button>`).join('')}</div>`
+      : `<div class="notice" style="margin-top:24px">Nothing here yet. Files ${esc(a.name)} makes will show up here.</div>`;
+    return;
   }
+  const skills = a.room ? { skills: [] } : await api('skills', { agentId: cur }).catch(() => ({ skills: [] }));
+  if (sideMode !== 'info' || body.dataset.for !== a.id) return;
+  tb.innerHTML = `<div class="field"><label>Name</label><input id="eName" value="${esc(a.name)}"></div>
+    <div class="field"><label>What it does</label><input id="ePurpose" value="${esc(a.purpose)}"></div>
+    ${a.room ? '' : `<div class="field"><label>Instructions</label><textarea id="eDesc">${esc(a.description)}</textarea></div>
+    <div class="field"><label>Face</label><div id="aboutPick"></div></div>`}
+    <div style="display:flex;gap:8px;margin:4px 0 22px"><button class="btn pri" data-act="save-bot">Save</button>${a.id === S.main ? '' : `<button class="btn red" data-act="delete-bot">Delete</button>`}</div>
+    ${skills.skills?.length ? `<div class="group"><div class="lbl">Skills</div>${skills.skills.map(s => `<div class="line"><div class="nm"><b>${esc(s.name)}</b><small>${esc(s.description)}</small></div></div>`).join('')}</div>` : ''}`;
+  aboutSel = { shape: SHAPES.includes(a.shape) ? a.shape : 'pebble', color: colorOf(a) || (a.id === S.main ? 'magenta' : 'blue') };
+  const ap = $('aboutPick'); if (ap) { ap.innerHTML = facePicker(aboutSel); ap.onclick = e => { const b = e.target.closest('[data-shape],[data-pick-color]'); if (!b) return; if (b.dataset.shape) aboutSel.shape = b.dataset.shape; else aboutSel.color = b.dataset.pickColor; ap.innerHTML = facePicker(aboutSel); }; }
 }
 
 async function openPage(k, opts = {}) {
   view = k; const p = $('page');
-  if (k === 'brain' || k === 'inbox') { showPage('frame-page'); p.innerHTML = `<iframe src="${k === 'brain' ? '/brok/brain-page' : '/brok/inbox-page'}"></iframe>`; if (k === 'brain') view = 'brain'; return; }
+  if (k === 'brain' || k === 'inbox') { showPage('frame-page'); p.innerHTML = `<iframe src="${k === 'brain' ? '/brok/brain-page' : '/brok/inbox-page' + (opts.item ? '?open=' + encodeURIComponent(opts.item) : '')}"></iframe>`; if (k === 'brain') view = 'brain'; return; }
   if (k === 'settings') return openSettings(opts.path);
   showPage();
   if (k === 'meeting') return meetPage();
@@ -453,6 +519,7 @@ const SETTINGS = [
   ['Brain', '/brok/setup', 'brain'],
   ['Accounts', '/brok/setup?view=accounts', 'key'],
   ['Bots', '/brok/bots-page', 'smile'],
+  ['Usage', '/brok/usage-page', 'gauge'],
   ['Inbox', '/brok/inbox-page', 'check'],
   ['Backup', '/brok/backup-page', 'shield'],
   ['Plugins', '/brok/plugins-page', 'plug'],
@@ -479,7 +546,7 @@ async function openSettings(path) {
   closeMenu();
   path = path || 'general';
   let m = $('modal');
-  if (!m.querySelector('.setdlg')) m = modal(`<div class="setdlg"><nav>${SETTINGS.map(([n, p, ic]) => `<button class="sitem" data-set="${p}">${SICON[ic]}<span>${n}</span></button>`).join('')}</nav><div class="sbody" id="sbody"></div><button class="round sclose" data-act="close" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`);
+  if (!m.classList.contains('show') || !m.querySelector('.setdlg')) m = modal(`<div class="setdlg"><nav>${SETTINGS.map(([n, p, ic]) => `<button class="sitem" data-set="${p}">${SICON[ic]}<span>${n}</span></button>`).join('')}</nav><div class="sbody" id="sbody"></div><button class="round sclose" data-act="close" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`);
   m.classList.add('dim');
   m.querySelectorAll('.sitem').forEach(b => b.classList.toggle('on', b.dataset.set === path));
   const body = $('sbody');
@@ -589,8 +656,13 @@ async function meetFinish() {
   toast('Brok is writing your meeting notes'); openAgent(S.main);
 }
 
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data?.brok) return;
+  if (e.data.brok === 'open-agent' && byId(e.data.id)) openAgent(e.data.id);
+});
+
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-task-done],[data-routine],[data-routine-run],[data-pref],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
+  const t = e.target.closest('[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-task-done],[data-routine],[data-routine-run],[data-pref],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
   if (!e.target.closest('#menu') && !e.target.closest('#identBtn') && !e.target.closest('#modelBtn')) closeMenu();
   if (!t) { if (e.target.id === 'modal') closeModal(); return; }
   if (t.closest('#menu')) closeMenu();
@@ -604,6 +676,7 @@ document.addEventListener('click', async e => {
     if (t.dataset.openAgent) return openAgent(t.dataset.openAgent);
     if (t.dataset.sug) { $('input').value = t.dataset.sug; grow(); return send(); }
     if (t.dataset.unchip) { pending.splice(+t.dataset.unchip, 1); drawChips(); renderComposer(); return; }
+    if (t.dataset.tab) return openSide(t.dataset.tab);
     if (t.dataset.side) { if (view !== 'chat') await openAgent(cur || S.main); return sideMode === t.dataset.side ? closeSide() : openSide(t.dataset.side); }
     if (t.dataset.page) return openPage(t.dataset.page, { agentId: t.dataset.for });
     if (t.dataset.set) return openSettings(t.dataset.set);
@@ -621,12 +694,14 @@ document.addEventListener('click', async e => {
     if (act === 'mobile') { closeMenu(); return toast('Brok for your phone is coming soon'); }
     if (act === 'older') return older();
     if (act === 'new-room') return newRoom();
-    if (act === 'computer') return openSide('computer');
+    if (act === 'computer' || act === 'takeover') return openTakeover(cur);
+    if (act === 'takeover-end') return endTakeover();
+    if (act === 'takeover-stop') { await api('interrupt', { agentId: TO.id }); return; }
     if (act === 'meet-start') return meetStart();
     if (act === 'meet-stop') return meetStop();
     if (act === 'meet-clear') { MEET.text = []; MEET.started = 0; return meetPage(); }
-    if (act === 'fresh') { if (confirm('Start a new conversation? The Bot keeps its memories and skills, but this chat is cleared.')) { await api('fresh', { agentId: cur }); openAgent(cur); } return; }
-    if (act === 'approve') { t.disabled = true; await api('approve', { requestId: t.dataset.req, resolution: +t.dataset.res }); return; }
+    if (act === 'fresh') { if (confirm('Start a new conversation? The Bot keeps its personality, habits, memories and skills, but this chat is cleared.')) { await api('fresh', { agentId: cur }); openAgent(cur); } return; }
+    if (act === 'approve') { t.disabled = true; try { await api('approve', { requestId: t.dataset.req, resolution: +t.dataset.res }); } catch (e) { t.disabled = false; throw e; } return; }
     if (act === 'answer') { await api('widget', { agentId: cur, entryId: row, value: t.dataset.val }); return; }
     if (act === 'pick') { const s = picked[row] ||= []; const v = t.dataset.val; s.includes(v) ? s.splice(s.indexOf(v), 1) : s.push(v); t.classList.toggle('picked'); return; }
     if (act === 'answer-multi') { const v = (picked[row] || []).join(', '); if (!v) return toast('Pick at least one'); await api('widget', { agentId: cur, entryId: row, value: v }); return; }
@@ -663,7 +738,7 @@ $('newBtn').onclick = newBot;
 $('meBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : meMenu($('meBtn')); };
 $('connectBtn').onclick = () => openSettings('/brok/plugins-page');
 $('send').onclick = send;
-$('attach').onclick = () => $('file').click();
+$('attach').onclick = () => dictating() ? Dictate.cancel() : $('file').click();
 $('modelBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : modelMenu($('modelBtn')); };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('sideClose').onclick = closeSide;
@@ -677,6 +752,7 @@ addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').c
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('drop').classList.remove('show'); if (view === 'chat' && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
 addEventListener('keydown', e => {
+  if (e.key === 'Escape' && TO.id) return;
   if (e.key === 'Escape') { if ($('modal').classList.contains('show')) closeModal(); else if ($('menu').classList.contains('show')) closeMenu(); else if (searchHits || query) endSearch(); else if (sideMode) closeSide(); }
   if (e.metaKey && e.key === 'k') { e.preventDefault(); startSearch(); }
   if (e.metaKey && e.key === 'n') { e.preventDefault(); newBot(); }
@@ -698,6 +774,7 @@ $('q').addEventListener('input', e => {
   await refresh();
   const status = await get('/brok/status').catch(() => ({}));
   connect();
-  if (status.needsSetup) return openSettings('/brok/setup');
-  openAgent(localStorage.getItem('brokCur') || S.main);
+  if (status.needsSetup) { window.brokReady = true; return openSettings('/brok/setup'); }
+  await openAgent(localStorage.getItem('brokCur') || S.main);
+  window.brokReady = true;
 })();

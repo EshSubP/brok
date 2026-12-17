@@ -4,6 +4,7 @@ import * as CTL from './control.mjs';
 import * as TEAMS from './teams.mjs';
 import * as PL from './plugins.mjs';
 import * as P from './platform.mjs';
+import * as SI from './speakin.mjs';
 
 const str = d => ({ type: 'string', description: d });
 const isMain = a => a === db.settings.mainAgentId;
@@ -11,6 +12,9 @@ const findBot = q => db.agents[q] || Object.values(db.agents).find(b => b.name.t
 const leadOnly = 'Only Brok, the team lead, can do this. Ask Brok with message_bot.';
 
 export const TOOLS = [
+  { name: 'set_dictation_language', description: 'Choose the language the user\'s dictation is typed in. They hold Option and speak English, and Brok types it in that language in any app, until it is set back to English. Use it whenever the user says they want to dictate, type or write in another language from now on, or that what they say should be converted into it (for example "I will dictate in Chinese now"), and when they want to go back to normal or English. It only changes dictation: keep talking to the user in English. If they did not name a language, ask which one. Afterwards tell them in one short sentence to hold Option and speak English. Not for translating one piece of text.',
+    inputSchema: { type: 'object', required: ['language'], properties: { language: str('Language name in English, for example Chinese; English turns it off') } },
+    run: (a, x) => { if (!isMain(a)) return leadOnly; const r = SI.pick(x.language); return r.switched ? r.message : `Brok cannot dictate in ${x.language}. Supported: ${SI.supported.join(', ')}.`; } },
   { name: 'pause_bot', description: 'Pause a Bot (stops what it is doing now and keeps it from starting anything, including routines) or every Bot at once, for example when the user wants to save usage or stop all work for now. Brok itself stays on so the user can ask to resume. Only Brok, the team lead, can do this.',
     inputSchema: { type: 'object', properties: { bot: str('Bot name or id; leave out to pause every Bot') } },
     run: (a, x) => { if (!isMain(a)) return leadOnly; if (!x.bot) return CTL.pause(); const b = findBot(x.bot); if (!b) return `No Bot called ${x.bot}.`; if (isMain(b.id)) return 'Brok cannot pause itself.'; return CTL.pause(b.id); } },

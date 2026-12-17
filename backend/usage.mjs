@@ -25,7 +25,7 @@ export const SOURCES = { user: 1, automation: 2, agent: 3, group: 4, other: 5 };
 export function sourceOf(text, fresh) {
   if (fresh) return 'automation';
   if (text.startsWith('[Task from your fellow Bot')) return 'agent';
-  if (text.startsWith('[Brok reflection]') || text.startsWith('[Brok system] You were just created')) return 'other';
+  if (text.startsWith('[Brok reflection]') || text.startsWith('[Brok handover]') || text.startsWith('[Brok system] You were just created')) return 'other';
   return 'user';
 }
 
@@ -107,4 +107,17 @@ export function backfill() {
   for (const r of db.usage) r.costUsd = +r.costUsd.toFixed(6);
   db.usageBackfilled = true; save();
   return n;
+}
+
+export function summary(days = 30) {
+  const end = dayKey(now()) + DAY, start = end - days * DAY, out = new Map();
+  for (let d = start; d < end; d += DAY) out.set(d, { day: d, bots: {}, botRuns: {}, sources: {}, runs: 0, tokens: 0 });
+  for (const r of db.usage ?? []) {
+    const row = out.get(dayKey(r.at)); if (!row) continue;
+    row.bots[r.agentId] = (row.bots[r.agentId] || 0) + r.costUsd;
+    row.botRuns[r.agentId] = (row.botRuns[r.agentId] || 0) + 1;
+    row.sources[r.source || 'other'] = (row.sources[r.source || 'other'] || 0) + r.costUsd;
+    row.runs++; row.tokens += (r.input || 0) + (r.output || 0) + (r.cacheRead || 0) + (r.cacheWrite || 0) + (r.tokens || 0);
+  }
+  return [...out.values()];
 }

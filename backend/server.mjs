@@ -26,7 +26,7 @@ export const handlerCount = () => handlers.size;
 export const USER = { sub: 'user_brok_local', email: 'me@brok.local', name: 'Me' };
 export { log };
 let COMPAT = null;
-const bigJson = o => JSON.stringify(o ?? {}, (k, v) => typeof v === 'bigint' ? Number(v) : v instanceof Uint8Array ? Buffer.from(v).toString('base64') : v);
+const bigJson = o => JSON.stringify(o ?? {}, function (k, v) { const raw = this[k]; return typeof v === 'bigint' ? Number(v) : raw instanceof Uint8Array ? Buffer.from(raw).toString('base64') : v; });
 async function serveJsonRpc(res, body, short) {
   const fn = handlers.get(short);
   if (!fn) { res.writeHead(404); return res.end(); }
@@ -44,7 +44,7 @@ async function brokRoute(req, res, p, body) {
   const isPost = req.method === 'POST' && (req.headers['content-type'] || '').includes('application/json');
   const input = isPost ? JSON.parse(body.toString() || '{}') : {};
   try {
-    if (p === '/brok/app' || p.startsWith('/brok/app/') || p === '/brok/app.js' || p === '/brok/faces.js') return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
+    if (p === '/brok/app' || p.startsWith('/brok/app/') || ['/brok/app.js', '/brok/faces.js', '/brok/voice.js', '/brok/dictate.js'].includes(p)) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
     if (p === '/brok/status') return json({ ...C.status(), box: await (await import('./box.mjs')).info() });
     if (p === '/brok/setup') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./setup.html', import.meta.url))); }
     if (p === '/brok/dropdown.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./dropdown.js', import.meta.url))); }
@@ -56,9 +56,10 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/accounts') return json(await (await import('./accounts.mjs')).list());
     if (p === '/brok/bots') { const { db } = await import('./store.mjs'); const AC = await import('./accounts.mjs');
       const CTL = await import('./control.mjs');
-      return json({ defaultModel: C.get().botModel || '', main: db.settings.mainAgentId, accounts: await AC.choices(), pausedAll: CTL.pausedAll(), caps: CTL.caps(),
+      const BX = await import('./box.mjs');
+      return json({ box: BX.budget(), defaultModel: C.get().botModel || '', main: db.settings.mainAgentId, accounts: await AC.choices(), pausedAll: CTL.pausedAll(), caps: CTL.caps(),
         bots: Object.values(db.agents).filter(a => a.kind !== 2).map(a => ({ id: a.id, name: a.name, purpose: a.purpose || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', model: a.model || '', account: a.account || '', access: a.access || '', notify: a.notify || 'all',
-          paused: CTL.pausedIds().includes(a.id), cap: CTL.caps().bots[a.id] || { day: 0, month: 0 }, spent: CTL.botSpent(a.id), blockedTools: a.blockedTools || [] })) }); }
+          paused: CTL.pausedIds().includes(a.id), cap: CTL.caps().bots[a.id] || { day: 0, month: 0 }, spent: CTL.botSpent(a.id), blockedTools: a.blockedTools || [], logins: a.privateLogins ? 'private' : 'shared' })) }); }
     if (p === '/brok/plugins') { const PL = await import('./plugins.mjs'); const GW = await import('./gateway.mjs'); const { db } = await import('./store.mjs');
       const L = PL.launchers();
       return json({ servers: PL.list(), keys: GW.keyState(), bots: Object.values(db.agents).filter(a => a.kind !== 2).map(a => ({ id: a.id, name: a.name })), cli: L.cli, mcp: L.mcp, onPath: L.onPath }); }
@@ -66,23 +67,35 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/media') { const M = await import('./media.mjs'); return json(M.state()); }
     if (p === '/brok/media-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./media.html', import.meta.url))); }
     if (p === '/brok/plugins-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./plugins.html', import.meta.url))); }
+    if (p === '/brok/usage-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./usage.html', import.meta.url))); }
+    if (p === '/brok/usage-data') { const U = await import('./usage.mjs'); const { db } = await import('./store.mjs');
+      const days = [7, 30, 90].includes(Number(new URL(req.url, 'http://x').searchParams.get('days'))) ? Number(new URL(req.url, 'http://x').searchParams.get('days')) : 30;
+      const bots = Object.values(db.agents).filter(a => a.kind !== 2).map((a, i) => ({ id: a.id, name: a.name, color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', order: i }));
+      return json({ days: U.summary(days), bots, main: db.settings.mainAgentId }); }
+    if (p === '/brok/usage-plan') return json(await (await import('./accounts.mjs')).plan());
     if (p === '/brok/bots-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./bots.html', import.meta.url))); }
     if (p === '/brok/backups') { const B = await import('./backup.mjs'); const { db } = await import('./store.mjs'); return json({ backups: B.list().map(({ path: _, ...b }) => b), last: db.lastAutoBackup || 0 }); }
     if (p === '/brok/soon') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./soon.html', import.meta.url))); }
     if (p === '/brok/backup-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./backup.html', import.meta.url))); }
-    if (p === '/brok/inbox') { const IN = await import('./inbox.mjs'); const AT = await import('./attention.mjs'); return json({ items: IN.list(), needs: AT.listPending() }); }
+    if (p === '/brok/inbox') { const IN = await import('./inbox.mjs'); const AT = await import('./attention.mjs'); return json({ items: IN.list(), needs: [...AT.listPending(), ...(await import('./memory.mjs')).pendingItems()] }); }
     if (p === '/brok/brain') { const BR = await import('./brain.mjs'); return json(BR.graph()); }
     if (p === '/brok/brain/live') { const BR = await import('./brain.mjs'); const E = await import('./engine.mjs'); return json(BR.live(new URL(req.url, 'http://x').searchParams.get('since'), E.runningIds())); }
     if (p === '/brok/brain/ask') { const BR = await import('./brain.mjs'); return json(await BR.ask(input.q)); }
-    if (p === '/brok/brain-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./brain.html', import.meta.url))); }
-    if (p === '/brok/inbox-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./inbox.html', import.meta.url))); }
+    if (p === '/brok/brain-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(new URL('./brain.html', import.meta.url))); }
+    if (p === '/brok/inbox-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(new URL('./inbox.html', import.meta.url))); }
     if (p === '/brok/accounts-usage') return json(await (await import('./accounts.mjs')).usage());
     if (p === '/brok/providers') return json((await import('./apiagent.mjs')).PROVIDERS);
-    if (p === '/brok/stt-token') return json({ token: await (await import('./elevenlabs.mjs')).realtimeToken().catch(() => '') });
+    if (p === '/brok/stt-token') return json({ token: await (await import('./elevenlabs.mjs')).realtimeToken().catch(() => ''), keyterms: (await import('./vocab.mjs')).terms(new URL(req.url, 'http://x').searchParams.get('agent') || ''), relaxed: (await import('./polish.mjs')).savedStyles().messages === 'very casual' });
     if (p === '/brok/alerts') return json({ alerts: (await import('./mcp.mjs')).recentAlerts(new URL(req.url, 'http://x').searchParams.get('after')), unread: (await import('./inbox.mjs')).unread() });
+    if (p === '/brok/notch') return json((await import('./notch.mjs')).state());
     if (p === '/brok/pending') return json({ pending: [...(await import('./attention.mjs')).listPending(), ...(await import('./memory.mjs')).pendingItems()] });
     if (!isPost) return json({ error: 'POST json only' }, 405);
+    if (p === '/brok/fresh') return json({ started: (await import('./engine.mjs')).startHandover(input.id) });
+    if (p === '/brok/fresh/undo') { const { db } = await import('./store.mjs'); const a = db.agents[input.id]; return json({ ok: !!a && !(await import('./engine.mjs')).runningIds().includes(input.id) && (await import('./handover.mjs')).undo(a) }); }
+    if (p === '/brok/routines/schedule') { const r = (await import('./routines.mjs')).update(input.id, { schedule: String(input.schedule || '') || undefined }); return json({ schedule: r.schedule, when: r.triggerDescription }); }
     if (p === '/brok/command') return json(await (await import('./polish.mjs')).command(input).catch(() => ({ text: null })));
+    if (p === '/brok/dictation-language') { const SI = await import('./speakin.mjs'); return json('pick' in input ? SI.pick(input.pick) : SI.hear(input)); }
+    if (p === '/brok/translate') return json(await (await import('./polish.mjs')).translate(input).catch(() => ({ items: [] })));
     if (p === '/brok/polish') return json(await (await import('./polish.mjs')).polish(input).catch(() => ({ text: null })));
     if (p.startsWith('/brok/backup/')) { const B = await import('./backup.mjs'); const op = p.slice(13);
       if (op === 'export') { const r = await B.exportTo(input.pass); P.reveal(r.file); return json({ name: path.basename(r.file), bytes: r.bytes }); }
@@ -91,7 +104,10 @@ async function brokRoute(req, res, p, body) {
       if (op === 'restore-file') { const f = await pickBackupFile(); if (!f) return json({ cancelled: true }); return json(await B.restore({ file: f, pass: input.pass })); }
       if (op === 'import-memories') { const { db } = await import('./store.mjs'); return json(B.importMemories(input.text, db.settings.mainAgentId)); }
       return json({ error: 'unknown' }, 404); }
-    if (p === '/brok/inbox/read') { (await import('./inbox.mjs')).markRead(input.id); return json({ ok: true }); }
+    if (p === '/brok/brief/now') return json(await (await import('./brief.mjs')).make());
+    if (p === '/brok/inbox/read') { const IN = await import('./inbox.mjs'); IN.markRead(input.id, !!input.unread); if (input.id && !input.unread) IN.feedback(input.id, 'opened'); return json({ ok: true }); }
+    if (p === '/brok/inbox/feedback') { const i = (await import('./inbox.mjs')).feedback(input.id, ['more', 'less'].includes(input.verdict) ? input.verdict : 'more'); return json({ ok: !!i }); }
+    if (p === '/brok/inbox/remove') { (await import('./inbox.mjs')).remove(input.id); return json({ ok: true }); }
     if (p === '/brok/inbox/clear') { (await import('./inbox.mjs')).clear(input.section); return json({ ok: true }); }
     if (p.startsWith('/brok/plugins/')) { const PL = await import('./plugins.mjs'); const GW = await import('./gateway.mjs'); const TEAMS = await import('./teams.mjs'); const op = p.slice(14);
       if (op === 'add') return json(PL.add(input.text, input.values || {}));
@@ -111,6 +127,7 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/update/install') { const UP = await import('./updates.mjs'); try { return json(UP.install()); } catch (e) { return json({ error: e.message }, 400); } }
     if (p === '/brok/media/set') { const M = await import('./media.mjs'); try { return json(M.setPrefs(input)); } catch (e) { return json({ error: e.message }, 400); } }
     if (p === '/brok/media/key') { const M = await import('./media.mjs'); try { return json(await M.setKey(input.provider, input.key)); } catch (e) { return json({ error: e.message }, 400); } }
+    if (p === '/brok/bots/set' && input.boxMax !== undefined) { const n = Number(input.boxMax) || 0; if (n < 0 || n > 6) return json({ error: 'Pick 1 to 6' }, 400); C.set({ boxMax: n || null }); return json({ ok: true }); }
     if (p === '/brok/bots/set' && input.defaultModel !== undefined) { const E = await import('./engine.mjs'); if (input.defaultModel && !E.MODELS.includes(input.defaultModel)) return json({ error: 'Unknown model' }, 400); C.set({ botModel: input.defaultModel || '' }); return json({ ok: true }); }
     if (p === '/brok/bots/set') { const { db, save } = await import('./store.mjs'); const E = await import('./engine.mjs'); const a = db.agents[input.id];
       if (!a) return json({ error: 'No such bot' }, 404);
@@ -122,6 +139,7 @@ async function brokRoute(req, res, p, body) {
       if (input.paused !== undefined) { const CTL = await import('./control.mjs'); if (a.id === db.settings.mainAgentId) return json({ error: 'Brok stays on so you can talk to it' }, 400); input.paused ? CTL.pause(a.id) : CTL.resume(a.id); }
       if (input.capDay !== undefined || input.capMonth !== undefined) (await import('./control.mjs')).setBotCap(a.id, { day: input.capDay, month: input.capMonth });
       if (input.blockedTools !== undefined) (await import('./plugins.mjs')).setBlocked(a.id, input.blockedTools);
+      if (input.logins !== undefined) { if (!['shared', 'private'].includes(input.logins)) return json({ error: 'Unknown setting' }, 400); a.privateLogins = input.logins === 'private' || undefined; if (!a.privateLogins) (await import('./box.mjs')).syncLogins().catch(() => {}); }
       a.updatedAtMs = Date.now(); save(); return json({ ok: true }); }
     if (p.startsWith('/brok/accounts/')) { const AC = await import('./accounts.mjs'); const op = p.slice(15);
       if (op === 'add') return json({ id: AC.add() });
@@ -189,6 +207,7 @@ const server = net.createServer(sock => {
 export async function start() {
   await import('./handlers.mjs');
   (await import('./updates.mjs')).start();
+  (await import('./brief.mjs')).start();
   COMPAT = await import('./compat/index.mjs').then(m => m.install()).catch(e => (e.code === 'ERR_MODULE_NOT_FOUND' ? null : (console.error(e), null)));
   server.listen(PORT, '127.0.0.1', () => console.log(`brok-backend on :${PORT} (${handlers.size} handlers)`));
 }

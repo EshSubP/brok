@@ -6,7 +6,7 @@ import * as C from './config.mjs';
 import { prov, hdrs } from './apiagent.mjs';
 
 const LIB = path.join(os.homedir(), 'Brok/library/index.json');
-const TOPICS = 9;
+const TOPICS = 12;
 const events = [];
 
 export function pulse(from, to) {
@@ -31,7 +31,7 @@ export function live(since, running) {
   return { now: now(), running, ver: version(), events: events.filter(e => e.at > t), steps: steps.filter(s => s.at > t) };
 }
 
-async function haiku(system, user) {
+export async function haiku(system, user) {
   const c = C.get(), p = prov(c), signal = AbortSignal.timeout(20_000);
   if (p.anthropic) {
     const r = await fetch(p.base + '/messages', { method: 'POST', signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
@@ -102,13 +102,10 @@ export function graph() {
     const top = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, TOPICS).map(([t]) => t);
     const libHub = hub('library', 'Library', owner, `${lib.length} saved clips and images`);
     for (const t of top) { const id = 'hub:t:' + t; node({ id, type: 'hub', name: nice(t), detail: `${count[t]} library items about ${nice(t)}` }); link(libHub, id, 'hub'); }
-    const byEmotion = {}, byTopic = {};
     lib.forEach((it, i) => {
       const id = node({ id: 'lib:' + i, type: 'item', name: path.basename(it.file || 'item'), detail: [...(it.scene || []).slice(0, 2), ...(it.topics || []).slice(0, 3)].join(' · '), kind: it.type || 'file', file: it.file });
-      const hits = [...new Set((it.topics || []).map(key))].filter(t => top.includes(t)).slice(0, 2);
+      const hits = [...new Set((it.topics || []).map(key))].filter(t => top.includes(t)).slice(0, 1);
       if (hits.length) hits.forEach(t => link('hub:t:' + t, id)); else link(libHub, id);
-      for (const e of (it.emotion || []).slice(0, 2)) { if (byEmotion[e] !== undefined) link(id, 'lib:' + byEmotion[e], 'cross'); byEmotion[e] = i; }
-      for (const t of (it.topics || []).map(key)) { if (byTopic[t] !== undefined && byTopic[t] !== i) link(id, 'lib:' + byTopic[t], 'cross'); byTopic[t] = i; }
     });
   }
 
@@ -117,19 +114,15 @@ export function graph() {
     if (!db.agents[r.agentId]) continue;
     const h = hub('routines:' + r.agentId, `${db.agents[r.agentId].name}'s routines`, r.agentId, `${db.agents[r.agentId].name}'s scheduled work`);
     const id = node({ id: r.id, type: 'routine', name: r.name, detail: (r.enabled === false ? 'Paused. ' : '') + (r.schedule || ''), at: r.lastRunAt });
-    link(h, id);
+    link(h, id); link(r.agentId, id, 'own');
   }
 
   const inbox = (db.inbox || []).slice(0, 60);
-  const lastByBot = {};
   if (inbox.length) {
     hub('inbox', 'Inbox', main, `${inbox.length} recent updates from the team`);
     for (const i of inbox) {
       const id = node({ id: i.id, type: 'note', name: i.title || i.botName, detail: i.message, at: i.at, section: i.section });
-      link('hub:inbox', id);
-      if (db.agents[i.botId] && inbox.indexOf(i) % 3 === 0) link(i.botId, id, 'cross');
-      if (lastByBot[i.botId]) link(id, lastByBot[i.botId], 'cross');
-      lastByBot[i.botId] = id;
+      link(db.agents[i.botId] ? i.botId : 'hub:inbox', id);
     }
   }
 
@@ -143,5 +136,31 @@ export function graph() {
     for (const t of tasks) link(h, node({ id: t.id, type: 'item', name: t.name, detail: t.description || '' }));
   }
 
+  weave(nodes, link);
   return { nodes, links, main };
+}
+
+const STOP = new Set('about after again also because been before being between both could does doing done each even every from have here into just like made make many more most much must only other over same should some such than that their them then there these they this those through very want were what when where which while will with would your youre brok bots item items image images jpeg file note update updates something things today'.split(' '));
+
+function words(n) {
+  return new Set(`${n.name || ''} ${n.detail || ''}`.toLowerCase().replace(/\.(png|jpe?g|webp|gif|mp4|mov)\b/g, ' ').split(/[^a-z]+/).filter(w => w.length > 3 && !STOP.has(w)).map(w => w.replace(/s$/, '')));
+}
+
+function weave(nodes, link) {
+  const pool = nodes.filter(n => !['bot', 'hub', 'room'].includes(n.type));
+  const sets = pool.map(words), index = new Map();
+  sets.forEach((s, i) => s.forEach(w => (index.get(w) || index.set(w, []).get(w)).push(i)));
+  const max = Math.max(6, Math.round(pool.length / 12)), done = new Set();
+  pool.forEach((n, i) => {
+    const rare = [...sets[i]].map(w => index.get(w)).filter(l => l.length > 1 && l.length <= max).sort((a, b) => a.length - b.length);
+    const picks = new Set();
+    for (const list of rare) {
+      const other = list.filter(j => j !== i && !picks.has(j));
+      const mixed = other.find(j => pool[j].type !== n.type);
+      const j = mixed ?? other[(i * 7) % (other.length || 1)];
+      if (j !== undefined) picks.add(j);
+      if (picks.size >= 1) break;
+    }
+    for (const j of picks) { const k = i < j ? i + ':' + j : j + ':' + i; if (!done.has(k)) { done.add(k); link(n.id, pool[j].id, 'weave'); } }
+  });
 }

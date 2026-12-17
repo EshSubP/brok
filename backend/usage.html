@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Usage</title>
+<style>
+:root { --text:#f5f5f5; --dim:#f5f5f5a8; --faint:#f5f5f566; --line:#ffffff14; --raise:#1f1f1f; --grid:#2a2a2a; --base:#474747; --warn:#d28e05; }
+* { box-sizing:border-box; } html,body { margin:0; background:#121212; color:var(--text); font:14px/20px -apple-system,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+main { padding:28px 32px 40px; } h1 { font-size:17px; font-weight:500; margin:0; } p { margin:0; color:var(--dim); }
+.top { display:flex; align-items:center; gap:12px; margin-bottom:6px; } .top h1 { flex:1; }
+.seg { display:inline-flex; background:#ffffff0a; border-radius:10px; padding:2px; } .seg button { background:transparent; color:var(--dim); border:0; border-radius:8px; padding:4px 10px; font:inherit; font-size:12px; cursor:pointer; }
+.seg button[aria-pressed="true"] { background:#ffffff1f; color:var(--text); } .seg button:hover { color:var(--text); }
+.card { background:var(--raise); border-radius:14px; padding:14px 16px; margin-top:14px; }
+.card h2 { font-size:13px; font-weight:600; margin:0 0 2px; display:flex; align-items:center; gap:10px; } .card h2 span { flex:1; } .sub { font-size:12px; color:var(--faint); }
+.meter { margin-top:12px; } .meter .row { display:flex; justify-content:space-between; gap:12px; font-size:13px; } .meter .row small { color:var(--faint); font-size:12px; }
+.bar { height:6px; border-radius:6px; background:#ffffff12; margin-top:6px; overflow:hidden; } .bar i { display:block; height:100%; border-radius:6px; background:var(--text); opacity:.85; }
+.bar i.warn { background:var(--warn); opacity:1; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-top:14px; }
+.tile { background:var(--raise); border-radius:14px; padding:12px 14px; } .tile small { display:block; font-size:12px; color:var(--faint); } .tile b { display:block; font-size:22px; line-height:30px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; }
+.legend { display:flex; flex-wrap:wrap; gap:6px 14px; margin:10px 0 4px; font-size:12px; color:var(--dim); } .legend span { display:inline-flex; align-items:center; gap:6px; } .legend i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+.chart { position:relative; margin-top:6px; } .chart svg { display:block; width:100%; height:220px; overflow:visible; }
+.chart text { fill:var(--faint); font-size:11px; font-variant-numeric:tabular-nums; }
+.tip { position:absolute; pointer-events:none; background:#2a2a2a; border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:12px; line-height:18px; min-width:150px; opacity:0; transition:opacity .12s; z-index:2; box-shadow:0 8px 24px #0006; }
+.tip.on { opacity:1; } .tip b { display:block; font-weight:600; margin-bottom:2px; } .tip .r { display:flex; align-items:center; gap:6px; color:var(--dim); } .tip .r em { font-style:normal; margin-left:auto; color:var(--text); font-variant-numeric:tabular-nums; padding-left:12px; } .tip i { width:8px; height:8px; border-radius:2px; flex:none; }
+table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; font-variant-numeric:tabular-nums; }
+th { text-align:left; font-weight:500; font-size:12px; color:var(--faint); padding:6px 0; } th.n, td.n { text-align:right; }
+td { padding:8px 0; border-top:1px solid var(--line); } td.who { display:flex; align-items:center; gap:8px; } td .sw { width:10px; height:10px; border-radius:3px; flex:none; }
+.share { width:110px; padding-left:16px; } .share .bar { margin:0; height:4px; } .share .bar i { opacity:.7; }
+.note { font-size:12px; color:var(--faint); margin-top:14px; line-height:18px; }
+.empty { color:var(--faint); font-size:13px; padding:30px 0; text-align:center; }
+@media (prefers-reduced-motion: reduce) { .tip { transition:none; } }
+</style></head>
+<body><main>
+<div class="top"><h1>Usage</h1><div class="seg" id="range" role="group" aria-label="Period"><button data-d="7">7 days</button><button data-d="30">30 days</button><button data-d="90">90 days</button></div></div>
+<p>What your Bots used, day by day.</p>
+<div class="card" id="plan"><h2><span>Your Claude plan</span></h2><div class="sub">Checking your plan…</div></div>
+<div class="tiles" id="tiles"></div>
+<div class="card"><h2><span>Each day</span><div class="seg" id="by" role="group" aria-label="Split by"><button data-by="bots">By Bot</button><button data-by="sources">By source</button></div></h2>
+  <div class="legend" id="legend"></div><div class="chart" id="chart"><svg id="svg" role="img" aria-label="Daily usage chart"></svg><div class="tip" id="tip"></div></div></div>
+<div class="card"><h2><span>By Bot</span></h2><div id="table"></div></div>
+<p class="note">Amounts are worked out at Claude API prices. On a Claude plan you pay for the plan, not these amounts, so read them as how much work each Bot did. The plan meters at the top show how close you are to your plan's limits.</p>
+</main>
+<script>
+const PAL = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'], OTHER = '#6b6b6b';
+const SOURCES = [['user', 'You asked'], ['automation', 'Routines'], ['agent', 'Bots asking Bots'], ['other', 'Other']];
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const usd = v => v >= 100 ? '$' + Math.round(v).toLocaleString('en-GB') : '$' + v.toFixed(2);
+const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const st = { days: Number(localStorage.getItem('brok.usageDays')) || 30, by: localStorage.getItem('brok.usageBy') || 'bots', data: null };
+
+function seg(id, key, val) { document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[key] === String(val)))); }
+
+const series = () => st.by === 'sources' ? SOURCES.map(([k, n], i) => ({ key: k, name: n, color: PAL[i], get: r => r.sources[k] || 0 })) : botSeries();
+function botSeries() {
+  const d = st.data;
+  const spent = new Set(d.days.flatMap(r => Object.keys(r.bots)));
+  const known = d.bots.filter(b => spent.has(b.id)).sort((a, b) => a.order - b.order);
+  const list = known.map(b => ({ key: b.id, name: b.name, color: b.order < PAL.length ? PAL[b.order] : OTHER, get: r => r.bots[b.id] || 0 }));
+  const gone = [...spent].filter(id => !d.bots.some(b => b.id === id));
+  if (gone.length) list.push({ key: 'gone', name: 'Removed Bots', color: OTHER, get: r => gone.reduce((a, id) => a + (r.bots[id] || 0), 0) });
+  return list;
+}
+
+function nice(max) { if (max <= 0) return 1; const p = 10 ** Math.floor(Math.log10(max)), f = max / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+
+function drawChart() {
+  const d = st.data, svg = document.getElementById('svg'), S = series();
+  document.getElementById('legend').innerHTML = S.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+  const W = svg.clientWidth || 600, H = 220, L = 44, B = 22, T = 6, plotW = W - L, plotH = H - B - T;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const totals = d.days.map(r => S.reduce((a, s) => a + s.get(r), 0)), top = nice(Math.max(...totals) * 1.05);
+  const y = v => T + plotH - (v / top) * plotH, n = d.days.length, slot = plotW / n, bw = Math.max(2, Math.min(28, slot - (n > 40 ? 2 : 6)));
+  let out = '';
+  for (let i = 0; i <= 4; i++) { const v = top * i / 4, yy = y(v); out += `<line x1="${L}" x2="${W}" y1="${yy}" y2="${yy}" stroke="${i ? 'var(--grid)' : 'var(--base)'}" stroke-width="1"/><text x="${L - 8}" y="${yy + 4}" text-anchor="end">${v >= 10 || v === 0 ? '$' + Math.round(v) : usd(v)}</text>`; }
+  const every = Math.ceil(n / 6);
+  d.days.forEach((r, i) => {
+    const x = L + i * slot + (slot - bw) / 2;
+    if (i % every === 0 || i === n - 1) out += `<text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle">${day(r.day)}</text>`;
+    let base = 0; const segs = S.map(s => ({ s, v: s.get(r) })).filter(z => z.v > 0);
+    segs.forEach((z, j) => {
+      const y0 = y(base), y1 = y(base + z.v), h = Math.max(0, y0 - y1 - (j ? 2 : 0)), yt = y1;
+      if (h <= 0) { base += z.v; return; }
+      if (j === segs.length - 1) { const rr = Math.min(4, bw / 2, h); out += `<path d="M${x},${yt + h} V${yt + rr} Q${x},${yt} ${x + rr},${yt} H${x + bw - rr} Q${x + bw},${yt} ${x + bw},${yt + rr} V${yt + h} Z" fill="${z.s.color}"/>`; }
+      else out += `<rect x="${x}" y="${yt}" width="${bw}" height="${h}" fill="${z.s.color}"/>`;
+      base += z.v;
+    });
+    out += `<rect class="hit" data-i="${i}" x="${L + i * slot}" y="${T}" width="${slot}" height="${plotH}" fill="transparent"/>`;
+  });
+  svg.innerHTML = out;
+  const tip = document.getElementById('tip'), box = document.getElementById('chart');
+  svg.onmousemove = e => {
+    const h = e.target.closest('.hit'); if (!h) { tip.classList.remove('on'); return; }
+    const r = d.days[+h.dataset.i], rows = S.map(s => [s, s.get(r)]).filter(([, v]) => v > 0);
+    tip.innerHTML = `<b>${day(r.day)} · ${usd(totals[+h.dataset.i])}</b>` + (rows.length ? rows.map(([s, v]) => `<div class="r"><i style="background:${s.color}"></i>${esc(s.name)}<em>${usd(v)}</em></div>`).join('') : '<div class="r">Nothing used</div>') + `<div class="r">Runs<em>${r.runs}</em></div>`;
+    const bx = box.getBoundingClientRect(), px = e.clientX - bx.left, tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(bx.width - tw, px + 14 > bx.width - tw ? px - tw - 14 : px + 14)) + 'px';
+    tip.style.top = Math.max(0, e.clientY - bx.top - 20) + 'px';
+    tip.classList.add('on');
+  };
+  svg.onmouseleave = () => tip.classList.remove('on');
+}
+
+function drawTiles() {
+  const d = st.data.days, total = d.reduce((a, r) => a + Object.values(r.bots).reduce((x, y) => x + y, 0), 0), runs = d.reduce((a, r) => a + r.runs, 0);
+  const today = Object.values(d[d.length - 1].bots).reduce((x, y) => x + y, 0);
+  document.getElementById('tiles').innerHTML = [['Today', usd(today)], [`Last ${st.days} days`, usd(total)], ['Average a day', usd(total / st.days)], ['Runs', runs.toLocaleString('en-GB')]]
+    .map(([k, v]) => `<div class="tile"><small>${k}</small><b>${v}</b></div>`).join('');
+}
+
+function drawTable() {
+  const d = st.data, S = botSeries();
+  const rows = S.filter(s => s.key !== 'gone').map(s => ({ s, cost: d.days.reduce((a, r) => a + (r.bots[s.key] || 0), 0), runs: d.days.reduce((a, r) => a + (r.botRuns?.[s.key] || 0), 0) })).sort((a, b) => b.cost - a.cost);
+  const all = rows.reduce((a, r) => a + r.cost, 0);
+  document.getElementById('table').innerHTML = rows.length ? `<table><thead><tr><th>Bot</th><th class="n">Used</th><th class="share">Share</th><th class="n">Runs</th><th class="n">Per run</th></tr></thead><tbody>${rows.map(r => {
+    const pc = all ? r.cost / all * 100 : 0;
+    return `<tr><td class="who"><span class="sw" style="background:${r.s.color}"></span>${esc(r.s.name)}</td><td class="n">${usd(r.cost)}</td><td class="share"><div class="bar" title="${pc.toFixed(0)}%"><i style="width:${pc}%;background:${r.s.color}"></i></div></td><td class="n">${r.runs}</td><td class="n">${r.runs ? usd(r.cost / r.runs) : ''}</td></tr>`;
+  }).join('')}</tbody></table>` : '<div class="empty">No Bot has used anything in this period.</div>';
+}
+
+async function loadPlan() {
+  const el = document.getElementById('plan');
+  try {
+    const p = await (await fetch('/brok/usage-plan')).json();
+    if (p.kind === 'key') { el.innerHTML = '<h2><span>Your Claude plan</span></h2><div class="sub">Your Bots run on an API key, so there are no plan limits. You pay Anthropic for what they use.</div>'; return; }
+    if (!p.signedIn) { el.innerHTML = '<h2><span>Your Claude plan</span></h2><div class="sub">Not signed in. Sign in under Accounts to see your plan limits.</div>'; return; }
+    if (!p.limits.length) { el.innerHTML = '<h2><span>Your Claude plan</span></h2><div class="sub">Claude did not report any limits right now. Try again in a minute.</div>'; return; }
+    el.innerHTML = `<h2><span>Your Claude plan</span>${p.out ? '<small style="color:var(--warn);font-weight:500">Limit reached</small>' : ''}</h2>` + p.limits.map(l => `<div class="meter"><div class="row"><span>${esc(l.label)}</span><small>${l.percent}% used${l.resets ? ' · resets ' + esc(l.resets) : ''}</small></div><div class="bar" role="progressbar" aria-valuenow="${l.percent}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(l.label)}"><i class="${l.percent >= 80 ? 'warn' : ''}" style="width:${Math.min(100, l.percent)}%"></i></div></div>`).join('');
+  } catch { el.innerHTML = '<h2><span>Your Claude plan</span></h2><div class="sub">Could not check your plan.</div>'; }
+}
+
+async function load() {
+  seg('range', 'd', st.days); seg('by', 'by', st.by);
+  st.data = await (await fetch('/brok/usage-data?days=' + st.days)).json();
+  drawTiles(); drawChart(); drawTable();
+}
+document.getElementById('range').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.days = +b.dataset.d; localStorage.setItem('brok.usageDays', st.days); load(); };
+document.getElementById('by').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.by = b.dataset.by; localStorage.setItem('brok.usageBy', st.by); seg('by', 'by', st.by); drawChart(); };
+addEventListener('resize', () => st.data && drawChart());
+load(); loadPlan();
+</script></body></html>

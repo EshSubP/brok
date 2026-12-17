@@ -40,7 +40,7 @@ aside { background:var(--side); display:flex; flex-direction:column; min-height:
 .face { width:36px; height:36px; flex:none; position:relative; }
 .face svg { width:100%; height:100%; display:block; overflow:visible; transform:scale(1.14); }
 .face img { width:100%; height:100%; border-radius:50%; object-fit:cover; }
-.face.s24 { width:24px; height:24px; } .face.s64 { width:72px; height:72px; }
+.face.s24 { width:24px; height:24px; } .face.s32 { width:32px; height:32px; } .face.s64 { width:72px; height:72px; }
 .face .dot { position:absolute; right:-1px; bottom:-1px; width:11px; height:11px; border-radius:50%; border:2px solid var(--side); }
 .face .dot.work { background:var(--green); animation:pulse 1.4s ease-in-out infinite; } .face .dot.new { background:var(--blue); } .face .dot.need { background:#ff8a00; }
 @keyframes pulse { 50% { opacity:.35; } } @keyframes spin { to { transform:rotate(360deg); } }
@@ -112,10 +112,28 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 
 .composer { padding:8px 0 16px; flex:none; }
 .frame { background:var(--raise); border-radius:22px; min-height:44px; display:flex; align-items:flex-end; gap:6px; padding:8px 8px 8px 8px; border:1px solid transparent; }
-.frame:focus-within { border-color:var(--line); }
+.frame:focus-within, .frame[data-voice=listening], .frame[data-voice=polishing] { border-color:var(--line); }
 .frame textarea { flex:1; background:none; border:0; outline:none; resize:none; max-height:220px; min-height:20px; font-size:14px; line-height:20px; padding:4px 4px; display:block; }
 .cb { width:28px; height:28px; border-radius:50%; background:var(--b04); color:var(--t54); display:grid; place-items:center; flex:none; } .cb:hover { color:var(--text); background:var(--b08); } .cb svg { width:16px; height:16px; }
-.cb.white { background:var(--text); color:#121212; } .cb.white:hover { background:#fff; color:#121212; } .cb.rec { background:var(--red); color:#fff; animation:pulse 1.2s infinite; }
+.cb.white { background:var(--text); color:#121212; } .cb.white:hover { background:#fff; color:#121212; } .cb:disabled { cursor:default; }
+.cb { transition:transform 150ms ease-out, opacity 150ms ease-out, background-color 150ms ease-out; } .cb:not(:disabled):active { transform:scale(.96); } #send:disabled { opacity:.3; background:var(--text); color:#121212; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.field-wrap { position:relative; flex:1; min-width:0; display:flex; }
+#ghost { position:absolute; inset:0; padding:4px; font-size:14px; line-height:20px; white-space:pre-wrap; overflow-wrap:break-word; overflow:hidden; pointer-events:none; visibility:hidden; }
+.frame:not([data-voice=idle]) #ghost { visibility:visible; } .frame:not([data-voice=idle]) textarea { color:transparent; caret-color:transparent; scrollbar-width:none; } .frame:not([data-voice=idle]) textarea::placeholder { color:transparent; }
+.frame[data-voice=landing] textarea { caret-color:var(--text); }
+#ghost .w { transition:color 200ms ease-out; } #ghost .soft { color:var(--t66); }
+#ghost .w.in { animation:word 220ms ease-out; } @keyframes word { from { opacity:0; filter:blur(4px); } }
+#ghost.waiting > span:nth-child(2)::after { content:'Listening…'; color:var(--t54); }
+#ghost.waiting > span:first-child:not(:empty)::after { content:' '; }
+.frame[data-voice=listening] #ghost:not(.waiting) > span:nth-child(2)::after { content:''; display:inline-block; width:2px; height:15px; border-radius:2px; background:var(--text); vertical-align:-3px; margin-left:1px; animation:pulse 1.1s ease-in-out infinite; }
+.frame[data-voice=polishing] #ghost > span:nth-child(2) { color:transparent; background:linear-gradient(90deg,#f5f5f58a 35%,#fff 50%,#f5f5f58a 65%) 100% 0/250% 100%; -webkit-background-clip:text; background-clip:text; animation:tidy 1.1s linear infinite; } .frame[data-voice=polishing] #ghost .w { color:inherit; } @keyframes tidy { to { background-position:-50% 0; } }
+#attach svg { transition:transform 250ms cubic-bezier(.2,0,0,1); } .frame[data-voice=listening] #attach svg, .frame[data-voice=polishing] #attach svg { transform:rotate(45deg); }
+#mic > * { grid-area:1/1; transition:opacity 250ms cubic-bezier(.2,0,0,1), transform 250ms cubic-bezier(.2,0,0,1), filter 250ms cubic-bezier(.2,0,0,1); }
+#mic .bars { display:flex; align-items:center; gap:2px; height:14px; opacity:0; transform:scale(.25); filter:blur(4px); } #mic .bars i { width:2px; height:100%; border-radius:2px; background:currentColor; transform:scaleY(.18); transition:transform 90ms linear; }
+.frame[data-voice=listening] #mic { background:var(--text); color:#121212; } .frame[data-voice=listening] #mic .bars { opacity:1; transform:none; filter:none; } .frame[data-voice=listening] #mic .mic-icon { opacity:0; transform:scale(.25); filter:blur(4px); }
+.frame[data-voice=polishing] #mic { opacity:.4; }
+@media (prefers-reduced-motion:reduce) { #attach svg, #mic > * { transition:opacity 200ms ease-out; } #mic .bars, .frame[data-voice=listening] #mic .mic-icon { transform:none; filter:none; } #ghost .w.in { animation:fade 200ms ease-out; } .frame[data-voice=polishing] #ghost > span:nth-child(2), .frame[data-voice=listening] #ghost:not(.waiting) > span:nth-child(2)::after { animation:none; } .cb { transition:opacity 150ms ease-out, background-color 150ms ease-out; } } @keyframes fade { from { opacity:0; } }
 .modelpill { height:28px; border-radius:999px; padding:0 8px; font-size:13px; color:var(--t66); display:inline-flex; align-items:center; gap:3px; flex:none; } .modelpill:hover { color:var(--text); background:var(--b04); } .modelpill svg { width:10px; height:10px; }
 .chips { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 6px; } .chips:empty { display:none; }
 .chip { display:inline-flex; align-items:center; gap:6px; background:var(--raise); border-radius:10px; padding:4px 4px 4px 10px; font-size:12px; max-width:240px; }
@@ -141,6 +159,38 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 #side .sideh { height:60px; display:flex; align-items:center; gap:8px; padding:0 12px 0 18px; flex:none; } #side .sideh b { flex:1; font-size:14px; font-weight:600; }
 #side .sideh .round { width:32px; height:32px; background:transparent; } #side .sideh .round:hover { background:var(--raise); }
 #side .sb { flex:1; overflow-y:auto; padding:4px 16px 16px; min-height:0; } #side iframe { width:100%; height:100%; border:0; background:#000; display:block; }
+#side .sb { overscroll-behavior:contain; }
+.bothead { display:flex; flex-direction:column; align-items:center; gap:10px; margin:0 0 18px; } .bothead > b { font-size:17px; font-weight:600; }
+.t-tabs { position:relative; display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:999px; }
+.t-tab { position:relative; z-index:1; appearance:none; border:0; background:transparent; height:28px; padding:0 11px; border-radius:999px; font:inherit; font-size:13px; color:var(--t54); cursor:pointer; transition:color .25s cubic-bezier(.22,1,.36,1); }
+.t-tab[aria-selected="true"] { color:var(--text); }
+@media (hover:hover) { .t-tab:not([aria-selected="true"]):hover { color:var(--t66); } }
+.t-tabs-pill { position:absolute; left:0; top:3px; height:28px; border-radius:999px; background:var(--b08); z-index:0; transition:transform .25s cubic-bezier(.22,1,.36,1), width .25s cubic-bezier(.22,1,.36,1); }
+@media (prefers-reduced-motion:reduce) { .t-tabs-pill, .t-tab { transition:none; } }
+#side .screen { aspect-ratio:16/10; border-radius:16px; background:var(--raise); overflow:hidden; border:1px solid transparent; box-shadow:0 0 0 1px var(--b04); }
+#side .screen iframe { width:100%; height:100%; }
+#side .wake { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:0 24px; text-align:center; font-size:13px; color:var(--t40); }
+#side .wake .face { filter:grayscale(1) brightness(.75); }
+#takeover { position:fixed; inset:0; z-index:40; background:#000; display:none; flex-direction:column; }
+#takeover.open { display:flex; animation:toIn .22s cubic-bezier(.23,1,.32,1); }
+#takeover.open .tobody { animation:toBody .28s cubic-bezier(.23,1,.32,1); }
+@keyframes toIn { from { opacity:0; } } @keyframes toBody { from { opacity:0; transform:scale(.985); } }
+@media (prefers-reduced-motion: reduce) { #takeover.open, #takeover.open .tobody { animation:none; } }
+#takeover .tobar { height:56px; flex:none; display:flex; align-items:center; gap:10px; padding:0 14px 0 88px; background:var(--side); border-bottom:1px solid var(--line); }
+#takeover .tobar .face { width:24px; height:24px; flex:none; }
+#takeover .tobar b { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#takeover .tobar .d { flex:1; min-width:0; font-size:13px; color:var(--t54); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#takeover .tobody { flex:1; min-height:0; position:relative; }
+#takeover iframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:#000; }
+#takeover .wake { position:absolute; inset:0; display:grid; place-items:center; font-size:13px; color:var(--t40); }
+#side .toacts { display:flex; justify-content:center; gap:8px; margin-top:12px; }
+#side .cap { text-align:center; font-size:12px; color:var(--t40); margin-top:10px; }
+.libl { display:flex; flex-direction:column; gap:2px; }
+.lib { display:flex; align-items:center; gap:12px; width:100%; padding:7px 8px; border:0; border-radius:12px; background:transparent; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+@media (hover:hover) { .lib:hover { background:var(--b04); } }
+.lib img, .lib .ic { width:40px; height:40px; flex:none; border-radius:8px; object-fit:cover; background:var(--raise); display:grid; place-items:center; color:var(--t54); outline:1px solid oklch(1 0 0 / .1); outline-offset:-1px; }
+.lib .ic { outline:0; } .lib .ic svg { width:18px; height:18px; }
+.lib .nm { min-width:0; display:flex; flex-direction:column; } .lib .nm b { font-weight:500; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .lib .nm small { font-size:12px; color:var(--t40); }
 .field { margin-bottom:12px; } .field label { display:block; font-size:12px; color:var(--t66); margin-bottom:4px; } .field textarea { min-height:130px; resize:vertical; }
 .swatches { display:flex; gap:8px; } .swatches button { width:24px; height:24px; border-radius:50%; border:2px solid transparent; } .swatches button.on { border-color:#fff; }
 
@@ -196,9 +246,11 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
         <div class="chips" id="chips"></div>
         <div class="frame">
           <button class="cb" id="attach" title="Add files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
-          <textarea id="input" rows="1" placeholder="Message Brok"></textarea>
+          <div class="field-wrap"><textarea id="input" rows="1" placeholder="Message Brok"></textarea><div id="ghost" aria-hidden="true"><span></span><span></span><span class="soft"></span></div></div>
           <button class="modelpill" id="modelBtn" hidden></button>
-          <button class="cb white" id="send" title="Speak"></button>
+          <button class="cb" id="mic" title="Speak"><svg class="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="bars"><i></i><i></i><i></i><i></i><i></i></span></button>
+          <button class="cb white" id="send" title="Send"></button>
+          <span id="voiceSay" class="sr-only" role="status"></span>
         </div>
       </div></div>
     </div>
@@ -212,5 +264,8 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 <div class="toast" id="toast"></div>
 <div class="drop" id="drop">Drop files to send them</div>
 <script src="/brok/faces.js"></script>
+<script src="/brok/voice.js"></script>
 <script src="/brok/app.js"></script>
+<script src="/brok/dictate.js"></script>
+<div id="takeover" role="dialog" aria-modal="true" aria-label="Bot computer"><div class="tobar drag"><span id="toFace"></span><b id="toName"></b><span class="d" id="toNote"></span><span id="toActs" style="display:flex;gap:8px"></span></div><div class="tobody" id="toBody"></div></div>
 </body></html>

@@ -9,7 +9,7 @@ websockify --web /usr/share/novnc 6080 localhost:5900 >/dev/null 2>&1 &
 socat TCP-LISTEN:9223,fork,reuseaddr TCP:127.0.0.1:9222 &
 while true; do
   chromium --no-sandbox --no-first-run --no-default-browser-check --disable-dev-shm-usage --start-maximized \
-    --remote-debugging-port=9222 --user-data-dir=/home/box/.chrome --password-store=basic --window-position=0,0 \
+    --disk-cache-size=104857600 --renderer-process-limit=4 --remote-debugging-port=9222 --user-data-dir=/home/box/.chrome --password-store=basic --window-position=0,0 \
     --window-size=${BOX_W:-1280},${BOX_H:-800} about:blank >/dev/null 2>&1
   sleep 1
 done

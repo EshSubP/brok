@@ -12,13 +12,13 @@ header { position:fixed; left:32px; top:28px; pointer-events:none; } h1 { font-s
 #stats { margin-top:8px; display:flex; gap:12px; color:var(--faint); font-size:12px; }
 .pill { z-index:1; position:absolute; transform:translate(-50%,-50%); background:#1f1f1fe6; border:.5px solid var(--line); color:var(--text); font-size:12px; font-weight:500; padding:3px 9px; border-radius:7px; white-space:nowrap; transition:opacity .2s; }
 .pill.small { font-size:11px; padding:2px 7px; color:var(--dim); }
-.bot { z-index:2; position:absolute; width:40px; height:40px; transform:translate(-50%,-50%); }
+.bot { z-index:2; position:absolute; width:32px; height:32px; transform:translate(-50%,-50%); }
 .bot .ring { position:absolute; inset:-6px; border-radius:50%; background:radial-gradient(circle, var(--c) 0%, transparent 70%); opacity:.35; }
 .bot.on .ring { animation:beat 1.4s ease-in-out infinite; }
 @keyframes beat { 0%,100% { transform:scale(.9); opacity:.35; } 50% { transform:scale(1.5); opacity:.8; } }
 .bot .face { position:absolute; inset:3px; } .bot .face svg { position:absolute; left:50%; top:50%; width:125%; height:125%; transform:translate(-50%,-50%); overflow:visible; }
 .bot .dot { position:absolute; inset:8px; border-radius:50%; background:var(--c); box-shadow:0 0 14px var(--c); }
-.bot .nm { position:absolute; left:50%; top:44px; transform:translateX(-50%); font-size:11px; color:var(--dim); white-space:nowrap; }
+.bot .nm { position:absolute; left:50%; top:35px; transform:translateX(-50%); font-size:11px; color:var(--dim); white-space:nowrap; }
 .bot.listen .ring { opacity:1; background:radial-gradient(circle, #ffffff 0%, transparent 68%); animation:beat .9s ease-in-out infinite; }
 #card .mic { display:flex; align-items:center; gap:10px; margin-top:8px; } #card .lvl { flex:1; height:4px; border-radius:2px; background:#ffffff14; overflow:hidden; } #card .lvl i { display:block; height:100%; width:0; background:#f5f5f5; transition:width .08s; }
 #card button { border:0; border-radius:999px; padding:5px 12px; font:inherit; font-size:13px; font-weight:500; cursor:pointer; background:#ffffff14; color:var(--text); } #card button.go { background:#f5f5f5; color:#121212; }
@@ -44,12 +44,13 @@ header { position:fixed; left:32px; top:28px; pointer-events:none; } h1 { font-s
 <div id="ask"><input id="q" placeholder="Ask the brain anything…" autocomplete="off"><button class="b" id="mic" title="Hold to ask by voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 <div id="hint">Click a Bot and speak to give it a job</div>
 <script src="/brok/faces.js"></script>
+<script src="/brok/voice.js"></script>
 <script>
 const COLORS = new Proxy({}, { get: (_, k) => BrokFaces.COLORS[BrokFaces.colorOf({ color: k }) || ''] });
 const TINT = { memory:'#8fb8ff', routine:'#ffb35c', note:'#c9c9c9', item:'#e6e6e6', hub:'#ffffff', room:'#f0abfc' };
 const KIND = { memory:'Memory', routine:'Routine', note:'Inbox', item:'Library', hub:'Topic', room:'Room', bot:'Bot' };
-const REST = { team:120, hub:60, leaf:20, cross:34 }, PULL = { team:.6, hub:.7, leaf:1, cross:.25 };
-const CHARGE = { bot:420, hub:120, room:120 };
+const REST = { team:150, hub:80, leaf:26, cross:40, weave:60, own:70 }, PULL = { team:.06, hub:.5, leaf:1, cross:.15, weave:.08, own:.2 };
+const CHARGE = { bot:260, hub:120, room:120 };
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
 const cv = document.getElementById('c'), g = cv.getContext('2d'), layer = document.getElementById('layer'), card = document.getElementById('card');
 let W = 0, H = 0, DPR = 1;
@@ -64,7 +65,9 @@ addEventListener('resize', resize); resize();
 
 const toScreen = (x, y) => { const c = Math.cos(cam.a), s = Math.sin(cam.a); return [W / 2 + cam.x + (x * c - y * s) * cam.z, H / 2 + cam.y + (x * s + y * c) * cam.z]; };
 const toWorld = (sx, sy) => { const c = Math.cos(-cam.a), s = Math.sin(-cam.a); const x = (sx - W / 2 - cam.x) / cam.z, y = (sy - H / 2 - cam.y) / cam.z; return [x * c - y * s, x * s + y * c]; };
-const radius = n => n.type === 'bot' ? 20 : n.type === 'hub' || n.type === 'room' ? 3.6 : 1.9;
+const radius = n => n.type === 'bot' ? 16 : Math.min(8, 1.6 + Math.sqrt(n.deg || 1) * .75);
+const labelled = n => (n.type === 'hub' && !n.quiet) || n.type === 'room';
+let cloud = { x:0, y:0, r:200 };
 
 function ingest(data) {
   const old = byId;
@@ -100,10 +103,6 @@ function buildDom() {
       el.innerHTML = `<div class="ring"></div><div class="face" data-fk="${esc(n.id)}">${svg}</div><div class="nm">${esc(n.name)}</div>`;
       layer.querySelectorAll(`[data-id="${CSS.escape(n.id)}"]`).forEach(e => e.remove());
       el.dataset.id = n.id; layer.appendChild(el); n.el = el;
-    } else if ((n.type === 'hub' && !n.quiet) || n.type === 'room') {
-      const el = document.createElement('div');
-      el.className = 'pill' + ((adj.get(n.id) || []).length < 4 ? ' small' : ''); el.textContent = n.name; el.dataset.id = n.id;
-      layer.appendChild(el); n.el = el;
     }
   }
   const live = new Set(nodes.map(n => n.id));
@@ -114,13 +113,18 @@ function step() {
   if (alpha < .02) alpha = .02; else alpha *= .985;
   const N = nodes.length;
   for (let i = 0; i < N; i++) {
-    const a = nodes[i], ca = CHARGE[a.type] || 18;
+    const a = nodes[i], ca = CHARGE[a.type] || 30;
     for (let j = i + 1; j < N; j++) {
       const b = nodes[j]; let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
       if (d2 > 160000) continue; if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
-      const f = alpha * Math.sqrt(ca * (CHARGE[b.type] || 18)) / d2, fx = dx * f, fy = dy * f;
+      const f = alpha * Math.sqrt(ca * (CHARGE[b.type] || 30)) / d2, fx = dx * f, fy = dy * f;
       a.vx -= fx; a.vy -= fy; b.vx += fx; b.vy += fy;
     }
+  }
+  for (const a of nodes) if (a.type === 'bot') for (const b of nodes) {
+    if (a === b) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, min = b.type === 'bot' ? 70 : 24;
+    if (d < min) { const k = (min - d) / d * .25; b.vx += dx * k; b.vy += dy * k; if (b.type === 'bot') { a.vx -= dx * k; a.vy -= dy * k; } }
   }
   for (const l of links) {
     const dx = l.t.x + l.t.vx - l.s.x - l.s.vx, dy = l.t.y + l.t.vy - l.s.y - l.s.vy, d = Math.hypot(dx, dy) || 1;
@@ -129,8 +133,7 @@ function step() {
   }
   for (const n of nodes) {
     if (n === drag?.node) { n.vx = n.vy = 0; continue; }
-    const gr = n.type === 'bot' ? .006 : .0035; n.vx -= n.x * gr * Math.max(alpha, .25); n.vy -= n.y * gr * Math.max(alpha, .25);
-    if (n.main) { n.vx -= n.x * .05; n.vy -= n.y * .05; }
+    const gr = n.type === 'bot' ? .006 : .004; n.vx -= n.x * gr * Math.max(alpha, .25); n.vy -= n.y * gr * Math.max(alpha, .25);
     if (alpha <= .021 && n.type !== 'bot') { n.vx += (Math.random() - .5) * .03; n.vy += (Math.random() - .5) * .03; }
     n.vx *= .6; n.vy *= .6;
     const sp = Math.hypot(n.vx, n.vy); if (sp > 40) { n.vx *= 40 / sp; n.vy *= 40 / sp; }
@@ -144,32 +147,37 @@ function draw(t) {
   const focus = hover || picked, lit = glow && t < glowUntil;
   const near = focus ? new Set([focus.id, ...(adj.get(focus.id) || []).map(n => n.id)]) : lit ? glow : null;
   if (fly) { const k = Math.min(1, (t - fly.t0) / 900), e = 1 - Math.pow(1 - k, 3); cam.x = fly.x0 + (fly.x1 - fly.x0) * e; cam.y = fly.y0 + (fly.y1 - fly.y0) * e; cam.z = fly.z0 + (fly.z1 - fly.z0) * e; if (k >= 1) fly = null; }
-  g.lineWidth = .6;
+  g.lineWidth = .5;
   for (const l of links) {
     const [x1, y1] = toScreen(l.s.x, l.s.y), [x2, y2] = toScreen(l.t.x, l.t.y);
     const lit = near && near.has(l.s.id) && near.has(l.t.id) && (!focus || l.s === focus || l.t === focus);
-    g.strokeStyle = lit ? 'rgba(255,255,255,.55)' : l.kind === 'team' ? 'rgba(255,255,255,.16)' : near ? 'rgba(255,255,255,.04)' : 'rgba(255,255,255,.11)';
+    g.strokeStyle = lit ? 'rgba(255,255,255,.5)' : near ? 'rgba(255,255,255,.025)' : l.kind === 'weave' ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.075)';
     g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
   }
   for (const n of nodes) {
     if (n.type === 'bot') continue;
     const [x, y] = toScreen(n.x, n.y), r = radius(n) * Math.min(1.6, Math.max(.7, cam.z));
-    g.globalAlpha = near && !near.has(n.id) ? .25 : n.type === 'note' ? .7 : .95;
-    g.fillStyle = TINT[n.type] || '#ddd';
+    g.globalAlpha = near && !near.has(n.id) ? .2 : labelled(n) ? .95 : .75;
+    g.fillStyle = labelled(n) ? '#d8d8d8' : n.type === 'item' || n.type === 'note' ? '#9a9a9a' : TINT[n.type] || '#9a9a9a';
     g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-    if (n.type === 'hub' || n.type === 'room') { g.globalAlpha *= .25; g.beginPath(); g.arc(x, y, r * 2.6, 0, 7); g.fill(); }
     if (lit && !focus && glow.has(n.id)) { g.globalAlpha = .35 + .25 * Math.sin(t / 220); g.fillStyle = '#ffd27a'; g.beginPath(); g.arc(x, y, r * 3.2, 0, 7); g.fill(); }
     if (n.born && t - n.born < 2600) { const k = (t - n.born) / 2600; g.globalAlpha = 1 - k; g.strokeStyle = '#ffd27a'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 3 + k * 26, 0, 7); g.stroke(); }
   }
-  g.globalAlpha = 1;
+  g.font = '12px XVF, -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+  const show = Math.min(1, Math.max(0, (cam.z - .35) / .3));
+  for (const n of nodes) {
+    if (!labelled(n) && n !== focus) continue;
+    if (n.type === 'bot') continue;
+    const [x, y] = toScreen(n.x, n.y), a = n === focus || (near && near.has(n.id)) ? 1 : near ? .15 : show * .8;
+    if (a < .03) continue;
+    const ty = y + radius(n) * Math.min(1.6, Math.max(.7, cam.z)) + 5;
+    g.globalAlpha = a; g.lineWidth = 3; g.strokeStyle = '#121212'; g.strokeText(n.name, x, ty); g.fillStyle = '#e8e8e8'; g.fillText(n.name, x, ty);
+  }
+  g.globalAlpha = 1; g.textAlign = 'left';
   for (const n of nodes) {
     if (!n.el) continue;
     const [x, y] = toScreen(n.x, n.y);
-    if (n.type === 'bot') { n.el.style.left = x + 'px'; n.el.style.top = y + 'px'; n.el.classList.toggle('on', running.has(n.id)); n.el.style.opacity = near && !near.has(n.id) ? .45 : 1; continue; }
-    const [cx, cy] = toScreen(0, 0), ux = x - cx, uy = y - cy, ul = Math.hypot(ux, uy) || 1, reach = 34 + n.el.offsetWidth / 2;
-    const px = x + ux / ul * reach, py = y + uy / ul * (reach * .6) - 6;
-    n.el.style.left = px + 'px'; n.el.style.top = py + 'px'; n.el.style.opacity = near && !near.has(n.id) ? .3 : 1;
-    g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = .7; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke();
+    n.el.style.left = x + 'px'; n.el.style.top = y + 'px'; n.el.classList.toggle('on', running.has(n.id)); n.el.style.opacity = near && !near.has(n.id) ? .45 : 1;
   }
   steps = steps.filter(st => t - st.t0 < 7000 && st.bot && byId.get(st.bot.id) === st.bot);
   g.font = '11px XVF, -apple-system, system-ui, sans-serif'; g.textBaseline = 'middle';
@@ -194,6 +202,13 @@ function draw(t) {
     g.globalAlpha = .35 * (1 - k); g.beginPath(); g.arc(x1 + (x2 - x1) * e, y1 + (y2 - y1) * e, 12, 0, 7); g.fill();
   }
   g.globalAlpha = 1;
+}
+
+function measureCloud() {
+  const pts = nodes.filter(n => n.type !== 'bot'); if (!pts.length) return;
+  let sx = 0, sy = 0; for (const n of pts) { sx += n.x; sy += n.y; }
+  const x = sx / pts.length, y = sy / pts.length, d = pts.map(n => Math.hypot(n.x - x, n.y - y)).sort((a, b) => a - b);
+  cloud = { x, y, r: d[Math.floor(d.length * .9)] || 100, edge: d[Math.floor(d.length * .98)] || 100 };
 }
 
 function frame(t) { step(); if (!drag) cam.a += .00025; draw(t); requestAnimationFrame(frame); }
@@ -237,82 +252,6 @@ cv.addEventListener('wheel', e => {
 
 const RPC = m => '/rpc/' + m;
 const rpc = (m, b) => fetch(RPC(m), { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(b) }).then(r => r.json());
-function b64(buf) { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
-async function recorder({ onLevel, autoStop = true }) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
-  const chunks = [], rec = new MediaRecorder(stream, { mimeType:'audio/webm' });
-  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-  const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(stream).connect(an);
-  const buf = new Float32Array(an.fftSize), t0 = Date.now(); let heard = false, lastLoud = 0, dead = false, resolve;
-  const done = new Promise(r => resolve = r);
-  const end = () => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); ac.close().catch(() => {}); };
-  const self = {
-    done,
-    stop() { if (dead || rec.state !== 'recording') return; rec.stop(); },
-    cancel() { if (dead) return; dead = true; rec.onstop = null; if (rec.state === 'recording') rec.stop(); end(); resolve(null); },
-  };
-  const timer = setInterval(() => {
-    an.getFloatTimeDomainData(buf); let pk = 0; for (const x of buf) pk = Math.max(pk, Math.abs(x));
-    onLevel && onLevel(pk);
-    const now = Date.now(); if (pk > .02) { heard = true; lastLoud = now; }
-    if (!autoStop) { if (now - t0 > 120_000) self.stop(); return; }
-    if ((heard && now - lastLoud > 1800) || now - t0 > 90_000) self.stop();
-    if (!heard && now - t0 > 10_000) self.cancel();
-  }, 60);
-  rec.onstop = async () => {
-    end(); if (dead) return; dead = true;
-    try { resolve(((await rpc('AiService/TranscribeAudio', { audio:b64(await new Blob(chunks, { type:'audio/webm' }).arrayBuffer()), mimeType:'audio/webm', language:'en' })).text || '').trim()); }
-    catch { resolve(''); }
-  };
-  rec.start();
-  return self;
-}
-
-async function liveRecorder({ onText }) {
-  const token = await fetch('/brok/stt-token').then(r => r.json()).then(j => j.token || '').catch(() => '');
-  if (!token) return recorder({});
-  const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
-  const ctx = new AudioContext({ sampleRate:16000 }), src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(1024, 1, 1);
-  const committed = [], queued = []; let partial = '', settle = null, failed = false, dead = false, heard = false, lastAt = Date.now(), resolve;
-  const t0 = Date.now(), done = new Promise(r => resolve = r);
-  const text = () => committed.concat(partial ? [partial] : []).join(' ').replace(/\s+/g, ' ').trim();
-  const ws = new WebSocket(`wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual&language_code=en&token=${encodeURIComponent(token)}`);
-  const send = (f32, commit) => {
-    const pcm = new Int16Array(f32.length); for (let i = 0; i < f32.length; i++) { const v = Math.max(-1, Math.min(1, f32[i])); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
-    const m = JSON.stringify({ message_type:'input_audio_chunk', audio_base_64:b64(pcm.buffer), sample_rate:16000, commit:!!commit });
-    ws.readyState === 1 ? ws.send(m) : queued.push(m);
-  };
-  ws.onopen = () => queued.splice(0).forEach(m => ws.send(m));
-  ws.onerror = () => { failed = true; settle && settle(); };
-  ws.onmessage = ev => {
-    let m; try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.error || String(m.message_type || '').endsWith('error')) { failed = true; return settle && settle(); }
-    if (m.message_type === 'partial_transcript') { if (m.text && m.text !== partial) { partial = m.text; heard = true; lastAt = Date.now(); } onText(text()); }
-    if (m.message_type === 'committed_transcript') { if (m.text) committed.push(m.text); partial = ''; onText(text()); settle && settle(); }
-  };
-  const close = () => { try { proc.disconnect(); src.disconnect(); ctx.close(); stream.getTracks().forEach(t => t.stop()); ws.close(); } catch {} };
-  const self = {
-    done,
-    async stop() {
-      if (dead) return; dead = true; proc.onaudioprocess = null;
-      send(new Float32Array(1600), true);
-      await new Promise(r => { settle = r; setTimeout(r, 2500); });
-      close(); resolve(failed && !text() ? '' : text());
-    },
-    cancel() { if (dead) return; dead = true; proc.onaudioprocess = null; close(); resolve(null); },
-  };
-  proc.onaudioprocess = e => {
-    const buf = e.inputBuffer.getChannelData(0); send(new Float32Array(buf));
-    let pk = 0; for (const x of buf) pk = Math.max(pk, Math.abs(x));
-    const now = Date.now(); if (pk > .02) { heard = true; lastAt = Math.max(lastAt, now); }
-    if (heard && now - lastAt > 1800) self.stop();
-    if (!heard && now - t0 > 10_000) self.cancel();
-    if (now - t0 > 90_000) self.stop();
-  };
-  src.connect(proc); proc.connect(ctx.destination);
-  return self;
-}
-
 let voice = null;
 function voiceCard(n, html) { picked = n; card.innerHTML = `<div class="k">Talk to ${esc(n.name)}</div><b>${esc(n.name)}</b>${html}`; card.style.display = 'block'; }
 function setListen(n, on) { n.el && n.el.classList.toggle('listen', on); }
@@ -323,10 +262,10 @@ async function voiceFor(n) {
   voiceCard(n, `<div class="d">${esc(n.purpose || '')}</div><div class="mic"><span style="color:var(--dim)">Listening…</span><div class="lvl"><i></i></div><button class="go">Send</button><button class="x">Cancel</button></div>`);
   card.querySelector('.go').onclick = () => v.rec && v.rec.stop(); card.querySelector('.x').onclick = () => cancelVoice();
   setListen(n, true);
-  try { v.rec = await recorder({ onLevel: pk => { const bar = card.querySelector('.lvl i'); if (bar) bar.style.width = Math.min(100, pk * 320) + '%'; } }); }
-  catch { setListen(n, false); voice = null; return voiceCard(n, '<div class="d">I could not use the microphone. Allow it for Brok Bot in System Settings, Privacy and Security, Microphone.</div>'); }
+  try { v.rec = await BrokVoice.listen({ agentId:n.id, onText: ({ text }) => { const words = card.querySelector('.d'); if (voice === v && words) words.textContent = text; }, onLevel: pk => { const bar = card.querySelector('.lvl i'); if (bar) bar.style.width = Math.min(100, pk * 320) + '%'; } }); }
+  catch { setListen(n, false); voice = null; return voiceCard(n, '<div class="d">I could not use the microphone. Allow it for Brok in System Settings, Privacy and Security, Microphone.</div>'); }
   if (voice !== v) return v.rec.cancel();
-  const said = await v.rec.done;
+  const said = await v.rec.done.catch(() => '');
   setListen(n, false);
   if (said === null) { if (voice === v) { voice = null; showCard(null); } return; }
   if (voice === v) voice = null;
@@ -370,8 +309,8 @@ qIn.addEventListener('keydown', e => { if (e.key === 'Enter') ask(qIn.value); e.
 micBtn.addEventListener('click', async () => {
   if (askRec) return askRec.stop();
   micBtn.classList.add('rec'); qIn.value = ''; qIn.placeholder = 'Listening…';
-  try { askRec = await liveRecorder({ onText: t => { qIn.value = t; qIn.scrollLeft = qIn.scrollWidth; } }); } catch { micBtn.classList.remove('rec'); qIn.placeholder = 'Microphone is blocked'; return; }
-  const said = await askRec.done; askRec = null; micBtn.classList.remove('rec'); qIn.placeholder = 'Ask the brain anything…';
+  try { askRec = await BrokVoice.listen({ onText: ({ text:t }) => { qIn.value = t; qIn.scrollLeft = qIn.scrollWidth; } }); } catch { micBtn.classList.remove('rec'); qIn.placeholder = 'Microphone is blocked'; return; }
+  const said = await askRec.done.catch(() => ''); askRec = null; micBtn.classList.remove('rec'); qIn.placeholder = 'Ask the brain anything…';
   if (said) { qIn.value = said; ask(said); } else qIn.value = '';
 });
 addEventListener('keydown', e => {
@@ -405,11 +344,10 @@ async function poll() {
   setTimeout(poll, 1500);
 }
 function fit() {
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const n of nodes) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); }
-  cam.z = Math.min(1.4, Math.max(.3, Math.min((W - 80) / (x1 - x0 || 1), (H - 200) / (y1 - y0 || 1))));
-  cam.x = -(x0 + x1) / 2 * cam.z; cam.y = -(y0 + y1) / 2 * cam.z + 40;
+  measureCloud();
+  cam.z = Math.min(1.6, Math.max(.3, Math.min(W - 320, H - 300) / (cloud.r * 2.25)));
+  cam.x = -cloud.x * cam.z; cam.y = -cloud.y * cam.z + 10;
 }
-load().then(() => { for (let i = 0; i < 260; i++) step(); fit(); fetch('/brok/brain/live').then(r => r.json()).then(r => { since = r.now; }).finally(poll); requestAnimationFrame(frame); });
+load().then(() => { for (let i = 0; i < 600; i++) step(); fit(); fetch('/brok/brain/live').then(r => r.json()).then(r => { since = r.now; }).finally(poll); requestAnimationFrame(frame); });
 setInterval(() => load().catch(() => {}), 120_000);
 </script></body></html>

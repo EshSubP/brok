@@ -63,7 +63,7 @@ H('UpdateAgent', req => {
   if (req.avatarChange?.case === 'clearAvatar') { a.avatarUrl = ''; a.avatarVersion = (a.avatarVersion ?? 1) + 1; }
   a.updatedAtMs = now(); save(); return { agent: agentOut(a) };
 });
-H('DeleteAgent', req => { delete db.agents[req.id]; if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
+H('DeleteAgent', req => { if (db.agents[req.id]?.kind !== 2) import('./box.mjs').then(BX => BX.forgetBot(req.id)).catch(() => {}); delete db.agents[req.id]; if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
 H('ListDeletedAgentIds', () => ({}));
 H('CreateRoom', req => { const r = ROOMS.create(req, createAgent); T.emitRoster(r.id, 1, agentOut(r)); return { agent: agentOut(r) }; });
 H('SetRoomMembers', req => { const r = ROOMS.setMembers(req.agentId, req.memberAgentIds); if (r) T.emitRoster(r.id, 5, agentOut(r)); return r ? { agent: agentOut(r) } : {}; });
@@ -121,7 +121,7 @@ H('SendUserMessage', req => {
 });
 H('GetSendStatus', () => ({}));
 H('InterruptAgentRun', req => { E.interrupt(req.agentId); return {}; });
-H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (a) { delete a.sessionId; db.transcripts[req.agentId] = []; save(); } return {}; });
+H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; db.transcripts[req.agentId] = []; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
 
 // ---- routines (automations) ------------------------------------------------------------------------
 import * as R from './routines.mjs';

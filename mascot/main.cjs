@@ -20,6 +20,32 @@ try { brokkit = require(path.join(__dirname, 'brokkit.node')); } catch (e) { ins
 // bundle itself. So the key-posting helpers must live standalone, outside the bundle, to be granted on their own.
 const HELPER_DIR = path.join(os.homedir(), 'Brok', 'bin');
 const FLOW_INSERT = path.join(HELPER_DIR, 'flow-insert');
+function openAtLogin() {
+  if (!app.isPackaged) return;
+  const bundle = path.resolve(process.execPath, '../../..');
+  if (!bundle.endsWith('.app')) return;
+  const file = path.join(os.homedir(), 'Library/LaunchAgents/local.brok.mascot.plist');
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.brok.mascot</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/open</string>
+    <string>-a</string>
+    <string>${bundle}</string>
+    <string>--args</string>
+    <string>--login</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><false/>
+</dict>
+</plist>
+`;
+  try { if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== plist) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, plist); } } catch {}
+}
+
 function installHelpers() {
   try { fs.mkdirSync(HELPER_DIR, { recursive: true }); fs.copyFileSync(path.join(__dirname, 'flow-insert'), FLOW_INSERT); fs.chmodSync(FLOW_INSERT, 0o755); } catch {}
 }
@@ -102,13 +128,16 @@ function createWindow() {
 
 const BASE = 'http://127.0.0.1:8799';
 const PREFS = path.join(app.getPath('userData'), 'prefs.json');
-const prefs = { polish: true, styles: { messages: 'casual', email: 'formal', other: 'formal' } };
+const prefs = { polish: true, styles: { messages: 'very casual', email: 'formal', other: 'very casual' } };
 const DICT_FILE = path.join(os.homedir(), 'Library/Application Support/Brok/dictation.json');
 try { Object.assign(prefs, JSON.parse(fs.readFileSync(PREFS, 'utf8'))); } catch {}
 const savePrefs = () => { try { fs.writeFileSync(PREFS, JSON.stringify(prefs)); } catch {} };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let ctx = { app: '' };
+const EMAIL_APP = /\b(mail|gmail|outlook|superhuman|spark|thunderbird|proton mail)\b/i;
+const CHAT_APP = /\b(messages|whatsapp|slack|discord|telegram|signal|messenger|instagram|teams|brok|wechat)\b/i;
+function frontApp() { try { return kit('front'); } catch { return {}; } }
 function captureContext() {
   ctx = { app: '' };
   try { Object.assign(ctx, keytap.focusContext() || {}); } catch {}
@@ -134,6 +163,21 @@ function styleMenu(kind, label) {
     label: v[0].toUpperCase() + v.slice(1), type: 'radio', checked: prefs.styles[kind] === v,
     click: () => { prefs.styles[kind] = v; savePrefs(); },
   })) };
+}
+
+let dictationLanguage = '';
+const TRAY_LANGUAGES = ['Chinese', 'Spanish', 'French', 'German', 'Hindi', 'Japanese', 'Korean'];
+ipcMain.on('dictation-language', (_e, name) => { dictationLanguage = name; refreshTray(); });
+async function pickLanguage(name) {
+  try {
+    const r = await fetch(BASE + '/brok/dictation-language', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pick: name }), signal: AbortSignal.timeout(3000) }).then((x) => x.json());
+    dictationLanguage = r.language || '';
+  } catch (e) { insLog('dictation language: ' + e.message); }
+  refreshTray();
+}
+function languageMenu() {
+  const names = ['English', ...new Set([...TRAY_LANGUAGES, ...(dictationLanguage ? [dictationLanguage] : [])])];
+  return { label: 'Dictate in', submenu: names.map((name) => ({ label: name, type: 'radio', checked: name === (dictationLanguage || 'English'), click: () => pickLanguage(name) })) };
 }
 
 function pasteText(str) {
@@ -306,17 +350,95 @@ function startScreenServer() {
   });
 }
 
-function setupTray() {
-  const img = nativeImage.createFromPath(path.join(__dirname, 'brok.png')).resize({ width: 18, height: 18 });
-  tray = new Tray(img);
-  tray.setToolTip('Brok');
-  tray.setContextMenu(Menu.buildFromTemplate([
+const FOREIGN = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0590-\u05ff\u0e00-\u0e7f\u0900-\u097f]/;
+const tr = { on: false, lang: '', seen: new Set(), items: [], timer: null, busy: false, pid: 0, first: true, warned: false, run: 0, lastId: 0, tries: new Map() };
+const TRANSLATE_TRIES = 3;
+
+function trSend() { win?.webContents.send('translate', { on: tr.on, lang: tr.lang, items: tr.items.slice(-4) }); }
+
+function setTranslate(on) {
+  tr.on = !!on; tr.run++;
+  clearInterval(tr.timer); tr.timer = null;
+  if (!tr.on && tr.pid) { try { kit('lines', { pid: tr.pid, enhanced: false }); } catch {} }
+  tr.seen.clear(); tr.tries.clear(); tr.items = []; tr.first = true; tr.pid = 0; tr.warned = false;
+  if (tr.on) { tr.timer = setInterval(trTick, 1500); trTick(); }
+  trSend();
+  refreshTray();
+}
+
+async function ocrLines(win0) {
+  const d = screen.getDisplayMatching({ x: Math.round(win0.x), y: Math.round(win0.y), width: Math.round(win0.w), height: Math.round(win0.h) });
+  const sf = d.scaleFactor, size = { width: Math.round(d.size.width * sf), height: Math.round(d.size.height * sf) };
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+  const src = sources.find((x) => x.display_id === String(d.id)) || sources[0];
+  if (!src || src.thumbnail.isEmpty()) return [];
+  const rx = Math.max(0, Math.round((win0.x - d.bounds.x) * sf)), ry = Math.max(0, Math.round((win0.y - d.bounds.y) * sf));
+  const rect = { x: rx, y: ry, width: Math.min(size.width - rx, Math.round(win0.w * sf)), height: Math.min(size.height - ry, Math.round(win0.h * sf)) };
+  const file = path.join(os.tmpdir(), 'brok-translate.png');
+  fs.writeFileSync(file, src.thumbnail.crop(rect).toPNG());
+  const r = kit('ocr', { path: file });
+  try { fs.unlinkSync(file); } catch {}
+  return (r.lines || []).map((l) => ({ text: l.text, x: win0.x + l.x * win0.w, y: win0.y + l.y * win0.h, w: l.w * win0.w, h: l.h * win0.h }));
+}
+
+async function trTick() {
+  if (!tr.on || tr.busy || !brokkit) return;
+  tr.busy = true;
+  const run = tr.run;
+  try {
+    let f = {}; try { f = kit('front'); } catch {}
+    const target = f.bundleId && !SELF_IDS.has(f.bundleId) ? f : lastOther;
+    if (!target) return;
+    if (tr.pid !== target.pid) { if (tr.pid) { try { kit('lines', { pid: tr.pid, enhanced: false }); } catch {} } tr.pid = target.pid; tr.first = true; }
+    const r = kit('lines', { pid: target.pid, enhanced: true });
+    if (r.error === 'accessibility') { if (!tr.warned) { tr.warned = true; tr.items.push({ id: 'warn', side: 'note', en: 'Brok needs Accessibility to read this chat. Turn Brok on in Privacy and Security, Accessibility.' }); trSend(); } return; }
+    const w = r.window; if (!w) return;
+    const minX = w.w > 900 ? w.x + w.w * 0.3 : w.x;
+    const inside = (l) => l.y + l.h > w.y + 40 && l.y < w.y + w.h && l.x >= minX && l.x < w.x + w.w && l.x + l.w > w.x;
+    let lines = (r.lines || []).filter(inside);
+    if (lines.length < 5 && Date.now() - (tr.ocrAt || 0) > 5000 && systemPreferences.getMediaAccessStatus('screen') === 'granted') {
+      tr.ocrAt = Date.now();
+      const o = await ocrLines(w).catch(() => []);
+      if (o.some((l) => FOREIGN.test(l.text))) lines = o.filter((l) => l.x >= minX);
+    }
+    lines = lines.filter((l) => FOREIGN.test(l.text) && l.text.trim().length > 0).sort((a, b) => a.y - b.y);
+    const fresh = [], queued = new Set();
+    for (const l of lines) {
+      const key = l.text.trim();
+      if (tr.seen.has(key) || queued.has(key)) continue;
+      queued.add(key);
+      const right = w.x + w.w - (l.x + l.w);
+      fresh.push({ id: 't' + ++tr.lastId, text: key, side: right < w.w * 0.12 && l.x > w.x + w.w * 0.4 ? 'you' : 'them' });
+    }
+    const send = tr.first ? fresh.slice(-4) : fresh.slice(-8);
+    if (tr.first) for (const m of fresh.slice(0, -4)) tr.seen.add(m.text);
+    tr.first = false;
+    if (!send.length) return;
+    const j = await fetch(BASE + '/brok/translate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: send }), signal: AbortSignal.timeout(20000) }).then((x) => x.json()).catch(() => ({ items: [] }));
+    if (run !== tr.run) return;
+    if (j.language && !/english/i.test(j.language)) tr.lang = j.language;
+    for (const m of send) { const t = (j.items || []).find((x) => String(x.id) === m.id); if (t && t.en) { tr.seen.add(m.text); tr.items.push({ id: m.id, side: m.side, text: m.text, en: t.en }); continue; }
+      const tries = (tr.tries.get(m.text) || 0) + 1; tr.tries.set(m.text, tries);
+      if (tries >= TRANSLATE_TRIES) tr.seen.add(m.text);
+    }
+    tr.items = tr.items.filter((x) => x.side !== 'note').slice(-12);
+    trSend();
+  } catch (e) { insLog('translate: ' + e.message); }
+  finally { tr.busy = false; }
+}
+
+ipcMain.on('translate-set', (_e, on) => setTranslate(on));
+
+function trayMenu() {
+  return Menu.buildFromTemplate([
     { label: 'Open Brok', accelerator: 'Control+Command+O', click: () => AW.openMain() },
     { type: 'separator' },
     { label: 'Talk to Brok  (click the notch)', click: () => win?.webContents.send('ptt-toggle') },
     { label: 'Dictate  (hold ⌥)', enabled: false },
     { label: 'Command mode  (hold ⌃⌥)', enabled: false },
+    { label: 'Translate the chat in front  (⌃⌘T)', type: 'checkbox', checked: tr.on, click: (i) => setTranslate(i.checked) },
     { label: 'Polish dictation with AI', type: 'checkbox', checked: prefs.polish, click: (i) => { prefs.polish = i.checked; savePrefs(); } },
+    languageMenu(),
     { label: 'Writing style', submenu: [styleMenu('messages', 'Messages and chat'), styleMenu('email', 'Email'), styleMenu('other', 'Everything else')] },
     { label: 'Edit words and snippets…', click: openDictionary },
     { type: 'separator' },
@@ -325,7 +447,14 @@ function setupTray() {
     { label: 'Let Brok read your messages…', click: openDiskSettings },
     { type: 'separator' },
     { label: 'Quit Brok mascot', click: () => app.quit() },
-  ]));
+  ]);
+}
+function refreshTray() { tray?.setContextMenu(trayMenu()); }
+function setupTray() {
+  const img = nativeImage.createFromPath(path.join(__dirname, 'brok.png')).resize({ width: 18, height: 18 });
+  tray = new Tray(img);
+  tray.setToolTip('Brok');
+  refreshTray();
 }
 
 function startTalk() { if (!talking) { talking = true; win?.webContents.send('ptt-start'); } }
@@ -361,8 +490,10 @@ function startChordWatch() {
   const start = (mode) => {
     chordMode = mode; optSince = 0;
     captureContext();
+    const front = frontApp(), place = `${front.name || ''} ${ctx.title || ''}`;
+    const style = prefs.styles[EMAIL_APP.test(place) ? 'email' : CHAT_APP.test(place) ? 'messages' : 'other'];
     insLog('chord down ' + mode);
-    win?.webContents.send(mode === 'dictate' ? 'dictate-start' : 'command-start', { lead: /\S$/.test(ctx.before || '') ? ' ' : '' });
+    win?.webContents.send(mode === 'dictate' ? 'dictate-start' : 'command-start', { lead: /\S$/.test(ctx.before || '') ? ' ' : '', relaxed: style === 'very casual', target: front.pid || 0 });
   };
   setInterval(() => {
     let m = 0; try { m = keytap.mods(); } catch { return; }
@@ -384,11 +515,13 @@ app.whenReady().then(() => {
   if (isMac) {
     app.dock?.hide();
     installHelpers();
+    openAtLogin();
   }
   createWindow();
   setupTray();
-  AW.start();
+  AW.start().then(up => { if (up && process.argv.includes('--login')) AW.openMain(); });
   try { globalShortcut.register('Control+Command+O', () => AW.openMain()); } catch {}
+  try { globalShortcut.register('Control+Command+T', () => setTranslate(!tr.on)); } catch {}
   startChordWatch();
   startScreenServer();
   trackFocus();
@@ -412,16 +545,24 @@ ipcMain.on('insert-text', (_e, text) => {
   p.on('error', () => {});
   p.stdin.write(str); p.stdin.end();
 });
-ipcMain.on('replace-typed', async (_e, { from, to }) => {
-  if (!isMac || !keytap) return;
+function backspace(n) { for (let left = n; left > 0; left -= 2000) { try { keytap.backspace(Math.min(left, 2000)); } catch {} } }
+ipcMain.handle('replace-typed', async (_e, { from, to, target }) => {
+  if (!isMac || !keytap) return true;
+  const here = frontApp().pid;
+  if (target && here && here !== target) {
+    insLog('replace skipped, another app is in front');
+    if (to.trim()) clipboard.writeText(to.trim());
+    return false;
+  }
   let p = 0; const max = Math.min(from.length, to.length);
   while (p < max && from[p] === to[p]) p++;
   const tail = to.slice(p);
   insLog('replace back=' + (from.length - p) + ' add=' + tail.length);
-  try { if (from.length > p) keytap.backspace(from.length - p); } catch {}
+  backspace(from.length - p);
   if (tail.includes('\n')) pasteText(tail); else await typeFlowing(tail);
+  return true;
 });
-ipcMain.handle('polish', (_e, text) => text ? backend('/brok/polish', { text, app: ctx.app, title: ctx.title, before: ctx.before, styles: prefs.styles, ai: prefs.polish }, 4000) : null);
+ipcMain.handle('polish', (_e, text) => text ? backend('/brok/polish', { text, app: ctx.app, title: ctx.title, before: ctx.before, styles: prefs.styles, ai: prefs.polish, translateTo: tr.on ? (tr.lang || 'Chinese') : undefined }, tr.on || dictationLanguage ? 9000 : 4000) : null);
 
 ipcMain.handle('command', async (_e, instruction) => {
   if (!instruction || !keytap) return null;
@@ -433,7 +574,8 @@ ipcMain.handle('command', async (_e, instruction) => {
 // Live dictation: delete back then type the new tail, so streamed transcript self-corrects in place.
 ipcMain.on('live-type', (_e, { back, text }) => {
   if (!isMac || !keytap) return;
-  try { if (back > 0) keytap.backspace(back); if (text) keytap.typeText(String(text)); } catch {}
+  backspace(back);
+  try { if (text) keytap.typeText(String(text)); } catch {}
 });
 // Dictation posts the paste from inside Brok itself (native keytap), so it runs under the app's own
 // Accessibility grant. Prompt for that grant and open the pane; the user enables "Brok".
@@ -441,10 +583,18 @@ function setupDictation() {
   try { systemPreferences.isTrustedAccessibilityClient(true); } catch {}
   setTimeout(() => spawn('open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], { stdio: 'ignore' }).on('error', () => {}), 400);
 }
-ipcMain.on('open-app', () => AW.openMain());
+ipcMain.on('open-app', (_e, t) => {
+  const w = AW.openMain();
+  if (!t || !w) return;
+  const id = JSON.stringify(String(t.bot || t.takeover || '')), pg = JSON.stringify(String(t.page || ''));
+  const go = t.page ? `openPage(${pg}, { item: ${JSON.stringify(String(t.item || ''))} })` : t.takeover ? `openAgent(${id}).then(() => openTakeover(${id}))` : `openAgent(${id})`;
+  const js = `(async () => { for (let i = 0; i < 80 && !window.brokReady; i++) await new Promise(r => setTimeout(r, 100)); await ${go}; })()`;
+  const run = () => w.webContents.executeJavaScript(js).catch(() => {});
+  if (!w.webContents.getURL() || w.webContents.isLoading()) w.webContents.once('did-finish-load', run); else run();
+});
 ipcMain.on('quit', () => app.quit());
 
-app.on('will-quit', () => { globalShortcut.unregisterAll(); tap?.kill(); });
+app.on('will-quit', () => { if (tr.on && tr.pid) { try { kit('lines', { pid: tr.pid, enhanced: false }); } catch {} } globalShortcut.unregisterAll(); tap?.kill(); });
 app.on('window-all-closed', () => {});
 const READY_AT = Date.now();
 app.on('activate', () => { if (Date.now() - READY_AT > 4000) AW.openMain(); });

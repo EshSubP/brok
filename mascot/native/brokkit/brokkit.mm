@@ -3,6 +3,7 @@
 #import <Contacts/Contacts.h>
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <Vision/Vision.h>
 #include <node_api.h>
 
 static EKEventStore *gStore = nil;
@@ -33,7 +34,7 @@ static NSString *statusName(NSInteger s, BOOL contacts) {
 static NSNumber *ms(NSDate *d) { return d ? @((long long)(d.timeIntervalSince1970 * 1000)) : (NSNumber *)[NSNull null]; }
 static NSDate *dateOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [NSDate dateWithTimeIntervalSince1970:[v doubleValue] / 1000.0] : nil; }
 static NSString *str(id v) { return [v isKindOfClass:[NSString class]] ? v : nil; }
-static NSString *clip(NSString *s, NSUInteger n) { if (!s) return @""; return s.length > n ? [[s substringToIndex:n] stringByAppendingString:@"…"] : s; }
+static NSString *clip(NSString *s, NSUInteger n) { if (!s) return @""; return s.length > n ? [[s substringToIndex:[s rangeOfComposedCharacterSequenceAtIndex:n].location] stringByAppendingString:@"…"] : s; }
 
 static NSArray<EKCalendar *> *calendarsNamed(EKEntityType t, NSString *name) {
   if (!name.length) return nil;
@@ -286,6 +287,78 @@ static id opFocus(NSDictionary *a) {
   return out;
 }
 
+static BOOL axRect(AXUIElementRef el, CGRect *r) {
+  CFTypeRef pv = NULL, sv = NULL; CGPoint p; CGSize z;
+  if (AXUIElementCopyAttributeValue(el, kAXPositionAttribute, &pv) != kAXErrorSuccess || !pv) return NO;
+  if (AXUIElementCopyAttributeValue(el, kAXSizeAttribute, &sv) != kAXErrorSuccess || !sv) { CFRelease(pv); return NO; }
+  BOOL ok = AXValueGetValue((AXValueRef)pv, kAXValueTypeCGPoint, &p) && AXValueGetValue((AXValueRef)sv, kAXValueTypeCGSize, &z);
+  CFRelease(pv); CFRelease(sv);
+  if (!ok || !isfinite(p.x) || !isfinite(p.y) || !isfinite(z.width) || !isfinite(z.height)) return NO;
+  *r = CGRectMake(p.x, p.y, z.width, z.height);
+  return YES;
+}
+
+static void collectLines(AXUIElementRef el, NSMutableArray *out, int depth, NSUInteger *nodes) {
+  if (!el || depth > 90 || ++*nodes > 9000 || out.count > 1500) return;
+  NSString *role = axString(el, kAXRoleAttribute) ?: @"";
+  if ([role isEqualToString:@"AXStaticText"]) {
+    NSString *v = axString(el, kAXValueAttribute);
+    CGRect r;
+    if (v.length && axRect(el, &r) && r.size.width > 0) [out addObject:@{ @"text": clip(v, 2000), @"x": @(r.origin.x), @"y": @(r.origin.y), @"w": @(r.size.width), @"h": @(r.size.height) }];
+    return;
+  }
+  CFTypeRef kids = NULL;
+  if (AXUIElementCopyAttributeValue(el, kAXChildrenAttribute, &kids) != kAXErrorSuccess || !kids) return;
+  if (CFGetTypeID(kids) == CFArrayGetTypeID()) {
+    CFArrayRef arr = (CFArrayRef)kids;
+    for (CFIndex i = 0; i < CFArrayGetCount(arr); i++) collectLines((AXUIElementRef)CFArrayGetValueAtIndex(arr, i), out, depth + 1, nodes);
+  }
+  CFRelease(kids);
+}
+
+static id opLines(NSDictionary *a) {
+  pid_t pid = (pid_t)[a[@"pid"] intValue];
+  if (pid <= 0) return @{ @"error": @"No app." };
+  if (!AXIsProcessTrusted()) return @{ @"error": @"accessibility" };
+  AXUIElementRef app = AXUIElementCreateApplication(pid);
+  AXUIElementSetMessagingTimeout(app, 1.5);
+  AXUIElementSetAttributeValue(app, CFSTR("AXManualAccessibility"), kCFBooleanTrue);
+  AXUIElementRef win = axElement(app, kAXFocusedWindowAttribute) ?: axElement(app, kAXMainWindowAttribute);
+  if ([a[@"enhanced"] isKindOfClass:[NSNumber class]]) AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), [a[@"enhanced"] boolValue] ? kCFBooleanTrue : kCFBooleanFalse);
+  NSMutableDictionary *out = [NSMutableDictionary dictionary];
+  if (win) {
+    CGRect wr; if (axRect(win, &wr)) out[@"window"] = @{ @"x": @(wr.origin.x), @"y": @(wr.origin.y), @"w": @(wr.size.width), @"h": @(wr.size.height) };
+    out[@"title"] = axString(win, kAXTitleAttribute) ?: @"";
+    NSMutableArray *lines = [NSMutableArray array]; NSUInteger nodes = 0;
+    collectLines(win, lines, 0, &nodes);
+    out[@"lines"] = lines;
+    CFRelease(win);
+  }
+  CFRelease(app);
+  return out;
+}
+
+static id opOcr(NSDictionary *a) {
+  NSString *file = str(a[@"path"]);
+  if (!file.length) return @{ @"error": @"No image." };
+  VNRecognizeTextRequest *req = [VNRecognizeTextRequest new];
+  req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+  req.usesLanguageCorrection = YES;
+  NSArray *langs = [a[@"languages"] isKindOfClass:[NSArray class]] ? a[@"languages"] : @[@"zh-Hans", @"zh-Hant", @"en-US"];
+  req.recognitionLanguages = langs;
+  VNImageRequestHandler *h = [[VNImageRequestHandler alloc] initWithURL:[NSURL fileURLWithPath:file] options:@{}];
+  NSError *err = nil;
+  if (![h performRequests:@[req] error:&err]) return @{ @"error": err.localizedDescription ?: @"Could not read the image." };
+  NSMutableArray *out = [NSMutableArray array];
+  for (VNRecognizedTextObservation *o in req.results) {
+    VNRecognizedText *t = [o topCandidates:1].firstObject;
+    if (!t.string.length) continue;
+    CGRect b = o.boundingBox;
+    [out addObject:@{ @"text": t.string, @"x": @(b.origin.x), @"y": @(1 - b.origin.y - b.size.height), @"w": @(b.size.width), @"h": @(b.size.height) }];
+  }
+  return @{ @"lines": out };
+}
+
 static napi_value Call(napi_env env, napi_callback_info info) {
   size_t argc = 2; napi_value argv[2];
   napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
@@ -302,7 +375,7 @@ static napi_value Call(napi_env env, napi_callback_info info) {
     id args = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     NSDictionary *a = [args isKindOfClass:[NSDictionary class]] ? args : @{};
     NSString *op = [NSString stringWithUTF8String:opBuf];
-    id r = nil;
+    id r = nil; NSData *d = nil;
     @try {
       if ([op isEqualToString:@"access"]) r = opAccess(a);
       else if ([op isEqualToString:@"request"]) r = opRequest(a);
@@ -315,9 +388,12 @@ static napi_value Call(napi_env env, napi_callback_info info) {
       else if ([op isEqualToString:@"contacts"]) r = opContacts(a);
       else if ([op isEqualToString:@"front"]) r = opFront(a);
       else if ([op isEqualToString:@"focus"]) r = opFocus(a);
+      else if ([op isEqualToString:@"lines"]) r = opLines(a);
+      else if ([op isEqualToString:@"ocr"]) r = opOcr(a);
       else r = @{ @"error": @"Unknown operation." };
-    } @catch (NSException *ex) { r = @{ @"error": ex.reason ?: @"Failed." }; }
-    NSData *d = [NSJSONSerialization dataWithJSONObject:r options:0 error:nil];
+      d = [NSJSONSerialization dataWithJSONObject:r ?: @{} options:0 error:nil];
+    } @catch (NSException *ex) { d = nil; }
+    if (!d) d = [NSJSONSerialization dataWithJSONObject:@{ @"error": @"Could not read that." } options:0 error:nil];
     if (d) result = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
   }
   napi_value out; napi_create_string_utf8(env, result.UTF8String, NAPI_AUTO_LENGTH, &out);
@@ -325,6 +401,7 @@ static napi_value Call(napi_env env, napi_callback_info info) {
 }
 
 static napi_value Init(napi_env env, napi_value exports) {
+  AXUIElementRef everything = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(everything, 1.0); CFRelease(everything);
   napi_value fn; napi_create_function(env, "call", NAPI_AUTO_LENGTH, Call, NULL, &fn);
   napi_set_named_property(env, exports, "call", fn);
   return exports;

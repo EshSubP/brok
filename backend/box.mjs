@@ -8,12 +8,36 @@ import os from 'node:os';
 import path from 'node:path';
 import * as C from './config.mjs';
 import * as P from './platform.mjs';
+import * as LG from './logins.mjs';
+import { db } from './store.mjs';
 
 const IMAGE = process.env.BROK_BOX_IMAGE || 'brok-box:1';
 const LIBRARY = process.env.BROK_LIBRARY || path.join(os.homedir(), 'Brok/library');
 const DOCKER = ['/usr/local/bin/docker', '/opt/homebrew/bin/docker'].find(f => fs.existsSync(f)) || 'docker';
-const IDLE_MS = 30 * 60_000;
 const lastUse = new Map();
+const GB = 1024 ** 3;
+let isBusy = () => [];
+export const setBusy = fn => { isBusy = fn; };
+const HELD_MS = 2 * 60_000, ROOM_WAIT_MS = 45_000;
+const held = new Map();
+export function hold(agentId) { const n = name(agentId); held.set(n, Date.now()); lastUse.set(n, Date.now()); }
+function busyBoxes(except) {
+  const using = [...held].filter(([, at]) => Date.now() - at < HELD_MS).map(([n]) => n);
+  return new Set([...isBusy().filter(id => id !== except).map(name), ...using]);
+}
+
+export function budget() {
+  const ram = Math.round(os.totalmem() / GB), pick = C.get().boxMax;
+  const auto = ram <= 16 ? 1 : ram <= 32 ? 2 : 3;
+  let free = 0; try { const s = fs.statfsSync(os.homedir()); free = s.bavail * s.bsize / GB; } catch {}
+  return {
+    ram, freeDisk: Math.round(free), auto,
+    picked: Number(pick) > 0, max: Number(pick) > 0 ? Math.min(6, Number(pick)) : auto,
+    memory: ram <= 8 ? '1g' : ram <= 16 ? '1536m' : '2g',
+    shm: ram <= 16 ? '512m' : '1g',
+    idleMs: (ram <= 16 ? 10 : 30) * 60_000,
+  };
+}
 const name = agentId => 'brok-box-' + String(agentId).replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
 const docker = (args, timeout = 60_000) => new Promise(res => execFile(DOCKER, args, { timeout }, (e, out, err) => res({ ok: !e, out: String(out).trim(), err: String(err) })));
 
@@ -50,24 +74,60 @@ async function ports(n) {
   const p = s => Number(s.out.split('\n')[0]?.split(':').pop()) || null;
   return { novnc: p(a), cdp: p(b) };
 }
+async function liveBoxes() {
+  const r = await docker(['ps', '--filter', 'label=brok.box=1', '--format', '{{.Names}}'], 10_000);
+  return r.ok ? r.out.split('\n').filter(Boolean) : [];
+}
+
+const shares = n => Object.entries(db.agents).some(([id, a]) => name(id) === n && !a.privateLogins);
+async function sharedBoxes(only) {
+  const out = [];
+  for (const n of only || await liveBoxes()) if (shares(n)) { const p = await ports(n); if (p.cdp) out.push({ name: n, cdp: p.cdp }); }
+  return out;
+}
+export const syncLogins = async () => LG.sync(await sharedBoxes());
+
+async function sleepBox(n) {
+  await LG.sync(await sharedBoxes()); LG.forget(n);
+  await docker(['exec', n, 'bash', '-c', 'rm -rf ~/.chrome/Default/Cache ~/.chrome/Default/"Code Cache" ~/.chrome/Default/"Service Worker"/CacheStorage ~/.chrome/GrShaderCache ~/.cache'], 20_000);
+  if (busyBoxes().has(n)) return;
+  await docker(['rm', '-f', n]);
+  lastUse.delete(n);
+}
+
+async function makeRoom(agentId) {
+  const b = budget(), until = Date.now() + ROOM_WAIT_MS;
+  while (true) {
+    const others = (await liveBoxes()).filter(n => n !== name(agentId));
+    if (others.length < b.max) return true;
+    const busy = busyBoxes(agentId);
+    const idle = others.filter(n => !busy.has(n)).sort((x, y) => (lastUse.get(x) || 0) - (lastUse.get(y) || 0));
+    if (idle.length) { await sleepBox(idle[0]); continue; }
+    if (Date.now() > until) return false;
+    await new Promise(r => setTimeout(r, 5000));
+  }
+}
+
 async function running(n) { const r = await docker(['inspect', '-f', '{{.State.Running}}', n], 10_000); return r.ok ? r.out === 'true' : null; }
 
 // Start (or reuse) the Bot's computer. Returns {novnc, cdp} or null.
 export async function ensure(agentId) {
   await ensureDocker();
   if (!(await available())) return null;
-  const n = name(agentId); lastUse.set(agentId, Date.now());
+  const n = name(agentId); lastUse.set(n, Date.now());
   const st = await running(n);
   if (st !== true) {
-    if (st === false) await docker(['rm', '-f', n]);
+    if (st === false) { LG.forget(n); await docker(['rm', '-f', n]); }
+    if (!(await makeRoom(agentId))) return null;
     fs.mkdirSync(LIBRARY, { recursive: true });
-    const r = await docker(['run', '-d', '--name', n, '--hostname', n, '--shm-size=1g', '--memory=2g', '--label', 'brok.box=1',
+    const b = budget();
+    const r = await docker(['run', '-d', '--name', n, '--hostname', n, `--shm-size=${b.shm}`, `--memory=${b.memory}`, `--memory-swap=${b.memory}`, '--cpus=2', '--label', 'brok.box=1',
       '-p', '127.0.0.1::6080', '-p', '127.0.0.1::9223', '-v', `${n}-home:/home/box`, '-v', `${LIBRARY}:/home/box/library`, IMAGE], 120_000);
     if (!r.ok) return null;
   }
   for (let i = 0; i < 40; i++) {
     const p = await ports(n);
-    if (p.novnc && p.cdp) { const ok = await fetch(`http://127.0.0.1:${p.cdp}/json/version`).then(r => r.ok, () => false); if (ok) return p; }
+    if (p.novnc && p.cdp) { const ok = await fetch(`http://127.0.0.1:${p.cdp}/json/version`).then(r => r.ok, () => false); if (ok) { if (shares(n)) await syncLogins(); return p; } }
     await new Promise(r => setTimeout(r, 500));
   }
   return ports(n);
@@ -82,23 +142,34 @@ export async function status(agentId, wake) {
   let st = await running(n);
   if (wake) { const p = await ensure(agentId); return p?.novnc ? { state: 'running', vncUrl: vncUrl(p.novnc) } : null; }
   if (!st) return { state: 'hibernated' };
-  const p = await ports(n); lastUse.set(agentId, Date.now());
+  const p = await ports(n);
   return p.novnc ? { state: 'running', vncUrl: vncUrl(p.novnc) } : null;
 }
 export const shellPrefix = agentId => `${DOCKER} exec ${name(agentId)} bash -lc`;
 
 // Sleep idle computers: remove the container (login and files live in the named volume), so the next
 // wake is a fresh container with a clean /tmp and no stale X/Chromium locks.
-setInterval(async () => {
-  for (const [id, t] of lastUse) if (Date.now() - t > IDLE_MS) { lastUse.delete(id); await docker(['rm', '-f', name(id)]); }
-}, 60_000).unref();
+async function sweep() {
+  const idle = budget().idleMs, busy = busyBoxes(), live = await liveBoxes();
+  for (const n of live) if (!lastUse.has(n) || busy.has(n)) lastUse.set(n, Date.now());
+  for (const n of live) if (Date.now() - lastUse.get(n) > idle && !busy.has(n)) await sleepBox(n);
+  const dead = await docker(['ps', '-a', '--filter', 'label=brok.box=1', '--filter', 'status=exited', '--format', '{{.Names}}'], 10_000);
+  for (const n of dead.out.split('\n').filter(Boolean)) { LG.forget(n); await docker(['rm', '-f', n]); }
+  await syncLogins();
+}
+setInterval(() => { if (C.get().boxes !== false) dockerUp(3000).then(up => up && sweep()).catch(() => {}); }, 60_000).unref();
+
+export async function forgetBot(agentId) {
+  const n = name(agentId); lastUse.delete(n); held.delete(n); LG.forget(n);
+  await docker(['rm', '-f', n]); await docker(['volume', 'rm', n + '-home']);
+}
 
 // ---- setup helpers ---------------------------------------------------------------------------------------
 let build = { state: 'idle', log: '' };
 export async function info() {
   const d = await docker(['info', '--format', '{{.ServerVersion}}'], 8_000);
   const img = { ok: d.ok && await hasImage(8_000) };
-  return { dockerInstalled: fs.existsSync(DOCKER) || DOCKER === 'docker', dockerRunning: d.ok, imageReady: img.ok, enabled: C.get().boxes !== false, build: build.state };
+  return { dockerInstalled: fs.existsSync(DOCKER) || DOCKER === 'docker', dockerRunning: d.ok, imageReady: img.ok, enabled: C.get().boxes !== false, build: build.state, budget: budget() };
 }
 export function buildImage() {
   if (build.state === 'building') return build;

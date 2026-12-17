@@ -27,6 +27,23 @@ function state() {
     needs: AT.listPending().length, unread: IN.unread(), name: db.settings.firstName || '' };
 }
 
+const SKIP = new Set(['node_modules', '.git', '.claude', '.cache', '__pycache__']);
+function botFiles(agentId) {
+  const root = path.join(P.DATA, 'bots', String(agentId || '').replace(/[^\w-]/g, ''));
+  const out = [];
+  const walk = (dir, depth) => {
+    let list = []; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const d of list) {
+      if (d.name.startsWith('.') || SKIP.has(d.name)) continue;
+      const abs = path.join(dir, d.name);
+      if (d.isDirectory()) { if (depth < 3) walk(abs, depth + 1); continue; }
+      try { const st = fs.statSync(abs); out.push({ path: abs, name: path.relative(root, abs), size: st.size, at: st.mtimeMs, image: /\.(png|jpe?g|gif|webp)$/i.test(d.name) }); } catch {}
+    }
+  };
+  walk(root, 0);
+  return { files: out.sort((a, b) => b.at - a.at).slice(0, 120) };
+}
+
 const ALLOWED = [F.UPLOADS, path.join(os.homedir(), 'Brok'), path.join(P.DATA, 'bots'), path.join(os.homedir(), 'Downloads')];
 function serveFile(req, res, p) {
   const abs = path.resolve(p || '');
@@ -89,9 +106,14 @@ const OPS = {
   'room-create': x => call('BotService/CreateRoom', { name: x.name || 'Room', memberAgentIds: x.members || [] }),
   'set-main': x => call('BotService/SetMainAgent', { agentId: x.agentId }),
   search: x => call('BotService/SearchTranscripts', { query: String(x.q || ''), agentId: x.agentId || '', limit: 40, target: 0 }),
+  'dictate-polish': async x => (await import('./polish.mjs')).polish({ text: x.text, app: 'Brok', title: `Chat with ${db.agents[x.agentId]?.name || 'a Bot'}`, before: x.before, agentId: x.agentId }),
+  'dictate-language': async x => (await import('./speakin.mjs')).hear({ said: x.said }),
+  'dictate-learn': async x => ({ learned: (await import('./vocab.mjs')).learn(x.heard, x.sent) }),
   transcribe: x => call('AiService/TranscribeAudio', { audio: Buffer.from(x.audio || '', 'base64'), mimeType: x.mime || 'audio/webm', language: '' }),
   speak: async x => { const r = await call('AiService/TextToSpeech', { text: String(x.text || ''), voiceId: x.voiceId || '' }); return { mime: r.mimeType || 'audio/mpeg', audio: Buffer.from(r.audio || []).toString('base64') }; },
+  'box-hold': async x => { (await import('./box.mjs')).hold(x.agentId); return {}; },
   box: async x => (await import('./box.mjs')).status(x.agentId, !!x.wake),
+  'bot-files': x => botFiles(x.agentId),
   'upload-begin': x => {
     const r = F.begin({ agentId: x.agentId, fileName: x.name, sizeBytes: x.size }, `http://127.0.0.1:${PORT}`);
     uploads.set(r.uploadToken, now()); return { token: r.uploadToken, url: r.put.url };
@@ -130,6 +152,8 @@ export async function route(req, res, p, input, isPost) {
     if (p === '/brok/app') return page(res, './app.html', 'text/html; charset=utf-8');
     if (p === '/brok/app.js') return page(res, './app.js', 'text/javascript; charset=utf-8');
     if (p === '/brok/faces.js') return page(res, './faces.js', 'text/javascript; charset=utf-8');
+    if (p === '/brok/voice.js') return page(res, './voice.js', 'text/javascript; charset=utf-8');
+    if (p === '/brok/dictate.js') return page(res, './dictate.js', 'text/javascript; charset=utf-8');
     const u = new URL(req.url, 'http://x');
     if (p === '/brok/app/state') return send(res, state());
     if (p === '/brok/app/events') return events(req, res);
