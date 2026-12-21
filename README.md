@@ -10,13 +10,30 @@ Paste this into a terminal:
 curl -fsSL https://raw.githubusercontent.com/buricodes/brok/main/install.sh | bash
 ```
 
-It downloads the latest release, offers to install Claude Code (your Bots think with your own Claude subscription, or any API key), and opens Brok. Setup walks you through the rest.
+It downloads the latest release into your Applications folder, offers to install Claude Code, and opens Brok. Use this line rather than downloading the zip in a browser: Brok is not signed by Apple, and macOS blocks apps downloaded through a browser.
 
-**Mac:** Brok lives in the menu bar and the notch. Open the window with Control Command O. Click the notch to talk, hold Option to dictate anywhere.
+You need an Apple silicon Mac or a Linux computer.
 
-**Linux:** Brok goes into your app menu and the tray, starts when you log in, and opens with Control Alt B. The notch, dictation, screen reading, iMessage and the Apple apps are Mac only; everything else is the same. Install `libsecret-tools` so keys go in the system keyring.
+## Getting started
 
-Docker is optional and gives each Bot its own computer with a browser.
+1. **Pick a brain.** Setup asks how your Bots should think. The easiest is Claude Code signed in with your own Claude subscription. You can also paste an API key instead (see Brain below).
+2. **Voice (optional).** To talk to Brok, hear replies and dictate, paste a [Deepgram](https://deepgram.com) key in setup's Voice section.
+3. **Permissions (Mac).** Open Settings, Permissions and allow what you want to use: Microphone for voice, Accessibility for dictation and for Brok using your Mac, Screen Recording so Brok can see your screen. Calendars, Reminders, Contacts and Full Disk Access are optional.
+4. **Bot computers (optional).** Install [Docker](https://www.docker.com/products/docker-desktop/) to give each Bot its own computer with a browser.
+5. **Say hello.** Click the notch and talk to Brok, or open the window and type. Brok is the manager: tell it what you need and it hands work to Scout, Sage and Pilot, or hires a new Bot.
+
+### Controls on a Mac
+
+* Click the notch, or press Control Space in any app: talk to Brok.
+* Control Shift Space: type to Brok without leaving the app you are in.
+* Hold Option: dictate into any text field. Hold Control Option: rewrite the selected text.
+* Control Command O: open the Brok window.
+* Hover over the notch: see what your Bots are doing, what needs you, and your day.
+* Press Esc twice: stop Brok while it is using your Mac.
+
+### Linux
+
+Brok goes into your app menu and the tray, starts when you log in, and opens with Control Alt B. The notch, dictation, using your computer, screen reading, Your day, iMessage and the Apple apps are Mac only; everything else is the same. Install `libsecret-tools` so keys go in the system keyring.
 
 ## Updates
 
@@ -25,8 +42,12 @@ Brok checks for a new release every few hours. When one is out you get a message
 ## What it does
 
 * Chats with each Bot, group rooms, tasks, routines (schedules, every morning, on new email, or from a web link), an inbox of what happened while you were away.
+* Brok can use your Mac for you: it reads the window, clicks, types and draws notes on screen, and works behind your own window so you can keep going. It asks before sending, buying or deleting anything.
+* Cards: Brok shows lists, numbers and tables in the notch, with buttons to act on them.
+* Your day: where your time went, focus stretches and gentle ideas from Brok. Everything stays on your computer.
+* A daily brief and morning ideas, a Feed for things worth a look, and an inbox for what needs you.
 * A Brain map of everything your Bots know.
-* Voice in and out, meeting notes, image and video generation with your own keys.
+* Voice in and out, dictation in any language, Translate mode for chats, meeting notes, image and video generation with your own keys.
 * Plugins (MCP servers), a Bot API on your computer, a `brok` terminal command, team import and export.
 * Spending limits, pause controls, approvals before risky actions, encrypted daily backups.
 
