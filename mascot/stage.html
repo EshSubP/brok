@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; color: #f4f4f6; letter-spacing: -.005em; }
+  button { font: inherit; cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+<link rel="stylesheet" href="stage.css" />
+</head>
+<body>
+  <div id="marks" data-on="0" aria-hidden="true"><svg></svg></div><div id="notes" data-on="0" aria-hidden="true"></div>
+  <div id="pointer" data-on="0" aria-hidden="true"><svg width="26" height="28" viewBox="0 0 26 28"><path d="M3 3l7.2 20.4 3.6-8.6 8.6-3.6z" fill="#FF2D96" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span class="tag"></span></div>
+  <script src="stage.js"></script>
+</body>
+</html>

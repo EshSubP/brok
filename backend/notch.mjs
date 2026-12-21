@@ -7,8 +7,12 @@ import * as MEM from './memory.mjs';
 import * as R from './routines.mjs';
 import * as AC from './accounts.mjs';
 import * as SI from './speakin.mjs';
+import * as MAC from './mac.mjs';
+import * as DAY from './day.mjs';
 
 const since = new Map();
+let dayAt = 0, dayLast = null;
+const dayState = () => { if (Date.now() - dayAt > 15_000) { dayAt = Date.now(); try { dayLast = DAY.notchState(); } catch { dayLast = null; } } return dayLast; };
 
 const STEP_WORDS = [
   [/search/i, 'searching'], [/readWebPage|browse|navigate|screenshot|click|computer/i, 'browsing'], [/read|open/i, 'reading'],
@@ -46,6 +50,6 @@ export function state() {
   return {
     now: t, main: db.settings.mainAgentId, bots: Object.values(db.agents).filter(a => a.kind !== 2).map(face),
     working, ready, unread: IN.unread(), pending: [...AT.listPending(), ...MEM.pendingItems()],
-    plan: { percent: plan.percent, out: plan.out }, next: nextRoutine(), language: SI.current(),
+    plan: { percent: plan.percent, out: plan.out }, next: nextRoutine(), language: SI.current(), mac: MAC.progress(), day: dayState(),
   };
 }

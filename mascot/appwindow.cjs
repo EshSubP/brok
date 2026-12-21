@@ -105,4 +105,4 @@ async function start({ openIfSetup = true } = {}) {
   return up;
 }
 
-module.exports = { start, openMain, ensureBackend, stopBackend };
+module.exports = { start, openMain, ensureBackend, stopBackend, mainWindow: () => (main && !main.isDestroyed() ? main : null) };

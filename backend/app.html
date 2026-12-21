@@ -66,6 +66,14 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 #chat { flex:1; overflow-y:auto; padding:64px 0 16px; }
 .col { max-width:1008px; margin:0 auto; padding:0 24px; }
 .row { padding:10px 0 2px; display:flex; flex-direction:column; align-items:flex-start; }
+.msgacts { height:28px; margin:2px 0 0 4px; opacity:0; transition:opacity .15s ease; }
+.row:hover .msgacts, .msgacts.on, .msgacts:focus-within { opacity:1; }
+.msgacts .mini { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px 0 8px; border:0; border-radius:999px; background:transparent; color:var(--t54); font:inherit; font-size:12px; cursor:pointer; transition:background-color .15s ease, color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+.msgacts .mini svg { width:15px; height:15px; flex:none; }
+.msgacts .mini:active { transform:scale(.97); }
+.msgacts.on .mini { color:var(--text); background:var(--b08); }
+@media (hover:hover) { .msgacts .mini:hover { color:var(--text); background:var(--b08); } }
+@media (hover:none) { .msgacts { opacity:1; } }
 .row.me { align-items:flex-end; }
 .msg { max-width:560px; border-radius:18px; padding:7px 12px; background:var(--b04); overflow-wrap:anywhere; }
 .me .msg { background:var(--b18); white-space:pre-wrap; max-width:72%; }
@@ -138,9 +146,30 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 .chips { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 6px; } .chips:empty { display:none; }
 .chip { display:inline-flex; align-items:center; gap:6px; background:var(--raise); border-radius:10px; padding:4px 4px 4px 10px; font-size:12px; max-width:240px; }
 .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .chip button { width:18px; height:18px; border-radius:5px; color:var(--t54); } .chip button:hover { background:var(--b08); color:var(--text); } .chip.up { opacity:.55; }
+.chip.spot { gap:6px; padding-inline-start:6px; max-width:320px; } .chip.spot img { width:16px; height:16px; flex:none; } .chip.spot b { font-weight:600; }
 
 .empty { min-height:calc(100vh - 220px); display:grid; place-items:center; text-align:center; color:var(--t66); }
 .empty h2 { color:var(--text); font-size:20px; font-weight:600; margin:16px 0 4px; }
+.follow { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 2px 2px; }
+.follow button { height:30px; padding:0 12px; border-radius:9999px; border:1px solid var(--b08); background:transparent; color:var(--t66); font-size:13px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:background-color .15s ease, color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); animation:followIn .22s cubic-bezier(.23,1,.32,1) both; }
+.follow button:nth-child(2) { animation-delay:.04s; } .follow button:nth-child(3) { animation-delay:.09s; }
+.follow button:active { transform:scale(.97); }
+@media (hover:hover) { .follow button:hover { color:var(--text); background:var(--b04); } }
+@keyframes followIn { from { opacity:0; transform:translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .follow button { animation:followFade .2s ease both; } @keyframes followFade { from { opacity:0; } } }
+.me .msg .q { margin:-1px 0 6px; padding:0 0 0 9px; border-left:2px solid var(--b18); color:var(--t66); font-size:13px; line-height:18px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; white-space:normal; }
+.chip.quote { max-width:min(520px,100%); gap:7px; padding-inline-start:9px; } .chip.quote svg { width:14px; height:14px; flex:none; color:var(--t54); } .chip.quote b { font-weight:600; }
+#chatWrap { position:relative; }
+.findbar { position:absolute; top:60px; right:16px; z-index:6; display:flex; align-items:center; gap:4px; height:40px; padding:0 6px 0 12px; border-radius:9999px; background:var(--raise); box-shadow:0 0 0 1px var(--b08), 0 8px 24px #0008; }
+.findbar[hidden] { display:none; }
+.findbar > svg { width:15px; height:15px; color:var(--t54); flex:none; }
+.findbar input { width:200px; background:transparent; border:0; outline:0; color:var(--text); font:inherit; font-size:13px; padding:0 4px; }
+.findbar .n { font-size:12px; color:var(--t54); white-space:nowrap; font-variant-numeric:tabular-nums; min-width:0; }
+.findbar .fb { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; color:var(--t54); flex:none; } .findbar .fb svg { width:15px; height:15px; }
+@media (hover:hover) { .findbar .fb:hover { color:var(--text); background:var(--b08); } }
+.findbar .btn.sm { height:26px; padding:0 10px; font-size:12px; }
+::highlight(find) { background-color:#ffb54740; color:inherit; }
+::highlight(find-now) { background-color:#ffb547; color:#121212; }
 .sugs { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:20px; max-width:600px; }
 .sugs button { background:var(--raise); border-radius:9999px; height:34px; padding:0 14px; font-size:13px; color:var(--t66); } .sugs button:hover { color:var(--text); background:var(--raise2); }
 
@@ -160,6 +189,24 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 #side .sideh .round { width:32px; height:32px; background:transparent; } #side .sideh .round:hover { background:var(--raise); }
 #side .sb { flex:1; overflow-y:auto; padding:4px 16px 16px; min-height:0; } #side iframe { width:100%; height:100%; border:0; background:#000; display:block; }
 #side .sb { overscroll-behavior:contain; }
+.sk-acts { display:flex; gap:4px; margin:6px 0 0 -8px; }
+.sk-acts .mini { height:26px; padding:0 9px; border-radius:9999px; color:var(--t66); font-size:12px; transition:background-color .15s ease, color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+.sk-acts .mini:active { transform:scale(.97); }
+@media (hover:hover) { .sk-acts .mini:hover { color:var(--text); background:var(--b08); } }
+.bg-intro { font-size:13px; line-height:19px; color:var(--t66); margin:0 0 12px; text-wrap:pretty; }
+.bg-add textarea { width:100%; min-height:76px; resize:vertical; background:var(--raise); border:1px solid var(--b08); border-radius:14px; padding:10px 12px; color:var(--text); font:inherit; font-size:13px; line-height:19px; outline:0; }
+.bg-add textarea:focus { border-color:var(--b18); }
+.bg-row { display:flex; justify-content:flex-end; gap:8px; margin:8px 0 18px; }
+.bg-list { border-top:1px solid var(--line); }
+.bg-item { display:flex; align-items:flex-start; gap:10px; padding:11px 0; border-bottom:1px solid var(--line); }
+.bg-item .ic { width:16px; height:16px; margin-top:2px; color:var(--t54); flex:none; } .bg-item .ic svg { width:16px; height:16px; }
+.bg-item .nm { flex:1; min-width:0; }
+.bg-item .nm b, .bg-item .nm a, .bg-item .nm .path { display:block; font-size:13.5px; font-weight:500; color:var(--text); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; max-width:100%; }
+.bg-item .nm a:hover, .bg-item .nm .path:hover { text-decoration:underline; text-underline-offset:3px; }
+.bg-item .nm small { display:block; color:var(--t54); font-size:12px; line-height:17px; margin-top:2px; overflow-wrap:anywhere; }
+.bg-item.gone .nm b, .bg-item.gone .nm .path { color:var(--t54); text-decoration:line-through; }
+.bg-item .x { width:26px; height:26px; border-radius:50%; color:var(--t54); flex:none; font-size:16px; line-height:1; }
+@media (hover:hover) { .bg-item .x:hover { color:var(--text); background:var(--b08); } }
 .bothead { display:flex; flex-direction:column; align-items:center; gap:10px; margin:0 0 18px; } .bothead > b { font-size:17px; font-weight:600; }
 .t-tabs { position:relative; display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:999px; }
 .t-tab { position:relative; z-index:1; appearance:none; border:0; background:transparent; height:28px; padding:0 11px; border-radius:999px; font:inherit; font-size:13px; color:var(--t54); cursor:pointer; transition:color .25s cubic-bezier(.22,1,.36,1); }
@@ -241,11 +288,20 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
     <div class="topbar drag" id="topbar"></div>
     <div class="topright" id="topright"></div>
     <div id="chatWrap" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="findbar" id="findbar" role="search" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="findq" placeholder="Find in chat" autocomplete="off" spellcheck="false" aria-label="Find in chat">
+        <span class="n" id="findn" role="status"></span>
+        <button class="btn sm" id="findmore" data-act="older" hidden>Load earlier</button>
+        <button class="fb" data-find="prev" title="Earlier match (Enter)" aria-label="Earlier match"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg></button>
+        <button class="fb" data-find="next" title="Later match (Shift Enter)" aria-label="Later match"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button class="fb" data-find="close" title="Close (Esc)" aria-label="Close find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
       <div id="chat"><div class="col" id="rows"></div></div>
       <div class="composer"><div class="col">
         <div class="chips" id="chips"></div>
         <div class="frame">
-          <button class="cb" id="attach" title="Add files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="cb" id="attach" title="Add files or point at something" aria-label="Add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
           <div class="field-wrap"><textarea id="input" rows="1" placeholder="Message Brok"></textarea><div id="ghost" aria-hidden="true"><span></span><span></span><span class="soft"></span></div></div>
           <button class="modelpill" id="modelBtn" hidden></button>
           <button class="cb" id="mic" title="Speak"><svg class="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="bars"><i></i><i></i><i></i><i></i><i></i></span></button>
@@ -265,6 +321,7 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 <div class="drop" id="drop">Drop files to send them</div>
 <script src="/brok/faces.js"></script>
 <script src="/brok/voice.js"></script>
+<script src="/brok/speaker.js"></script>
 <script src="/brok/app.js"></script>
 <script src="/brok/dictate.js"></script>
 <div id="takeover" role="dialog" aria-modal="true" aria-label="Bot computer"><div class="tobar drag"><span id="toFace"></span><b id="toName"></b><span class="d" id="toNote"></span><span id="toActs" style="display:flex;gap:8px"></span></div><div class="tobody" id="toBody"></div></div>

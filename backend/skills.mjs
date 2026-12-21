@@ -33,3 +33,23 @@ export function remove(agentId, name) {
   fs.rmSync(path.join(dir(agentId), slug(name)), { recursive: true, force: true });
   T.emitStateChanged(agentId, ['skills', 'botSkills']);
 }
+
+const histDir = (agentId, id) => path.join(dir(agentId), slug(id), '.history');
+export function fileOf(agentId, id) { return path.join(dir(agentId), slug(id), 'SKILL.md'); }
+export function versions(agentId, id) {
+  const h = histDir(agentId, id); if (!fs.existsSync(h)) return [];
+  return fs.readdirSync(h).filter(n => /^\d+\.md$/.test(n)).map(n => Number(n.slice(0, -3))).sort((a, b) => b - a);
+}
+export function rollback(agentId, id) {
+  const [at] = versions(agentId, id), file = fileOf(agentId, id);
+  if (!at || !fs.existsSync(file)) throw new Error('There is no earlier version of this skill.');
+  const h = histDir(agentId, id), old = path.join(h, at + '.md');
+  const now = Math.max(Date.now(), at + 1);
+  fs.copyFileSync(file, path.join(h, now + '.md'));
+  fs.copyFileSync(old, file); fs.rmSync(old);
+  T.emitStateChanged(agentId, ['skills', 'botSkills']);
+  return { restored: at };
+}
+export function overview(agentId) {
+  return list(agentId).map(s => ({ id: s.id, name: s.name, description: s.description, mtime: s.mtime, path: fileOf(agentId, s.id), earlier: versions(agentId, s.id)[0] || 0 }));
+}

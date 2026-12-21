@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import * as EL from './elevenlabs.mjs';
+import * as DG from './deepgram.mjs';
 import * as P from './platform.mjs';
 
 const BIN = ['/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli'].find(f => fs.existsSync(f));
 const FFMPEG = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find(f => fs.existsSync(f));
 export const MODEL = process.env.BROK_WHISPER_MODEL || path.join(P.DATA, 'models/ggml-base.bin');
 const whisperOk = () => !!BIN && fs.existsSync(MODEL);
-export const available = () => EL.enabled() || whisperOk();
+export const available = () => DG.enabled() || whisperOk();
 const tmp = ext => path.join(os.tmpdir(), 'brok-stt-' + crypto.randomBytes(6).toString('hex') + ext);
 
 function wav(pcm, rate = 16000) {
@@ -29,12 +29,12 @@ function whisper(file, language) {
 }
 export async function transcribePcm(pcm, language, rate) {
   if (!available() || pcm.length < 3200) return '';
-  if (EL.enabled()) return EL.transcribe(wav(pcm, rate), 'audio/wav', language).catch(() => '');
+  if (DG.enabled()) return DG.transcribe(wav(pcm, rate), 'audio/wav', language).catch(() => '');
   const f = tmp('.wav'); fs.writeFileSync(f, wav(pcm, rate)); try { return await whisper(f, language); } finally { fs.rmSync(f, { force: true }); }
 }
 export async function transcribeFile(buf, mimeType, language) {
   if (!available()) return '';
-  if (EL.enabled()) return EL.transcribe(buf, mimeType, language);
+  if (DG.enabled()) return DG.transcribe(buf, mimeType, language);
   const src = tmp('.' + ((mimeType || '').split('/')[1]?.split(';')[0] || 'bin')); const dst = tmp('.wav');
   fs.writeFileSync(src, buf);
   try {
@@ -58,7 +58,7 @@ export function session(send) {
     const t = await transcribePcm(pcm, lang, rate); busy = false;
     if (!done && t && t !== lastText) { lastText = t; send({ text: t, isFinal: false, kind: 1 }); }
   };
-  const timer = setInterval(partial, EL.enabled() ? 3000 : 1500);
+  const timer = setInterval(partial, DG.enabled() ? 2000 : 1500);
   return {
     feed(m) {
       const p = m.payload;

@@ -45,11 +45,25 @@ function prune() {
   for (const f of files.slice(0, Math.max(0, files.length - 30))) fs.rmSync(path.join(SCREENS, f), { force: true });
 }
 
-export async function captureScreen() {
-  const r = await mascotGet('/screen', { forbidden: 'Screen Recording permission is needed. Ask the user to enable "Brok" in System Settings > Privacy & Security > Screen & System Audio Recording (the pane has been opened for them), then try again.' });
+export async function captureScreens() {
+  const first = await shoot('');
+  const out = [{ file: first.file, label: first.count > 1 ? `Display ${first.index + 1} of ${first.count}, where the mouse is` : 'The screen' }];
+  for (let i = 0; i < Math.min(first.count, 4); i++) {
+    if (i === first.index) continue;
+    const s = await shoot(`?display=${i}`).catch(() => null);
+    if (s) out.push({ file: s.file, label: `Display ${i + 1} of ${first.count}` });
+  }
+  return out;
+}
+
+export async function captureScreen() { return (await shoot('')).file; }
+
+let shotCount = 0;
+async function shoot(query) {
+  const r = await mascotGet('/screen' + query, { forbidden: 'Screen Recording permission is needed. Ask the user to enable "Brok" in System Settings > Privacy & Security > Screen & System Audio Recording (the pane has been opened for them), then try again.' });
   fs.mkdirSync(SCREENS, { recursive: true });
-  const file = path.join(SCREENS, `screen-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`);
+  const file = path.join(SCREENS, `screen-${new Date().toISOString().replace(/[:.]/g, '-')}-${++shotCount}.jpg`);
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
   prune();
-  return file;
+  return { file, count: Number(r.headers.get('x-displays')) || 1, index: Number(r.headers.get('x-display')) || 0 };
 }

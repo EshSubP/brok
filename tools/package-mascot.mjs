@@ -7,7 +7,7 @@ const stage = path.join(root, 'build-mascot');
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
 
-for (const f of ['main.cjs', 'imessage.cjs', 'applemail.cjs', 'applenotes.cjs', 'preload.cjs', 'index.html', 'mascot.js', 'brok.png', 'ptt-tap', 'flow-insert', 'keytap.node', 'brokkit.node', 'appwindow.cjs']) {
+for (const f of ['main.cjs', 'imessage.cjs', 'applemail.cjs', 'applenotes.cjs', 'preload.cjs', 'index.html', 'mascot.js', 'brok.png', 'ptt-tap', 'flow-insert', 'keytap.node', 'brokkit.node', 'appwindow.cjs', 'hands.cjs', 'bar.html', 'barpreload.cjs', 'stage.html', 'stage.js', 'stage.css', 'stagepreload.cjs', 'day.js', 'day.css']) {
   fs.copyFileSync(path.join(root, 'mascot', f), path.join(stage, f));
 }
 fs.chmodSync(path.join(stage, 'ptt-tap'), 0o755);

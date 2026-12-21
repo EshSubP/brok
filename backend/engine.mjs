@@ -28,6 +28,8 @@ import * as PL from './plugins.mjs';
 import * as P from './platform.mjs';
 import * as AT from './attention.mjs';
 import * as HV from './handover.mjs';
+import * as MAC from './mac.mjs';
+import * as BG from './background.mjs';
 
 import { WORK } from './skills.mjs';
 // Bundled browser tool, run with Brok's own Node (the background service has no node/npx on PATH).
@@ -62,13 +64,17 @@ function systemPrompt(agent, fresh = false) {
     `Current local time: ${new Date().toString()}.`,
     agent.id && SEC.names(agent.id).length ? 'Secrets you already have as env vars: ' + SEC.names(agent.id).join(', ') : '',
     agent.id === db.settings.mainAgentId ? 'You lead the user\'s team of Bots. Hand work to the Bot whose job fits (message_bot). When the user wants ongoing help that no Bot covers, offer to hire one with create_bot, and use update_bot when a Bot\'s job should change. Do not hire for one-off tasks you or an existing Bot can just do.' : '',
+    agent.id === db.settings.mainAgentId && P.MAC ? 'You can use the user\'s own Mac with use_mac: their screen, their apps and the sites they are signed in to. When they ask you to open, click, play, fill in, reply, look something up in their accounts, or show them something on screen, do it there yourself, straight away. Do not hand it to another Bot and do not use a shell command in its place. For code work, collect what is needed first, then use start_coding_session.' : '',
     agent.persona ? 'Who you have become so far (keep this alive and build on it):\n' + agent.persona : '',
     fresh ? '' : HV.systemNote(agent),
     MEM.confirmed().length ? 'Things you remember about the user:\n' + MEM.confirmed().map(m => '- ' + m.text).join('\n') : '',
     IN.feedbackNote(agent.id),
+    agent.reachRules ? `The user's own rules for messages you start yourself (notify_user, routine reports, scheduled finds; not replies to them). Follow them over your own judgement:\n${agent.reachRules}` : '',
+    BG.promptNote(agent),
   ].filter(Boolean).join('\n\n');
 }
 
+const FALLBACK = { opus: 'sonnet', sonnet: 'opus', haiku: 'sonnet' };
 const TOOL_NAMES = { Bash: 'runCommand', Read: 'readFile', Write: 'writeFile', Edit: 'editFile', MultiEdit: 'editFile', Glob: 'findFiles',
   Grep: 'searchFiles', WebSearch: 'searchWeb', WebFetch: 'readWebPage', Task: 'delegateTask', Agent: 'delegateTask', TodoWrite: 'updatePlan', NotebookEdit: 'editNotebook' };
 function toolName(n) { if (TOOL_NAMES[n]) return TOOL_NAMES[n]; const m = n.match(/^mcp__[^_]+(?:_[^_]+)*?__(.+)$/); return (m ? m[1] : n).replace(/[_-](\w)/g, (_, c) => c.toUpperCase()); }
@@ -79,7 +85,7 @@ function toolSummary(n, i = {}) {
 
 export const runningIds = () => [...running.keys()];
 BX.setBusy(runningIds);
-export function interrupt(agentId) { running.get(agentId)?.child?.kill('SIGINT'); }
+export function interrupt(agentId) { MAC.stop(agentId); running.get(agentId)?.child?.kill('SIGINT'); }
 CTL.wire(agentId => {
   if (agentId === db.settings.mainAgentId && !CTL.pausedIds().includes(agentId)) return;
   for (let i = waitingBots.length - 1; i >= 0; i--) if (waitingBots[i].agentId === agentId) { const [w] = waitingBots.splice(i, 1); for (const f of w.done) try { f(false); } catch {} }
@@ -216,6 +222,7 @@ function runTurn(agentId, text, done = [], fresh = false, tid = null) {
   Promise.all([boxP, focusP]).then(([box, focus]) => {
     running.delete(agentId);
     if (focus) text = focus + text;
+    if (!fresh && db.settings.mainAgentId === agentId) { const note = MAC.cardNote(); if (note) text = note + text; }
     const state = fresh ? { queue: hold.queue, done, later: hold.later, tid }
       : { queue: [], done: [...done, ...hold.later], later: [] };
     const merged = fresh ? text : HV.withRecent(agent, withRoutineNotes(agent, [text, ...hold.queue].join('\n\n')));
@@ -225,7 +232,7 @@ function runTurn(agentId, text, done = [], fresh = false, tid = null) {
 }
 
 const SECRET_DENY = () => {
-  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, '~/.claude*/.credentials.json', '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
+  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'day')}/**`, '~/.claude*/.credentials.json', '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
   return [...files.flatMap(f => [`Read(${f})`, `Edit(${f})`]), ...['security find-generic-password', 'security find-internet-password', 'security dump-keychain', 'security export', 'secret-tool lookup', 'printenv'].map(c => `Bash(${c}:*)`)];
 };
 function startClaude(agentId, agent, text, state, box, fresh) {
@@ -241,6 +248,8 @@ function startClaude(agentId, agent, text, state, box, fresh) {
   if (agent.sessionId && !fresh) args.push('--resume', agent.sessionId);
   if (db.settings.mainAgentId === agent.id) args.push('--model', process.env.BROK_MANAGER_MODEL || 'sonnet');
   else if (MODELS.includes(agent.model || C.get().botModel)) args.push('--model', agent.model || C.get().botModel);
+  const picked = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'opus';
+  if (FALLBACK[picked]) args.push('--fallback-model', FALLBACK[picked]);
   const bin = C.claudeBin();
   if (!bin) { T.append(tx, { kind: 'notice', text: 'No agent found. Install Claude Code (or add an Anthropic API key) in Brok setup.' }); failAlert(agentId); running.set(agentId, state); return finish(agentId, state, false); }
   const child = spawn(bin, args, { cwd, env: { ...process.env, PATH: PL.toolPath(), CLAUDECODE: '', MCP_TOOL_TIMEOUT: '86400000', ...AC.envFor(agentId), ...SEC.load(agentId) }, stdio: ['ignore', 'pipe', 'pipe'] });

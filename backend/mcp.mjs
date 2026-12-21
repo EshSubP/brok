@@ -28,6 +28,9 @@ import * as FOCUS from './focus.mjs';
 import * as TEAMT from './teamtools.mjs';
 import * as PHONE from './phone.mjs';
 import * as STEPS from './steps.mjs';
+import * as MAC from './mac.mjs';
+import * as CODING from './coding.mjs';
+import * as DAY from './day.mjs';
 
 const tokens = new Map(); // token -> agentId
 export function urlFor(agentId, port) {
@@ -105,7 +108,7 @@ const TOOLS = [
     } },
   { name: 'see_screen', description: "Take a screenshot of the user's screen and look at it. Use only when the user asks you to look at, read, check or help with something on their screen (for example: what's this error, look at my screen, what do you think of this page). Never use it on your own initiative.",
     inputSchema: { type: 'object', properties: {} },
-    run: async () => `Screenshot of the user's screen, taken just now:\n${V.imageMarker(await V.captureScreen())}` },
+    run: async () => `Taken just now:\n${(await V.captureScreens()).map((s) => `${s.label}:\n${V.imageMarker(s.file)}`).join('\n\n')}` },
   { name: 'generate_image', description: 'Create an image from a text description and post it to the user in the chat. Use whenever they ask you to generate, create, draw, imagine, design or make a picture, image, logo, art or illustration. Write a rich, detailed prompt (subject, style, lighting, mood, any text to show). Pass reference with a file path to edit or restyle an existing image. Uses the user\'s own key (OpenAI, Google, fal or Replicate, set in Settings, Image and video) when there is one, otherwise a free service.',
     inputSchema: { type: 'object', required: ['prompt'], properties: { prompt: str('Detailed description of the image to create, or the change to make'), aspect: str('square (default), landscape or portrait'), reference: str('Optional path of an image to edit or use as the starting point'), provider: str('Optional: openai, google, fal, replicate or free. Leave out to use the user\'s choice'), width: { type: 'number' }, height: { type: 'number' } } },
     run: async (a, x) => { const r = await MEDIA.image(x); sendFile(a, { path: r.file, caption: '' }); return `Made the image with ${r.provider} and sent it to the user (${r.file}).`; } },
@@ -186,9 +189,9 @@ const TOOLS = [
       hooks.sendToBot?.(target.id, x.message, a); BR.pulse(a, target.id); return `Sent to ${target.name}.`;
     } },
 ];
-TOOLS.push(...PIM.TOOLS, ...FOCUS.TOOLS, ...TEAMT.TOOLS, ...PHONE.TOOLS, ...STEPS.TOOLS);
+TOOLS.push(...PIM.TOOLS, ...FOCUS.TOOLS, ...TEAMT.TOOLS, ...PHONE.TOOLS, ...STEPS.TOOLS, ...MAC.TOOLS, ...CODING.TOOLS, ...DAY.TOOLS);
 if (!P.MAC) {
-  const macOnly = new Set(['draft_imessage', 'read_imessages', 'see_screen', 'look_here', ...PIM.TOOLS.map(t => t.name)]);
+  const macOnly = new Set(['draft_imessage', 'read_imessages', 'see_screen', 'look_here', 'use_mac', 'ask_for_mac_step', 'show_card', 'edit_card', 'my_day', ...PIM.TOOLS.map(t => t.name)]);
   for (let i = TOOLS.length - 1; i >= 0; i--) if (macOnly.has(TOOLS[i].name)) TOOLS.splice(i, 1);
 }
 
@@ -248,7 +251,7 @@ export async function callTool(agentId, name, args) {
   return fence(name, String(await t.run(agentId, args || {})));
 }
 
-const OUTSIDE = new Set(['read_email', 'open_email', 'read_imessages', 'calendar_events', 'reminders', 'find_contact', 'search_notes', 'read_note', 'phone_screen']);
+const OUTSIDE = new Set(['read_email', 'open_email', 'read_imessages', 'calendar_events', 'reminders', 'find_contact', 'search_notes', 'read_note', 'phone_screen', 'use_mac', 'ask_for_mac_step', 'look_here']);
 function fence(name, out) {
   if (!OUTSIDE.has(name) || !out.trim()) return out;
   const tag = 'outside_content_' + crypto.randomBytes(4).toString('hex');

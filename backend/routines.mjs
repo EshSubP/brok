@@ -6,6 +6,7 @@ import * as EM from './email.mjs';
 import * as AC from './accounts.mjs';
 import * as IN from './inbox.mjs';
 import * as CTL from './control.mjs';
+import * as AT from './attention.mjs';
 import crypto from 'node:crypto';
 
 const require = createRequire(import.meta.url);
@@ -139,11 +140,28 @@ export function runNow(id, why = 'manual', extra = '') {
     run.status = ok ? 'completed' : 'failed'; run.finishedAt = now();
     r.recent = [...(r.recent || []), { at: run.startedAt, ok, said: (said || '').slice(0, RECENT_CHARS) }].slice(-RECENT_RUNS);
     r.runs = r.runs.slice(-50);
+    if (ok) delete r.failStreak;
+    else if (why !== 'manual' && !CTL.blocked(r.agentId) && !outOfUsage(r.agentId) && giveUp(r)) { save(); changed(r.agentId); return; }
     if (!ok && why !== 'retry' && why !== 'manual' && !CTL.blocked(r.agentId) && !outOfUsage(r.agentId)) setTimeout(() => db.routines[id]?.isEnabled && runNow(id, 'retry', extra), RETRY_MS).unref();
     if (ok) IN.add({ botId: r.agentId, section: 'done', title: r.name, message: String(said || 'Finished.').split('\n').find(l => l.trim()) || 'Finished.', key: `routine:${r.id}` });
     save(); changed(r.agentId); onReport?.(r.agentId, r.name, said);
   });
 }
+function giveUp(r) {
+  const s = r.failStreak ??= { since: now(), count: 0 };
+  s.count++;
+  if (s.count < GIVE_UP_FAILS || now() - s.since < GIVE_UP_MS) return false;
+  delete r.failStreak;
+  r.isEnabled = false;
+  const bot = db.agents[r.agentId]?.name || 'A Bot';
+  const message = `${bot} paused “${r.name}” after it failed ${s.count} times in a row since ${new Date(s.since).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}. Turn it back on in Routines once it is fixed.`;
+  T.append(r.agentId, { kind: 'notice', text: message });
+  IN.add({ botId: r.agentId, section: 'heads', level: 'attention', title: `Paused “${r.name}”`, message, key: `routine-paused:${r.id}` });
+  AT.pushAlert({ botId: r.agentId, botName: bot, title: `Paused “${r.name}”`, message: 'It kept failing, so it is paused for now.', kind: 'info', level: 'attention' });
+  return true;
+}
+const GIVE_UP_FAILS = 3;
+const GIVE_UP_MS = 12 * 60 * 60_000;
 const RECENT_RUNS = 3;
 const RETRY_MS = 5 * 60_000;
 const STALE_RUN_MS = 6 * 60 * 60_000;

@@ -1,8 +1,8 @@
-import * as EL from './elevenlabs.mjs';
+import * as DG from './deepgram.mjs';
 import * as C from './config.mjs';
 import * as API from './apiagent.mjs';
 
-export class NotEntitled extends Error { constructor() { super('Voice is off: add an ElevenLabs API key in Brok setup.'); this.connectCode = 'permission_denied'; } }
+export class NotEntitled extends Error { constructor() { super('Voice is off: add a Deepgram API key in Brok setup.'); this.connectCode = 'permission_denied'; } }
 
 function plain(s) {
   return String(s || '')
@@ -45,15 +45,20 @@ async function summarise(text) {
   return s;
 }
 
+export async function spoken(text) {
+  const raw = String(text || '').trim();
+  return plain(longform(raw) && C.apiReady() ? await summarise(raw) : raw);
+}
+
 export async function speak(text, voiceId) {
-  if (!EL.enabled()) throw new NotEntitled();
-  return EL.speak(plain(String(text || '').trim()), voiceId);
+  if (!DG.enabled()) throw new NotEntitled();
+  return DG.speak(plain(String(text || '').trim()), voiceId);
 }
 
 export async function read(text, voiceId) {
-  if (!EL.enabled()) throw new NotEntitled();
+  if (!DG.enabled()) throw new NotEntitled();
   const raw = String(text || '').trim();
-  if (!longform(raw) || !C.apiReady()) return EL.speak(raw, voiceId);
-  const r = await EL.speak(await summarise(raw), voiceId);
+  if (!longform(raw) || !C.apiReady()) return DG.speak(raw, voiceId);
+  const r = await DG.speak(await summarise(raw), voiceId);
   return { ...r, charStartMs: [], charEndMs: [] };
 }

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Your day, notch states</title>
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="notch.css">
+<style>
+  body { background: #e9e6ef; color: #1b1b1f; padding: 48px 56px 64px; width: 1880px; }
+  header { display: flex; align-items: flex-end; gap: 24px; margin-bottom: 36px; }
+  header h1 { font-size: 34px; letter-spacing: -.025em; line-height: 1.1; margin: 0; font-weight: 650; }
+  header p { margin: 8px 0 0; color: #5d5a66; font-size: 15px; line-height: 1.5; max-width: 760px; text-wrap: pretty; }
+  header .replay { margin-left: auto; height: 36px; padding: 0 16px; border-radius: 999px; border: 0; background: #1b1b1f; color: #fff; font-size: 13px; font-weight: 600; }
+  header .replay:active { transform: scale(.97); }
+  .board { display: grid; grid-template-columns: repeat(2, 880px); gap: 40px 40px; align-items: start; }
+  .frame { display: flex; flex-direction: column; gap: 12px; }
+  .frame.span { grid-column: span 2; }
+  .label { display: flex; align-items: baseline; gap: 10px; }
+  .label b { font-size: 14px; font-weight: 650; }
+  .label span { font-size: 13px; color: #6a6773; }
+  .label .tag { margin-left: auto; font-size: 11px; font-weight: 600; color: #6a6773; background: #dcd8e3; border-radius: 999px; padding: 3px 9px; }
+  .desk { position: relative; border-radius: 18px; overflow: hidden; background: radial-gradient(120% 140% at 15% 0%, #c9c3dd 0%, #b8b2cf 40%, #a7a3c2 100%); box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 10px 30px rgba(40,30,70,.12); }
+  .desk.warm { background: radial-gradient(120% 140% at 85% 0%, #e6c7b8 0%, #cdb2b8 45%, #a9a2c1 100%); }
+  .menubar { position: absolute; top: 0; left: 0; right: 0; height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 13px; color: rgba(20,18,30,.78); background: rgba(255,255,255,.22); backdrop-filter: blur(20px); }
+  .menubar .l { display: flex; gap: 18px; font-weight: 500; } .menubar .l b { font-weight: 700; }
+  .menubar .r { font-variant-numeric: tabular-nums; font-weight: 500; }
+  .row { display: grid; grid-template-columns: repeat(2, 880px); gap: 24px 40px; }
+  .cell { display: flex; flex-direction: column; gap: 8px; }
+  .cell .desk { height: 96px; }
+  .cell small { font-size: 12px; color: #6a6773; line-height: 1.4; }
+  .cell small b { color: #1b1b1f; font-weight: 600; }
+  .live .desk { cursor: default; }
+  .live .hover-hint { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 12px; color: rgba(20,18,30,.6); background: rgba(255,255,255,.4); border-radius: 999px; padding: 5px 12px; transition: opacity .2s ease; }
+  .notes { margin-top: 44px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .notes div { background: #f4f2f7; border-radius: 16px; padding: 16px 18px; font-size: 13px; line-height: 1.55; color: #3d3a45; }
+  .notes h3 { margin: 0 0 6px; font-size: 13px; font-weight: 650; color: #1b1b1f; }
+  .notes ul { margin: 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Your day, in the notch</h1>
+    <p>Every notch state at real size. The panel opens with the notch spring, content fades in from a light blur, the day strip wipes in from the left and the ring draws once. Hover the live notch to open it. Data is made up.</p>
+  </div>
+  <button class="replay" id="replay">Replay animations</button>
+</header>
+
+<div class="board">
+  <div class="frame span">
+    <div class="label"><b>Closed</b><span>The right ear carries Your day when nothing else needs the user. Working Bots, approvals and cards still win the ear.</span></div>
+    <div class="row" id="closedRow"></div>
+  </div>
+
+  <div class="frame live" id="liveFrame">
+    <div class="label"><b>Live: hover to open</b><span>Closed ring to the glance, with the real spring.</span><span class="tag">Interactive</span></div>
+    <div class="desk" style="height:330px"><div class="menubar"><span class="l"><b>Finder</b><span>File</span><span>Edit</span><span>View</span></span><span class="r">Thu 18 Dec 15:05</span></div><div class="hover-hint">Hover the notch</div></div>
+  </div>
+
+  <div class="frame" data-view="glance">
+    <div class="label"><b>Hover glance</b><span>Today so far. Hover a chip to pick out that category in the strip.</span></div>
+    <div class="desk" style="height:330px"><div class="menubar"><span class="l"><b>VS Code</b><span>File</span><span>Edit</span></span><span class="r">Thu 18 Dec 15:05</span></div></div>
+  </div>
+
+  <div class="frame" data-view="summary">
+    <div class="label"><b>End of day</b><span>Pops once, after the last long stretch of the evening. Stays until closed.</span></div>
+    <div class="desk warm" style="height:470px"><div class="menubar"><span class="l"><b>Notion</b><span>File</span><span>Edit</span></span><span class="r">Thu 18 Dec 20:02</span></div></div>
+  </div>
+
+  <div class="frame" data-view="week">
+    <div class="label"><b>Your week</b><span>Opened from the glance with a swipe or the arrow keys. Days still to come stay as empty tracks.</span></div>
+    <div class="desk" style="height:470px"><div class="menubar"><span class="l"><b>Finder</b><span>File</span></span><span class="r">Thu 18 Dec 20:02</span></div></div>
+  </div>
+
+  <div class="frame" data-view="nudge-watch">
+    <div class="label"><b>Nudge, gentle</b><span>Only after 50 minutes on a site the user asked Brok to watch. Shows for 9 seconds, stays while hovered.</span></div>
+    <div class="desk" style="height:200px"><div class="menubar"><span class="l"><b>Brave</b><span>File</span></span><span class="r">Thu 18 Dec 14:55</span></div></div>
+  </div>
+
+  <div class="frame" data-view="nudge-focus">
+    <div class="label"><b>Nudge, celebrate</b><span>Brok says the good stuff too. Sent when a focus stretch ends.</span></div>
+    <div class="desk" style="height:200px"><div class="menubar"><span class="l"><b>VS Code</b><span>File</span></span><span class="r">Thu 18 Dec 11:33</span></div></div>
+  </div>
+</div>
+
+<div class="notes">
+  <div><h3>Motion</h3><ul><li>Panel: width and height on the notch spring, 500 ms, same as every Brok view.</li><li>Content: one blur fade per block, 40 ms apart, five blocks at most, so the panel is usable at once.</li><li>Charts: the strip wipes left to right in 700 ms (ease out), the ring draws in 900 ms, week bars rise from the baseline 34 ms apart. Each plays once per open, never on data refresh.</li><li>Reduced motion: no blur, no movement, a 200 ms fade only.</li></ul></div>
+  <div><h3>What wins the closed ear</h3><ul><li>1. Needs you (amber). 2. Bots working. 3. A card. 4. Unread inbox. 5. Your day.</li><li>The ring shows focus time against the user's own goal (default 4 hours). No goal set means the ring stays a quiet grey track with the time beside it.</li><li>Ready appears once the evening summary exists and clears when it has been opened.</li></ul></div>
+  <div><h3>Tone rules for every line</h3><ul><li>Say what happened, then what could change. Never "too much", "wasted" or "only".</li><li>Numbers come from the day, rounded the way a person says them: about 40m, about 1h.</li><li>Every nudge has a way to say no, and a "Don't nudge me about this" option in its right click menu.</li></ul></div>
+</div>
+
+<script src="shared.js"></script>
+<script src="notch-views.js"></script>
+<script>
+  const desk = (inner, cls = '') => `<div class="desk ${cls}">${inner}</div>`;
+  const closedRow = document.getElementById('closedRow');
+  const CLOSED = [
+    ['ring', 'Focus ring', '<b>Recommended.</b> Focus so far against the user\'s goal. Pink is Brok\'s own measure.'],
+    ['bar', 'Day bar', 'Alternative: the day so far in a 52 px strip, then focus time.'],
+    ['ready', 'Summary ready', 'Evening. A pink dot until the summary has been opened.'],
+    ['paused', 'Tracking paused', 'Grey and still. Click to resume from the glance.'],
+  ];
+  closedRow.innerHTML = CLOSED.map(([k, t, s]) => `<div class="cell" data-closed="${k}"><div class="desk"><div class="menubar"><span class="l"><b>Finder</b></span><span class="r">Thu 18 Dec 15:05</span></div>${NV.shell()}</div><small><b>${t}.</b> ${s}</small></div>`).join('');
+
+  const mounts = [];
+  closedRow.querySelectorAll('[data-closed]').forEach((c) => mounts.push(NV.mount(c, () => NV.closed(c.dataset.closed))));
+
+  const VIEWS = { glance: NV.glance, summary: NV.summary, week: NV.week, 'nudge-watch': () => NV.nudge('watch'), 'nudge-focus': () => NV.nudge('focus') };
+  document.querySelectorAll('[data-view]').forEach((f) => {
+    f.querySelector('.desk').insertAdjacentHTML('beforeend', NV.shell());
+    const k = f.dataset.view;
+    const start = k === 'summary' ? () => NV.closed('ready') : k.startsWith('nudge') ? () => NV.closed('ring', { now: YD.m(k === 'nudge-focus' ? '11:33' : '14:55') }) : () => NV.closed('ring');
+    mounts.push(NV.mount(f, VIEWS[k], { from: start, delay: 500 }));
+  });
+
+  const live = document.getElementById('liveFrame');
+  live.querySelector('.desk').insertAdjacentHTML('beforeend', NV.shell());
+  const L = NV.mount(live, () => NV.closed('ring'));
+  const ln = live.querySelector('.notch'), hint = live.querySelector('.hover-hint');
+  let open = false, ht = null;
+  ln.addEventListener('mouseenter', () => { clearTimeout(ht); ht = setTimeout(() => { if (!open) { open = true; L.show(NV.glance()); hint.style.opacity = 0; } }, 110); });
+  ln.addEventListener('mouseleave', () => { clearTimeout(ht); if (open) { open = false; L.show(NV.closed('ring')); hint.style.opacity = 1; } });
+
+  document.addEventListener('mouseover', (e) => {
+    const c = e.target.closest('.notch button.chip');
+    document.querySelectorAll('.notch .strip').forEach((s) => { s.classList.remove('isolate'); s.querySelectorAll('i.hit').forEach((i) => i.classList.remove('hit')); });
+    if (!c) return;
+    const strip = c.closest('.notch').querySelector('.strip');
+    const color = YD.CAT[c.dataset.cat].color;
+    strip.classList.add('isolate');
+    strip.querySelectorAll('.draw > i').forEach((i) => { if (i.style.getPropertyValue('--c').trim() === color) i.classList.add('hit'); });
+  });
+
+  document.getElementById('replay').onclick = () => mounts.forEach((x) => x.play());
+</script>
+</body>
+</html>

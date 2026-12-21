@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Your day</title>
+<style>
+:root {
+  color-scheme: dark;
+  --ink-1: #f4f4f6; --ink-2: #c9c9d0; --ink-3: #8d8d96; --ink-4: #5c5c63;
+  --n-raise: #141416; --n-raise-2: #1a1a1c; --n-hover: #26262a; --n-track: #1c1c1f;
+  --pink: #ff7fbf; --pink-deep: #ff2d96; --pink-ink: #ff9fcf; --green: #2FD27A; --amber: #FFB224; --blue: #2A8CFF;
+  --c-build: #338ced; --c-watch: #e76624; --c-learn: #00a888; --c-admin: #d28e05; --c-talk: #9887ef; --c-social: #0aac23; --c-other: #6b6b6b; --c-away: #2c2c30;
+  --ease-out: cubic-bezier(.23,1,.32,1); --ease-spring: cubic-bezier(.32,1.15,.5,1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.num { font-variant-numeric: tabular-nums; }
+.sf { font-family: "New York", ui-serif, Georgia, serif; font-style: italic; font-weight: 400; letter-spacing: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.face { display: inline-block; flex: none; }
+.face svg { width: 100%; height: 100%; display: block; overflow: visible; }
+
+.swatch { width: 8px; height: 8px; border-radius: 3px; flex: none; display: inline-block; background: var(--c); }
+.swatch.away { background: repeating-linear-gradient(135deg, #3a3a40 0 2px, #1c1c1f 2px 4px); }
+
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 8px; border-radius: 999px; background: var(--n-raise-2); color: var(--ink-2); font-size: 11.5px; font-weight: 500; white-space: nowrap; border: 0; transition: background-color .15s ease, color .15s ease, opacity .2s ease; }
+.chip b { font-weight: 600; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+@media (hover: hover) { button.chip:hover { background: var(--n-hover); color: var(--ink-1); } }
+button.chip:active { transform: scale(.97); }
+.chip[aria-pressed="true"] { background: #2a2a2f; color: var(--ink-1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.chip.dim { opacity: .38; }
+.chip.custom::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--pink); margin-left: 1px; }
+
+.strip { position: relative; height: var(--h, 12px); border-radius: 4px; background: var(--n-track); overflow: hidden; }
+.strip i { position: absolute; top: 0; bottom: 0; background: var(--c); border-radius: 2px; transition: opacity .2s ease; }
+.strip i.onscreen { opacity: .42; }
+.strip i.away { background: repeating-linear-gradient(135deg, #2f2f35 0 2px, transparent 2px 5px); }
+.strip i.paused { background: repeating-linear-gradient(135deg, rgba(255,178,36,.28) 0 2px, transparent 2px 6px); border-radius: 0; }
+.strip i.future { background: repeating-linear-gradient(90deg, #232327 0 1px, transparent 1px 6px); border-radius: 0; }
+.strip.isolate i:not(.hit) { opacity: .16; }
+.strip .nowtick { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: #fff; box-shadow: 0 0 0 2px #000; }
+.draw { clip-path: inset(0 100% 0 0); animation: wipe .7s var(--ease-out) forwards; animation-delay: var(--dd, .18s); }
+@keyframes wipe { to { clip-path: inset(0 0 0 0); } }
+
+.brackets { position: relative; height: 6px; }
+.brackets i { position: absolute; top: 0; height: 5px; border: 2px solid var(--pink); border-bottom: 0; border-radius: 3px 3px 0 0; }
+
+.axis { position: relative; height: 14px; font-size: 10.5px; color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.axis span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.axis span.first { transform: none; }
+.axis span.last { transform: translateX(-100%); }
+
+.ring { display: block; flex: none; overflow: visible; }
+.ring .track { stroke: var(--n-track); }
+.ring .arc { stroke: var(--pink); stroke-linecap: round; transition: stroke-dashoffset .9s var(--ease-out); }
+.ring.drawn .arc { animation: arc .9s var(--ease-out) both; animation-delay: var(--dd, .2s); }
+@keyframes arc { from { stroke-dashoffset: 100; } }
+
+.grow { transform-origin: 50% 100%; animation: grow .5s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 34ms + .2s); }
+@keyframes grow { from { transform: scaleY(0); } }
+
+.tip { position: fixed; z-index: 50; pointer-events: none; background: #202024; border-radius: 12px; padding: 9px 11px; font-size: 12px; line-height: 1.4; color: var(--ink-1); min-width: 180px; max-width: 300px; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 12px 32px rgba(0,0,0,.5); opacity: 0; transform: translateY(2px); transition: opacity .12s ease, transform .12s ease; }
+.tip.on { opacity: 1; transform: none; }
+.tip .tt { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.tip .tw { color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tip .tm { color: var(--ink-3); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .draw { animation: fadein .2s ease both; clip-path: none; }
+  .ring.drawn .arc { animation: none; }
+  .grow { animation: fadein .2s ease both; }
+  @keyframes fadein { from { opacity: 0; } }
+}
+
+:root { --bg: #121212; --side: #0e0e0e; --raise: #1f1f1f; --raise-2: #262626; --text: #f5f5f5; --t66: #f5f5f5a8; --t54: #f5f5f58a; --t40: #f5f5f566; --b04: #f5f5f50a; --b08: #f5f5f514; --b18: #f5f5f52e; --line: #f5f5f514; --red: #ff6463; --amber-ui: #ffb547; }
+.seg { display: inline-flex; background: #ffffff0a; border-radius: 10px; padding: 2px; }
+.seg button, .seg a { background: transparent; color: var(--t66); border: 0; border-radius: 8px; padding: 4px 11px; font-size: 12.5px; font-weight: 500; text-decoration: none; }
+.seg button:disabled { opacity: .4; cursor: default; }
+.seg [aria-pressed="true"], .seg [aria-current="page"] { background: #ffffff1f; color: var(--text); }
+@media (hover: hover) { .seg button:hover, .seg a:hover { color: var(--text); } }
+
+
+.col { max-width: 1008px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 16px; }
+.phead { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.phead h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+.datenav { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; }
+.datenav button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: var(--t66); display: grid; place-items: center; }
+@media (hover: hover) { .datenav button:hover:not(:disabled) { background: var(--b08); color: var(--text); } }
+.datenav button:disabled { opacity: .3; cursor: default; }
+.datenav span { font-size: 14px; color: var(--t66); font-weight: 500; padding: 0 4px; }
+.phead .sp { flex: 1; }
+.tpill { height: 32px; border-radius: 999px; background: var(--raise); border: 0; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text); }
+@media (hover: hover) { .tpill:hover { background: var(--raise-2); } }
+.tpill i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.tpill.paused i { background: var(--amber); }
+
+.card { background: var(--raise); border-radius: 20px; padding: 18px 20px; min-width: 0; }
+.card > h3 { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.card > h3 .sp { flex: 1; }
+.card > .sub { font-size: 13px; color: var(--t54); margin-top: 2px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+
+.brok { display: flex; gap: 14px; align-items: flex-start; }
+.brok p { margin: 0; font-size: 15px; line-height: 1.55; color: #e7e7ea; max-width: 70ch; text-wrap: pretty; }
+.brok p b { color: #fff; font-weight: 600; }
+.brok .acts { margin-top: 12px; display: flex; gap: 8px; }
+.b { height: 32px; border-radius: 999px; padding: 0 14px; border: 0; background: var(--b08); color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; transition: background-color .15s ease, transform .16s var(--ease-out); }
+@media (hover: hover) { .b:hover { background: var(--b18); } .b.pri:hover { background: #fff; } }
+.b:active { transform: scale(.97); }
+.b.pri { background: var(--text); color: #121212; }
+.b.quiet { background: transparent; color: var(--t66); }
+.b.red { color: var(--red); }
+.b.sm { height: 28px; padding: 0 12px; font-size: 12.5px; }
+
+.tiles { display: grid; grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { background: var(--raise); border-radius: 18px; padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tile small { font-size: 12.5px; color: var(--t54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile b { font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
+.tile .d { font-size: 12px; color: var(--t54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.tile.hero { flex-direction: row; align-items: center; gap: 14px; }
+.tile.hero b { font-size: 34px; letter-spacing: -.025em; }
+.tile.hero > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tile.skel b, .tile.skel .d { color: transparent; background: #2a2a2a; border-radius: 6px; }
+.tile.paused b { color: var(--t66); }
+
+.tl { margin-top: 14px; display: grid; grid-template-columns: 132px minmax(0, 1fr); row-gap: 8px; column-gap: 14px; align-items: center; }
+.tl .k { font-size: 12.5px; color: var(--t66); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl .k small { display: block; font-size: 11px; color: var(--t40); }
+.tl .div { grid-column: 1 / -1; height: 1px; background: var(--line); margin: 6px 0 2px; }
+.tl .cap2 { grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--t40); margin-top: 2px; }
+.flane { position: relative; height: 22px; }
+.flane i { position: absolute; bottom: 0; height: 9px; border: 2px solid var(--pink); border-bottom: 0; border-radius: 4px 4px 0 0; }
+.flane span { position: absolute; bottom: 11px; transform: translateX(-50%); font-size: 11px; font-weight: 600; color: var(--pink-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mlane { position: relative; height: 22px; }
+.mlane i { position: absolute; top: 0; bottom: 0; border-radius: 6px; box-shadow: inset 0 0 0 1.5px #9887ef99; background: #9887ef1a; font-style: normal; font-size: 11px; color: #d8d2fb; display: flex; align-items: center; padding: 0 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gridlines { position: relative; }
+.gridlines::before { content: ""; position: absolute; inset: -6px 0; background-image: linear-gradient(90deg, #ffffff0d 1px, transparent 1px); background-size: calc(100% / var(--hours)) 100%; pointer-events: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; }
+.legend .chip { background: #ffffff0a; }
+.foot { margin-top: 14px; font-size: 12.5px; color: var(--t54); display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+.foot span { display: inline-flex; align-items: center; gap: 6px; }
+.foot .k1 { width: 18px; height: 8px; border-radius: 2px; background: #338ced; }
+.foot .k2 { width: 18px; height: 8px; border-radius: 2px; background: #338ced; opacity: .42; }
+.foot .k3 { width: 18px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, #3a3a40 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px #ffffff14; }
+.foot .k4 { width: 18px; height: 7px; border: 2px solid var(--pink); border-bottom: 0; border-radius: 3px 3px 0 0; }
+
+.only { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.only .b.quiet { box-shadow: inset 0 0 0 1px #ffffff26; }
+.cats { margin-top: 12px; display: flex; flex-direction: column; gap: 2px; }
+.cr { display: grid; grid-template-columns: 112px minmax(0, 1fr) 64px 52px; gap: 12px; align-items: center; height: 34px; border-radius: 10px; padding: 0 8px; margin: 0 -8px; }
+@media (hover: hover) { .cr:hover { background: var(--b04); } }
+.cr .n { display: flex; align-items: center; gap: 8px; font-size: 13.5px; white-space: nowrap; }
+.cr .bar { height: 8px; border-radius: 4px; background: transparent; }
+.cr .bar i { display: block; height: 100%; border-radius: 4px; background: var(--c); }
+.cr .bar i.away { background: repeating-linear-gradient(135deg, #3a3a40 0 2px, #26262a 2px 5px); }
+.cr .v { font-size: 13.5px; font-weight: 600; text-align: end; font-variant-numeric: tabular-nums; }
+.cr .dl { font-size: 12px; color: var(--t54); text-align: end; font-variant-numeric: tabular-nums; }
+
+.apps { margin-top: 10px; display: flex; flex-direction: column; }
+.ar { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto minmax(64px, auto); gap: 12px; align-items: center; min-height: 48px; padding: 4px 8px; margin: 0 -8px; border-radius: 12px; }
+@media (hover: hover) { .ar:hover { background: var(--b04); } }
+.lt { width: 30px; height: 30px; border-radius: 9px; background: var(--raise-2); display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--t66); }
+.ar .nm { min-width: 0; }
+.ar .nm b { display: block; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar .nm small { display: block; font-size: 12px; color: var(--t54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar .t { text-align: end; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ar .t small { display: block; font-size: 11px; font-weight: 400; color: var(--t40); white-space: nowrap; }
+.catbtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 9px; border-radius: 999px; border: 0; background: #ffffff0a; color: var(--t66); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.catbtn svg { color: var(--t40); }
+@media (hover: hover) { .catbtn:hover { background: var(--b18); color: var(--text); } }
+.catbtn[aria-expanded="true"] { background: var(--b18); color: var(--text); }
+.catbtn.custom::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--pink); }
+
+.pop { position: absolute; z-index: 40; width: 300px; background: #1c1c1c; border-radius: 16px; padding: 8px; box-shadow: 0 0 0 1px #ffffff14, 0 18px 50px #000b; transform-origin: var(--o, top right); animation: pop .18s var(--ease-out); }
+@keyframes pop { from { opacity: 0; transform: scale(.96); } }
+.pop .ph { padding: 6px 8px 8px; font-size: 12.5px; color: var(--t54); line-height: 1.4; }
+.pop .ph b { color: var(--text); font-weight: 600; display: block; font-size: 13.5px; }
+.pop .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.pop .opt { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 9px; border: 0; background: transparent; color: var(--text); font-size: 13px; text-align: start; }
+@media (hover: hover) { .pop .opt:hover { background: var(--b08); } }
+.pop .opt[aria-checked="true"] { background: var(--b08); }
+.pop .opt[aria-checked="true"]::after { content: "✓"; margin-inline-start: auto; color: var(--t66); font-size: 12px; }
+.pop hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
+.pop .scope { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }
+.pop .scope label { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 9px; font-size: 13px; cursor: pointer; }
+.pop .scope label small { display: block; color: var(--t54); font-size: 11.5px; }
+.pop .scope input { accent-color: var(--pink); margin: 0; }
+.pop .hintrow { display: flex; gap: 8px; align-items: flex-start; padding: 8px; margin-top: 4px; border-radius: 10px; background: #ff7fbf12; font-size: 12px; color: #f3cfe1; line-height: 1.4; }
+
+.sw-wrap { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 24px; margin-top: 12px; align-items: end; }
+.hcols { position: relative; height: 120px; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); align-items: end; }
+.hcols > div { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.hcols .cb { width: 14px; border-radius: 4px 4px 0 0; background: #8d8d96; }
+.hcols .cb.peak { background: var(--c-talk); }
+.hcols span { font-size: 10.5px; color: var(--t40); font-variant-numeric: tabular-nums; }
+.hcols .ref { position: absolute; left: 0; right: 0; border-top: 1.5px dashed #f5f5f566; pointer-events: none; }
+.hcols .ref em { position: absolute; left: 0; top: -18px; font-style: normal; font-size: 11px; color: var(--t54); }
+.pairs { display: flex; flex-direction: column; gap: 10px; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 10px; align-items: center; font-size: 13px; }
+.pair .pb { height: 6px; border-radius: 3px; background: #ffffff0f; margin-top: 5px; }
+.pair .pb i { display: block; height: 100%; border-radius: 3px; background: #8d8d96; }
+.pair b { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.idea { background: var(--raise); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.idea .top { display: flex; align-items: center; gap: 8px; }
+.gain { font-size: 12px; font-weight: 600; color: var(--pink-ink); background: #ff7fbf1a; border-radius: 999px; padding: 3px 9px; font-variant-numeric: tabular-nums; }
+.gain.good { color: #8ee8b4; background: #2fd27a1a; }
+.idea h4 { margin: 0; font-size: 16px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+.idea p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--t66); text-wrap: pretty; }
+.why { background: #00000040; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.why .wl { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--t40); }
+.why ul { margin: 0; padding-inline-start: 16px; font-size: 12.5px; line-height: 1.5; color: var(--t66); }
+.why ul b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.idea .acts { display: flex; gap: 8px; margin-top: auto; }
+.idea.tried { box-shadow: inset 0 0 0 1px #2fd27a40; }
+
+.ba { margin-top: 14px; display: flex; flex-direction: column; gap: 16px; }
+.bar2 { display: grid; grid-template-columns: 190px minmax(0, 1fr) 150px; gap: 16px; align-items: center; }
+.bar2 .lb { font-size: 13.5px; }
+.bar2 .lb small { display: block; color: var(--t54); font-size: 12px; }
+.db { position: relative; height: 20px; }
+.db::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 2px; background: #ffffff0d; border-radius: 1px; }
+.db .ln { position: absolute; top: 9px; height: 2px; background: #ff7fbf66; }
+.db .p { position: absolute; top: 4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--raise); }
+.db .p.b4 { background: #8d8d96; }
+.db .p.af { background: var(--pink); }
+.bar2 .vv { font-size: 13px; color: var(--t66); text-align: end; font-variant-numeric: tabular-nums; }
+.bar2 .vv b { color: var(--text); font-weight: 600; }
+
+.priv { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; margin-top: 12px; }
+.tg { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.tg:first-child { border-top: 0; }
+.tg .nm { flex: 1; min-width: 0; }
+.tg .nm b { display: block; font-size: 13.5px; font-weight: 500; }
+.tg .nm small { display: block; font-size: 12px; color: var(--t54); line-height: 1.4; }
+.toggle { width: 34px; height: 20px; border-radius: 20px; background: var(--b18); position: relative; flex: none; border: 0; padding: 0; }
+.toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .18s var(--ease-out); }
+.toggle[aria-checked="true"] { background: var(--green); }
+.toggle[aria-checked="true"]::after { transform: translateX(14px); }
+.never { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.never span { display: inline-flex; align-items: center; gap: 6px; height: 28px; border-radius: 999px; background: #ffffff0a; padding: 0 10px; font-size: 12.5px; color: var(--t66); }
+.never span.lock::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--t40); }
+.never button { height: 28px; border-radius: 999px; border: 1px dashed #ffffff2e; background: transparent; color: var(--t66); padding: 0 10px; font-size: 12.5px; }
+.stays { display: flex; gap: 12px; align-items: flex-start; background: #ffffff06; border-radius: 14px; padding: 12px 14px; font-size: 12.5px; line-height: 1.5; color: var(--t66); margin-top: 12px; }
+.stays b { color: var(--text); font-weight: 600; }
+
+.banner { display: flex; align-items: center; gap: 12px; background: #ffb2241a; border-radius: 16px; padding: 12px 14px 12px 16px; font-size: 14px; color: #ffd68a; }
+.banner b { color: #ffe2a8; font-weight: 600; }
+.banner .sp { flex: 1; }
+
+.heat { margin-top: 14px; display: grid; grid-template-columns: 44px repeat(14, minmax(0, 1fr)); gap: 3px; align-items: center; }
+.heat span { font-size: 11px; color: var(--t54); font-variant-numeric: tabular-nums; }
+.heat span.h { text-align: center; }
+.heat i { height: 22px; border-radius: 4px; background: var(--pink); }
+.heat i.z { background: #ffffff08; }
+.heatkey { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--t54); margin-top: 10px; }
+.heatkey i { width: 18px; height: 10px; border-radius: 3px; background: var(--pink); }
+
+.wcols { position: relative; margin-top: 16px; height: 210px; display: grid; grid-template-columns: 40px repeat(7, minmax(0, 1fr)); }
+.wcols .yax { position: relative; }
+.wcols .yax span { position: absolute; right: 8px; transform: translateY(50%); font-size: 11px; color: var(--t40); font-variant-numeric: tabular-nums; }
+.wcols .gl { position: absolute; left: 40px; right: 0; height: 1px; background: #ffffff0d; }
+.wcols .gl.base { background: #ffffff2e; }
+.wcols .dc { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 22px; }
+.wcols .dc .stack { width: 24px; display: flex; flex-direction: column-reverse; gap: 2px; }
+.wcols .dc .stack i { display: block; background: var(--c); }
+.wcols .dc .stack i:last-child { border-radius: 4px 4px 0 0; }
+.wcols .dc .lab { position: absolute; bottom: 0; font-size: 12px; color: var(--t54); }
+.wcols .dc.today .lab { color: var(--text); font-weight: 600; }
+.wcols .dc .val { font-size: 11.5px; color: var(--t66); font-weight: 600; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.trend { margin-top: 10px; width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.trend th { text-align: start; font-weight: 500; font-size: 12px; color: var(--t40); padding: 6px 0; }
+.trend th.n, .trend td.n { text-align: end; }
+.trend td { padding: 7px 0; border-top: 1px solid var(--line); }
+.trend td.c { display: flex; align-items: center; gap: 8px; }
+.trend td.sp, .trend th.sp { width: 128px; padding-inline-start: 24px; }
+
+.empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 36px 0 12px; }
+.empty h3 { margin: 18px 0 6px; font-size: 24px; letter-spacing: -.02em; font-weight: 650; }
+.empty p { margin: 0; max-width: 56ch; color: var(--t66); font-size: 15px; line-height: 1.55; text-wrap: pretty; }
+.learn3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.learn3 h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.learn3 ul { margin: 0; padding-inline-start: 16px; font-size: 13px; line-height: 1.6; color: var(--t66); }
+.sofar { width: 100%; max-width: 760px; margin-top: 26px; text-align: start; }
+
+@media (prefers-reduced-motion: reduce) { .pop { animation: none; } .toggle::after { transition: none; } }
+
+body { background: #121212; color: var(--text); font-size: 15px; line-height: 1.45; }
+
+.col { gap: 0; }
+.col > .banner { margin-bottom: 20px; }
+.card { background: none; border-radius: 0; padding: 28px 0; border-top: 1px solid var(--line); }
+.card > h3 { font-size: 17px; letter-spacing: -.01em; }
+.card > .sub { margin-top: 4px; }
+.card.brok { border-top: 0; padding: 12px 0 28px; }
+.brok p { font-size: 17px; line-height: 1.5; letter-spacing: -.005em; color: var(--text); }
+.grid2 { gap: 48px; border-top: 1px solid var(--line); }
+.grid2 > .card { border-top: 0; }
+.grid3 { gap: 40px; padding-bottom: 28px; }
+.tiles { gap: 0; padding: 24px 0 28px; border-top: 1px solid var(--line); }
+.tile { background: none; border-radius: 0; padding: 0 20px; border-inline-start: 1px solid var(--line); }
+.tile:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.tile b { font-size: 26px; }
+.tile.hero b { font-size: 36px; }
+.idea { background: none; border-radius: 0; padding: 0; gap: 10px; }
+.idea.tried { box-shadow: none; }
+.idea.tried .gain { color: #8ee8b4; background: #2fd27a1a; }
+.why { background: none; border-radius: 0; padding: 2px 0 2px 14px; border-inline-start: 2px solid var(--b08); }
+.stays { background: none; padding: 0; }
+.idea:only-child { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 48px; row-gap: 10px; align-content: start; }
+.idea:only-child > * { grid-column: 1; }
+.idea:only-child > .why { grid-column: 2; grid-row: 1 / span 4; align-self: start; }
+.idea:only-child p { max-width: 60ch; }
+.col > div:has(> .phead) { border-top: 1px solid var(--line); padding-top: 22px; }
+</style>
+</head>
+<body>
+<div class="col" id="col"></div>
+<script>
+const CATS = [
+  { id: 'build', name: 'Building', color: '#338ced', focus: true },
+  { id: 'watch', name: 'Watching', color: '#e76624' },
+  { id: 'learn', name: 'Learning', color: '#00a888', focus: true },
+  { id: 'admin', name: 'Admin', color: '#d28e05' },
+  { id: 'talk', name: 'Talking', color: '#9887ef' },
+  { id: 'social', name: 'Social', color: '#0aac23' },
+  { id: 'other', name: 'Other', color: '#6b6b6b' },
+  { id: 'away', name: 'Away', color: '#2c2c30' },
+];
+const CAT = Object.fromEntries(CATS.map((c) => [c.id, c]));
+const pad = (n) => String(n).padStart(2, '0');
+const hhmm = (x) => { x = Math.round(x); return pad(Math.floor(x / 60) % 24) + ':' + pad(x % 60); };
+const dur = (min) => { min = Math.round(min); if (min < 60) return min + 'm'; const h = Math.floor(min / 60), r = min % 60; return r ? `${h}h ${r}m` : `${h}h`; };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }).then((r) => r.json().catch(() => ({})));
+const FACE = (size = 20) => `<span class="face" style="width:${size}px;height:${size}px" aria-hidden="true"><svg viewBox="0 0 40 40"><g class="fb"><circle cx="20" cy="20.5" r="15.6" fill="#FF2D96"/><g class="fe"><rect x="19.5" y="11.7" width="3.8" height="7.4" rx="1.9" fill="#121212" transform="rotate(-35 21.4 15.4)"/><rect x="27.1" y="8.6" width="3.2" height="6.9" rx="1.6" fill="#121212" transform="rotate(-35 28.7 12.05)"/></g></g></svg></span>`;
+const pct = (t, from, to) => ((t - from) / (to - from)) * 100;
+const chev = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const arrow = (d) => `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${d === 'l' ? 'M8.5 3 4.5 7l4 4' : 'M5.5 3l4 4-4 4'}" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+function ring(size, p, { stroke, label = '' } = {}) {
+  const sw = stroke || Math.max(2.4, size * 0.12), r = (size - sw) / 2; p = Math.max(0, Math.min(100, p));
+  return `<svg class="ring drawn" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(label)}"><circle class="track" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${sw}"/>${p > 0 ? `<circle class="arc" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${sw}" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100 - p}" transform="rotate(-90 ${size / 2} ${size / 2})"/>` : ''}</svg>`;
+}
+function strip(runs, from, to, { h = 12, gapPx = 2, width = 500, now = null, future = null, draw = true, dd = '.18s', cls = '', hit = true } = {}) {
+  const pxPerMin = width / (to - from);
+  const items = runs.map((r, i) => {
+    const w = (r.end - r.start) * pxPerMin, g = w >= gapPx * 3 ? gapPx : 0;
+    const kind = (r.cat === 'away' ? ' away' : r.paused ? ' paused' : r.onscreen ? ' onscreen' : '') + (r.hit ? ' hit' : '');
+    return `<i class="${kind.trim()}" data-i="${i}" style="--c:${r.paused ? 'transparent' : CAT[r.cat] ? CAT[r.cat].color : '#555'};left:calc(${pct(r.start, from, to)}% + ${g / 2}px);width:calc(${Math.max(0, ((r.end - r.start) / (to - from)) * 100)}% - ${g}px)"></i>`;
+  }).join('');
+  const fut = future != null && future < to ? `<i class="future" style="left:${pct(future, from, to)}%;width:${100 - pct(future, from, to)}%"></i>` : '';
+  const nowTick = now != null && now < to ? `<span class="nowtick" style="left:calc(${pct(now, from, to)}% - 1px)"></span>` : '';
+  return `<div class="strip ${cls}" style="--h:${h}px" ${hit ? 'data-strip' : ''}>${fut}<div class="${draw ? 'draw' : ''}" style="position:absolute;inset:0;--dd:${dd}">${items}</div>${nowTick}</div>`;
+}
+const axis = (from, to, ticks) => `<div class="axis" aria-hidden="true">${ticks.map((t, i) => `<span class="${i === 0 && t === from ? 'first' : ''}${t === to ? 'last' : ''}" style="left:${pct(t, from, to)}%">${hhmm(t)}</span>`).join('')}</div>`;
+function chip(catId, value, { button = false } = {}) {
+  const c = CAT[catId];
+  const sw = catId === 'away' ? '<span class="swatch away"></span>' : `<span class="swatch" style="--c:${c.color}"></span>`;
+  const tag = button ? 'button' : 'span';
+  return `<${tag} class="chip" ${button ? `data-cat="${catId}"` : ''}>${sw}${esc(c.name)}${value != null ? ` <b>${value}</b>` : ''}</${tag}>`;
+}
+function bucket(segs, from, to, size) {
+  const out = [];
+  for (let t = from; t < to; t += size) {
+    const w = {};
+    for (const s of segs) { const o = Math.min(s.end, t + size) - Math.max(s.start, t); if (o > 0) { const k = s.paused ? 'paused' : s.cat; w[k] = (w[k] || 0) + o; } }
+    const top = Object.entries(w).sort((a, b) => b[1] - a[1])[0];
+    const filled = Object.values(w).reduce((a, b) => a + b, 0);
+    out.push(top && filled >= size * 0.5 ? top[0] : null);
+  }
+  const runs = [];
+  out.forEach((c, i) => { const s = from + i * size, last = runs[runs.length - 1]; if (last && last.cat === c) last.end = s + size; else runs.push({ cat: c, start: s, end: s + size }); });
+  return runs.filter((r) => r.cat).map((r) => (r.cat === 'paused' ? { ...r, cat: 'other', paused: true } : r));
+}
+
+const q = new URLSearchParams(location.search);
+const col = document.getElementById('col');
+const W = 760;
+let D = null, S = null, WK = null, MAIN = null;
+let view = q.get('view') === 'week' ? 'week' : 'day';
+let day = q.get('day') || null;
+let FROM = 420, TO = 1260;
+const appOf = (k) => (D.apps && D.apps[k]) || { name: k, cat: 'other' };
+const todayStr = () => { const d = new Date(Date.now() - 4 * 3600_000); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const shift = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); const x = new Date(y, m - 1, d + n); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+const longDate = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); };
+const shortDay = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short' }); };
+const hoursTicks = (a, b) => { const t = []; for (let x = a; x <= b; x += 60) t.push(x); return t; };
+
+function head() {
+  const isToday = (D?.date || day) === todayStr();
+  const paused = D?.settings?.paused;
+  const first = D?.firstDay && (D.date <= D.firstDay);
+  const until = paused?.until ? `Paused until ${new Date(paused.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Paused';
+  const label = view === 'week' ? `${WK ? `${new Date(WK.from).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} to ${new Date(WK.to).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : 'This week'}` : isToday ? `Today, ${longDate(D.date)}` : longDate(D.date);
+  return `<div class="phead"><h2>Your day</h2>
+    ${view === 'day' ? `<span class="datenav"><button data-act="prev" aria-label="Previous day"${first ? ' disabled' : ''}>${arrow('l')}</button><span>${esc(label)}</span><button data-act="next" aria-label="Next day"${isToday ? ' disabled' : ''}>${arrow('r')}</button></span>` : `<span class="datenav"><span>${esc(label)}</span></span>`}
+    <span class="sp"></span>
+    <span class="seg" role="group" aria-label="Show"><button data-act="day" aria-pressed="${view === 'day'}">Day</button><button data-act="week" aria-pressed="${view === 'week'}">Week</button></span>
+    <button class="tpill${paused ? ' paused' : ''}" data-act="${paused ? 'resume' : 'pause-hour'}" title="${paused ? 'Resume tracking' : 'Pause for an hour'}"><i></i>${paused ? esc(until) : 'Tracking on'}</button></div>`;
+}
+
+const usualDelta = (v, u, word) => { if (u == null) return ''; const d = Math.round(v - u); if (Math.abs(d) < 3) return `About your usual ${word}`; return `${d > 0 ? '+' : '−'}${dur(Math.abs(d))} on your usual ${word}`; };
+function tiles() {
+  const L = D.longest, U = D.usual, wd = shortDay(D.date);
+  return `<div class="tiles">
+    <div class="tile hero">${ring(56, (D.focus / D.focusGoal) * 100, { stroke: 6, label: `${dur(D.focus)} focused of a ${dur(D.focusGoal)} goal` })}<div><small>Focused</small><b class="num">${dur(D.focus)}</b><span class="d">${U ? usualDelta(D.focus, U.focus, wd) : `Goal ${dur(D.focusGoal)}`}</span></div></div>
+    <div class="tile"><small>On your Mac</small><b class="num">${dur(D.active)}</b><span class="d">${U ? usualDelta(D.active, U.active, wd) : D.first != null ? `Since ${hhmm(D.first)}` : ''}</span></div>
+    <div class="tile"><small>Longest stretch</small><b class="num">${L ? dur(L.end - L.start) : 'None yet'}</b><span class="d">${L ? `${hhmm(L.start)} to ${hhmm(L.end)}` : 'Needs 25 minutes'}</span></div>
+    <div class="tile"><small>App switches</small><b class="num">${D.switches}</b><span class="d">${U ? `Usually ${U.switches}` : 'Between different apps'}</span></div>
+    <div class="tile"><small>Away</small><b class="num">${dur(D.away)}</b><span class="d">Idle 2 minutes or more</span></div>
+  </div>`;
+}
+
+function lane(segs, h, opts = {}) {
+  return strip(segs, FROM, TO, { h, width: W, ...opts }).replace(/<i class="([^"]*)" data-i="(\d+)"/g, (all, cls, i) => { const s = segs[+i]; return `<i class="${cls}" data-i="${i}" data-tip="seg" data-a="${s.start}" data-b="${s.end}" data-app="${esc(s.app || '')}" data-cat="${s.cat}" data-title="${esc(s.title || '')}" data-on="${s.onscreen ? 1 : 0}" data-disp="${esc(s.display || '')}" data-sum="${esc(s.sum || '')}"`; });
+}
+function frontRuns(segs, upTo) {
+  return bucket(segs, FROM, upTo, 3).map((r) => {
+    const apps = {};
+    for (const s of segs) { const o = Math.min(s.end, r.end) - Math.max(s.start, r.start); if (o > 0 && s.app) apps[s.app] = (apps[s.app] || 0) + o; }
+    const sorted = Object.entries(apps).sort((a, b) => b[1] - a[1]);
+    return { ...r, app: sorted[0] ? sorted[0][0] : null, sum: sorted.slice(0, 3).map(([a, v]) => `${a} ${dur(Math.max(1, v))}`).join(', ') };
+  });
+}
+function dispRuns(segs, upTo, size = 3) {
+  const out = [];
+  for (let t = FROM; t < upTo; t += size) {
+    const w = {};
+    for (const s of segs) { const o = Math.min(s.end, t + size) - Math.max(s.start, t); if (o > 0) { const k = s.app + '|' + (s.onscreen ? 1 : 0); w[k] = (w[k] || 0) + o; } }
+    const top = Object.entries(w).sort((a, b) => b[1] - a[1])[0];
+    if (!top || top[1] < size / 2) continue;
+    const [app, on] = top[0].split('|'), last = out[out.length - 1];
+    if (last && last.app === app && last.onscreen === (on === '1') && last.end === t) last.end = t + size;
+    else { const src = segs.find((s) => s.app === app && s.end > t && s.start < t + size) || {}; out.push({ ...src, app, start: t, end: t + size, onscreen: on === '1' }); }
+  }
+  return out;
+}
+
+function timeline() {
+  const upTo = D.now ?? D.last ?? FROM;
+  const runs = frontRuns(D.segments, upTo);
+  const hrs = (TO - FROM) / 60;
+  const lanes = (D.lanes || []).map((l) => `<div class="k">${esc(l.name || l.id)}<small>${l.builtIn ? 'Built in' : l.main ? 'Main display' : 'Display'}</small></div><div class="gridlines" style="--hours:${hrs}">${lane(dispRuns(l.segments, upTo), 10, { dd: '.35s' })}</div>`).join('');
+  const meetings = D.meetings.map((s) => `<i style="left:${pct(s.start, FROM, TO)}%;width:${((s.end - s.start) / (TO - FROM)) * 100}%" data-tip="seg" data-a="${s.start}" data-b="${s.end}" data-app="${esc(s.title)}" data-cat="talk"></i><span style="position:absolute;top:3px;left:calc(${pct(s.end, FROM, TO)}% + 6px);font-size:11.5px;color:#d8d2fb;white-space:nowrap">${esc(s.title)}</span>`).join('');
+  const flane = D.blocks.map((b) => `<i style="left:${pct(b.start, FROM, TO)}%;width:${((b.end - b.start) / (TO - FROM)) * 100}%" data-tip="focus" data-a="${b.start}" data-b="${b.end}" data-app="${esc(b.main)}"></i><span style="left:${pct((b.start + b.end) / 2, FROM, TO)}%">${dur(b.end - b.start)}</span>`).join('');
+  const step = TO - FROM > 900 ? 2 : 1;
+  return `<div class="card" id="tlcard"><h3>Hour by hour<span class="sp"></span><span class="legend">${CATS.filter((c) => c.id !== 'away' && D.byCat[c.id]).map((c) => chip(c.id, null, { button: true })).join('')}</span></h3>
+    <div class="tl">
+      <div class="k">Focus</div><div class="flane">${flane}</div>
+      <div class="k" style="color:var(--text);font-weight:600">In front<small>What had focus</small></div><div class="gridlines" style="--hours:${hrs}">${lane(runs, 22, { now: D.now, future: D.now, dd: '.2s' })}</div>
+      ${D.meetings.length ? `<div class="k">Meetings</div><div class="mlane">${meetings}</div>` : ''}
+      ${lanes ? `<div class="div"></div><div class="cap2">On screen, per display</div>${lanes}` : ''}
+      <div></div><div>${axis(FROM, TO, hoursTicks(FROM, TO).filter((x, i) => i % step === 0))}</div>
+    </div>
+    <div class="foot"><span><i class="k1"></i>In front</span><span><i class="k2"></i>On screen, another app had focus</span><span><i class="k3"></i>Away from the Mac</span><span><i class="k4"></i>Focus stretch, 25 minutes or more</span><span style="margin-inline-start:auto">Only time in front counts towards categories.</span></div>
+  </div>`;
+}
+
+function catsCard() {
+  const rows = CATS.filter((c) => D.byCat[c.id]).sort((a, b) => (a.id === 'away') - (b.id === 'away') || D.byCat[b.id] - D.byCat[a.id]);
+  if (!rows.length) return '';
+  const max = Math.max(...rows.map((c) => D.byCat[c.id])), U = D.usual;
+  return `<div class="card"><h3>Where the time went</h3><div class="sub">Time in front, by category. Brok sorts apps and sites; you can change any of them.</div>
+    <div class="cats">${rows.map((c) => { const v = D.byCat[c.id], d = U ? Math.round(v - (U.byCat[c.id] || 0)) : null; return `<div class="cr"><span class="n">${c.id === 'away' ? '<span class="swatch away"></span>' : `<span class="swatch" style="--c:${c.color}"></span>`}${c.name}</span><span class="bar"><i class="${c.id === 'away' ? 'away' : ''}" style="--c:${c.color};width:${(v / max) * 100}%"></i></span><span class="v">${dur(v)}</span><span class="dl">${d == null || D.now != null ? '' : Math.abs(d) < 5 ? 'usual' : (d > 0 ? '+' : '−') + dur(Math.abs(d))}</span></div>`; }).join('')}</div>
+    <div class="foot" style="margin-top:10px">${U ? (D.now != null ? 'Comparisons show once the day is over.' : `Compared with your usual ${shortDay(D.date)} over the last ${U.days} weeks.`) : 'Comparisons start after two weeks.'}</div></div>`;
+}
+
+let showAll = false;
+function appsCard() {
+  const all = Object.entries(D.byApp).filter(([k]) => k !== 'Private');
+  const rows = showAll ? all : all.slice(0, 8);
+  if (!rows.length) return '';
+  return `<div class="card" id="apps"><h3>Apps and sites<span class="sp"></span><span style="font-size:12.5px;font-weight:400;color:var(--t54)">In front, plus time only on screen</span></h3>
+    <div class="apps">${rows.map(([id, v]) => { const A = appOf(id), c = CAT[A.cat] || CAT.other; return `<div class="ar"><span class="lt" aria-hidden="true">${esc(id[0] || '?')}</span><span class="nm"><b>${esc(id)}</b><small>${A.catBy === 'user' ? 'Sorted by you' : 'Sorted by Brok'}</small></span><button class="catbtn${A.catBy === 'user' ? ' custom' : ''}" data-app="${esc(id)}" aria-haspopup="dialog" aria-expanded="false"><span class="swatch" style="--c:${c.color}"></span>${c.name}${chev}</button><span class="t">${dur(v)}${D.onScreen[id] ? `<small>+${dur(D.onScreen[id])} on screen</small>` : ''}</span></div>`; }).join('')}</div>
+    ${all.length > 8 ? `<div class="foot" style="margin-top:8px"><button class="b sm quiet" style="padding:0" data-act="all">${showAll ? 'Show fewer' : `Show all ${all.length} apps and sites`}</button></div>` : ''}</div>`;
+}
+
+function switchCard() {
+  const lo = Math.floor(FROM / 60), hi = Math.ceil(TO / 60);
+  const hours = []; for (let h = lo; h < hi; h++) hours.push(D.switchesByHour[h % 24] || 0);
+  const max = Math.max(...hours, 20);
+  const pmax = D.pairs[0]?.n || 1;
+  return `<div class="card"><h3>Switching<span class="sp"></span><span style="font-size:13px;font-weight:400;color:var(--t54)"><b style="color:var(--text)" class="num">${D.switches}</b> switches</span></h3>
+    <div class="sub">Each time a different app came to the front. Short hops break a stretch even when the work is the same.</div>
+    <div class="sw-wrap">
+      <div><div class="hcols" style="--n:${hours.length}">${hours.map((n, i) => `<div data-tip="hour" data-h="${(lo + i) % 24}" data-n="${n}"><span class="cb grow${n >= 15 ? ' peak' : ''}" style="--i:${i};height:${(n / max) * 92}px"></span><span>${pad((lo + i) % 24)}</span></div>`).join('')}</div></div>
+      <div class="pairs"><div style="font-size:12px;color:var(--t54)">Most swapped</div>${D.pairs.length ? D.pairs.slice(0, 4).map((p) => `<div class="pair"><div>${esc(p.a)} and ${esc(p.b)}<div class="pb"><i style="width:${(p.n / pmax) * 100}%"></i></div></div><b>${p.n}</b></div>`).join('') : '<div class="pair"><div style="color:var(--t54)">Nothing yet</div></div>'}</div>
+    </div></div>`;
+}
+
+function mini(i) {
+  if (!i.ranges?.length) return '';
+  const from = Math.max(FROM, Math.floor((Math.min(...i.ranges.map((r) => r[0])) - 30) / 30) * 30);
+  const to = Math.min(TO, Math.ceil((Math.max(...i.ranges.map((r) => r[1])) + 30) / 30) * 30);
+  const runs = frontRuns(D.segments, D.now ?? D.last).filter((r) => r.end > from && r.start < to).map((r) => ({ ...r, start: Math.max(r.start, from), end: Math.min(r.end, to), hit: i.ranges.some(([a, b]) => r.start < b && r.end > a) }));
+  return strip(runs, from, to, { h: 10, width: 260, draw: false, hit: false, cls: 'isolate' });
+}
+function ideaCard(i) {
+  const protect = i.kind === 'protect';
+  const state = i.state === 'trying' ? `<span class="gain good">trying since ${esc(new Date(i.since).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</span>` : `<span class="gain${protect ? ' good' : ''}">${esc(i.gainText || 'small win')}</span>`;
+  const acts = i.state === 'trying' ? `<button class="b sm quiet" data-idea="${esc(i.id)}" data-do="undo">Stop trying</button>`
+    : i.state === 'kept' ? '<span style="font-size:12.5px;color:var(--t54)">Kept</span>'
+    : protect ? `<button class="b sm" data-idea="${esc(i.id)}" data-do="keep">Keep this</button>`
+    : `<button class="b sm pri" data-idea="${esc(i.id)}" data-do="try">Try it tomorrow</button><button class="b sm quiet" data-idea="${esc(i.id)}" data-do="dismiss">Not for me</button>`;
+  return `<div class="idea${protect || i.state === 'trying' ? ' tried' : ''}"><div class="top">${state}</div><h4>${esc(i.title)}</h4><p>${esc(i.body)}</p>
+    ${i.why?.length || i.ranges?.length ? `<div class="why"><span class="wl">${protect ? 'What made it work' : 'Why Brok thinks so'}</span>${mini(i)}<ul>${(i.why || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+    <div class="acts">${acts}</div></div>`;
+}
+function ideas() {
+  const list = (S?.ideas || []).filter((i) => i.state !== 'dismissed');
+  if (!list.length) return '';
+  return `<div><div class="phead" style="min-height:0;margin:8px 0 12px"><h2 style="font-size:17px">Ideas from Brok</h2><span style="font-size:13px;color:var(--t54)">Small changes, each with the reason behind it. Try one at a time.</span></div>
+    <div class="grid3">${list.map(ideaCard).join('')}</div></div>`;
+}
+
+function beforeAfter() {
+  const B = S?.beforeAfter;
+  if (!B) return '';
+  const fmt = (v, u) => (u === 'min' ? dur(v) : String(v));
+  const row = (r) => { const max = Math.max(r.before, r.after, 1) * 1.25; return `<div class="bar2"><div class="lb">${esc(r.label)}<small>${esc(r.sub)}</small></div><div class="db" role="img" aria-label="${esc(r.label)}: before ${fmt(r.before, r.unit)}, after ${fmt(r.after, r.unit)}"><span class="ln" style="left:${Math.min(r.before, r.after) / max * 100}%;width:${Math.abs(r.after - r.before) / max * 100}%"></span><span class="p b4" style="left:${r.before / max * 100}%"></span><span class="p af" style="left:${r.after / max * 100}%"></span></div><div class="vv">${fmt(r.before, r.unit)} to <b>${fmt(r.after, r.unit)}</b></div></div>`; };
+  return `<div class="card"><h3>Since you started: ${esc(B.title || 'your idea')}<span class="sp"></span><span style="font-size:12.5px;font-weight:400;color:var(--t54);display:inline-flex;gap:14px"><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:50%;background:#8d8d96"></i>Week before</span><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:50%;background:var(--pink)"></i>Since ${esc(new Date(B.since).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</span></span></h3>
+    <div class="sub">Average over ${B.days} days of trying.</div><div class="ba">${B.rows.map(row).join('')}</div></div>`;
+}
+
+let forgetArmed = false;
+function nudgeSites() {
+  const seen = Object.keys(D.byApp).filter((k) => ['watch', 'social'].includes(appOf(k).cat));
+  return [...new Set([...D.settings.nudgeOnly, ...seen])].slice(0, 16);
+}
+function watchedCard() {
+  if (!D.videos?.length) return '';
+  return `<div class="card" id="watched"><h3>What you watched</h3><div class="apps">${D.videos.map((v) => `<div class="ar"><span class="nm"><b>${esc(v.title)}</b><small>${esc(v.site)}</small></span><span class="num" style="margin-left:auto;color:var(--t54);font-size:12.5px;white-space:nowrap">${dur(v.min)}</span></div>`).join('')}</div></div>`;
+}
+function privacy() {
+  const st = D.settings, paused = !!st.paused;
+  const tg = (key, on, b, s) => `<div class="tg"><span class="nm"><b>${b}</b><small>${s}</small></span><button class="toggle" role="switch" data-set="${key}" aria-checked="${on}" aria-label="${esc(b)}"></button></div>`;
+  const goals = [120, 180, 240, 300, 360].map((g) => `<button class="b sm${st.goal === g ? ' pri' : ' quiet'}" data-goal="${g}">${dur(g)}</button>`).join('');
+  return `<div class="card" id="privacy"><h3>Privacy<span class="sp"></span>${paused ? '<button class="b sm" data-act="resume">Resume now</button>' : '<button class="b sm" data-act="pause-hour">Pause for an hour</button>'}<button class="b sm" data-act="pause-tomorrow">Pause until tomorrow</button><button class="b sm red" data-act="forget">${forgetArmed ? 'Sure? Forget this day' : 'Forget this day'}</button></h3>
+    <div class="priv"><div>
+      ${tg('nudges', !st.nudgesOff, 'Gentle nudges', `A quiet line in the notch after ${dur(st.nudgeAfter)} on one video or feed site. At most one an hour.`)}
+      ${tg('switch', !st.switchNudgeOff, 'Switching nudge', 'A line in the notch after a lot of back and forth between apps, offering to pick one thing with you.')}
+      ${!st.nudgesOff ? `<div class="tg" style="align-items:flex-start"><span class="nm"><b>Nudge only for</b><small>${st.nudgeOnly.length ? 'Only these sites get the long stretch nudge.' : 'Every video and feed site. Pick some to narrow it down.'}</small><span class="only">${nudgeSites().map((n) => `<button class="b sm${st.nudgeOnly.includes(n) ? ' pri' : ' quiet'}" data-only="${esc(n)}" aria-pressed="${st.nudgeOnly.includes(n)}">${esc(n)}</button>`).join('') || '<small>Sites you watch or scroll show up here.</small>'}</span></span></div>` : ''}
+      ${tg('calendar', st.calendar, 'Meetings from your calendar', st.calendarError ? esc(st.calendarError) : 'Shows today\'s meetings on your day and a countdown in the notch 15 minutes before each one.')}
+      ${tg('videos', st.videoTitles, 'Remember what you watched', 'Keeps the names of videos you watched for your report. They stay on this Mac.')}
+      <div class="tg"><span class="nm"><b>Daily focus goal</b><small>Fills the ring in the notch.</small></span><span style="display:flex;gap:4px">${goals}</span></div>
+      <div class="tg"><span class="nm"><b>What Brok notes</b><small>The app in front and its window title, and which app is visible on each display, every 10 seconds. No screenshots, no keystrokes.</small></span></div>
+    </div><div>
+      <div style="font-size:13.5px;font-weight:500">Never tracked</div><div style="font-size:12px;color:var(--t54)">Time here shows as Private, with no name or title. Private browser windows are always left out.</div>
+      <div class="never">${st.never.map((n) => `<span class="lock">${esc(n)}<button data-unnever="${esc(n)}" aria-label="Track ${esc(n)} again" style="all:unset;cursor:pointer;margin-left:6px;opacity:.6">×</button></span>`).join('')}<form id="neverForm" style="display:inline-flex"><input name="n" placeholder="Add an app or site" style="all:unset;font-size:12.5px;padding:4px 10px;border-radius:999px;border:1px dashed #ffffff30;min-width:140px"></form></div>
+      <div class="stays">${FACE(18)}<span><b>Everything stays on this Mac.</b> Brok keeps 90 days. To write your summary, Brok's model reads the day's totals and the names of your top apps and sites, never window titles.</span></div>
+    </div></div></div>`;
+}
+
+function brokNote() {
+  if (!S?.headline) return '';
+  const wins = (S.wins || []).length ? `<ul style="margin:8px 0 0;padding-left:18px;color:var(--t66);font-size:13.5px">${S.wins.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '';
+  return `<div class="card brok">${FACE(32)}<div><p>${esc(S.headline)}</p>${wins}<div class="acts"><button class="b sm" data-act="talk">Talk it through</button><button class="b sm quiet" data-act="copy">Copy summary</button><button class="b sm quiet" data-act="refresh">Write it again</button></div></div></div>`;
+}
+const pausedBanner = () => (D.settings.paused ? `<div class="banner"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1.2" fill="currentColor"/><rect x="9.5" y="2.5" width="3" height="11" rx="1.2" fill="currentColor"/></svg><span><b>Tracking is paused${D.settings.paused.until ? ` until ${new Date(D.settings.paused.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.</b> Brok is not noting anything. The gap shows as Paused, not as Away.</span><span class="sp"></span><button class="b sm pri" data-act="resume">Resume now</button></div>` : '');
+
+function renderEmpty() {
+  col.innerHTML = head() + pausedBanner() + `<div class="card"><div class="empty">${FACE(56)}<h3>Brok is getting to know your day</h3>
+      <p>Brok notes which app is in front a few times a minute, on this Mac only. Your first summary arrives this evening, and the ideas get better after a week.</p>
+      ${D.segments.length ? `<div class="sofar"><div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--t54);margin-bottom:8px"><span>So far</span><span class="num">${dur(D.active)}</span></div>${strip(frontRuns(D.segments, D.now ?? D.last), FROM, TO, { h: 18, width: 760, now: D.now, future: D.now })}<div style="margin-top:6px">${axis(FROM, TO, hoursTicks(FROM, TO).filter((x, i) => i % 4 === 0))}</div></div>` : ''}
+    </div></div>
+    <div class="learn3">
+      <div class="card"><h4>What Brok looks at</h4><ul><li>The app in front and its window title</li><li>The site name in your browser</li><li>Which app is visible on each display</li><li>When you step away</li></ul></div>
+      <div class="card"><h4>What it never looks at</h4><ul><li>Screenshots or the content of your screen</li><li>Keystrokes or anything you type</li><li>Private windows and apps you exclude</li><li>Full web addresses</li></ul></div>
+      <div class="card"><h4>How Brok talks about it</h4><ul><li>One glance in the notch, any time</li><li>A short summary in the evening</li><li>A gentle nudge after a long video stretch</li><li>Ideas, never scores or streaks</li></ul></div>
+    </div>` + privacy();
+}
+
+function renderDay() {
+  const first = D.first ?? 7 * 60, end = Math.max(D.now ?? 0, D.last ?? 0);
+  FROM = first >= 20 * 60 ? Math.floor(first / 60) * 60 - 60 : Math.min(7 * 60, Math.floor(first / 60) * 60);
+  TO = Math.min(FROM + 24 * 60, Math.max(FROM + 14 * 60, Math.ceil((end + 30) / 60) * 60));
+  if (D.active < 15) return renderEmpty();
+  col.innerHTML = head() + pausedBanner() + brokNote() + tiles() + timeline() + `<div class="grid2">${catsCard()}${appsCard()}</div>` + switchCard() + watchedCard() + ideas() + beforeAfter() + privacy();
+}
+
+function renderWeek() {
+  const order = CATS.filter((c) => c.id !== 'away');
+  const days = WK.days;
+  const tot = (d) => order.reduce((a, c) => a + (d.byCat[c.id] || 0), 0);
+  const top = Math.max(720, ...days.map(tot)), H = 168;
+  const focus = days.reduce((a, d) => a + d.focus, 0);
+  const today = todayStr();
+  const cols = days.map((d, i) => `<div class="dc${d.date === today ? ' today' : ''}" data-tip="day" data-i="${i}"><span class="val">${tot(d) ? dur(tot(d)) : ''}</span><div class="stack grow" style="--i:${i}">${order.filter((c) => d.byCat[c.id] > 0).map((c) => `<i style="--c:${c.color};height:${Math.max(1, (d.byCat[c.id] / top) * H - 2)}px"></i>`).join('')}</div><span class="lab">${d.date === today ? 'Today' : shortDay(d.date)}</span></div>`).join('');
+  const marks = [0, 4, 8, 12].filter((h) => h * 60 <= top);
+  const grid = marks.map((h) => `<span class="gl${h ? '' : ' base'}" style="bottom:${22 + (h * 60 / top) * H}px"></span>`).join('');
+  const yax = `<div class="yax">${marks.map((h) => `<span style="bottom:${22 + (h * 60 / top) * H}px">${h}h</span>`).join('')}</div>`;
+  const heatRows = WK.focusByHour.map((r) => `<span>${r.date === today ? 'Today' : shortDay(r.date)}</span>${r.minutes.map((v, k) => (v ? `<i style="opacity:${0.12 + Math.min(1, v / 60) * 0.88}" data-tip="heat" data-d="${shortDay(r.date)}" data-h="${7 + k}" data-v="${v}"></i>` : '<i class="z"></i>')).join('')}`).join('');
+  const hdr = '<span></span>' + Array.from({ length: 14 }, (_, i) => `<span class="h">${i % 2 ? '' : pad(7 + i)}</span>`).join('');
+  const last = WK.byCatLastWeek || {};
+  const spark = (c) => { const vals = days.map((d) => d.byCat[c] || 0), mx = Math.max(...vals, 1); const pts = vals.map((v, i) => `${(i / 6) * 100},${22 - (v / mx) * 18}`).join(' '); const ly = 22 - (vals[6] / mx) * 18; return `<svg width="100" height="26" viewBox="-4 0 108 26" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#8d8d96" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="100" cy="${ly}" r="3.5" fill="${CAT[c].color}" stroke="#1f1f1f" stroke-width="2"/></svg>`; };
+  const hasLast = Object.keys(last).length > 0;
+  const trows = order.filter((c) => days.some((d) => d.byCat[c.id])).map((c) => { const v = days.reduce((a, d) => a + (d.byCat[c.id] || 0), 0), d = v - (last[c.id] || 0); return `<tr><td class="c"><span class="swatch" style="--c:${c.color}"></span>${c.name}</td><td class="n">${dur(v)}</td><td class="n" style="color:var(--t54)">${!hasLast ? '' : Math.abs(d) < 10 ? 'about the same' : (d > 0 ? '+' : '−') + dur(Math.abs(d))}</td><td class="sp">${spark(c.id)}</td></tr>`; }).join('');
+  const tracked = days.filter((d) => d.active >= 60);
+  const goalDays = tracked.filter((d) => d.focus >= (D?.settings?.goal || 240)).length;
+  const best = WK.best, L = WK.longest;
+  col.innerHTML = head() +
+    `<div class="tiles"><div class="tile hero">${ring(56, tracked.length ? (goalDays / tracked.length) * 100 : 0, { stroke: 6, label: `Focus goal met on ${goalDays} of ${tracked.length} days` })}<div><small>Focused this week</small><b class="num">${dur(focus)}</b><span class="d">${goalDays} of ${tracked.length} days at goal</span></div></div>
+      <div class="tile"><small>On your Mac</small><b class="num">${dur(days.reduce((a, d) => a + d.active, 0))}</b><span class="d">${tracked.length} days tracked</span></div>
+      <div class="tile"><small>Best day</small><b>${best ? (best.date === today ? 'Today' : longDate(best.date).split(' ')[0]) : 'None yet'}</b><span class="d">${best ? `${dur(best.focus)} focused` : ''}</span></div>
+      <div class="tile"><small>Switches a day</small><b class="num">${tracked.length ? Math.round(tracked.reduce((a, d) => a + d.switches, 0) / tracked.length) : 0}</b><span class="d">On tracked days</span></div>
+      <div class="tile"><small>Longest stretch</small><b class="num">${L ? dur(L.end - L.start) : 'None yet'}</b><span class="d">${L ? `${L.date === today ? 'Today' : shortDay(L.date)}, ${hhmm(L.start)}` : ''}</span></div></div>
+    <div class="card"><h3>Each day<span class="sp"></span><span class="legend">${order.map((c) => chip(c.id, null)).join('')}</span></h3><div class="sub">Time in front, by category.</div><div class="wcols">${grid}${yax}${cols}</div></div>
+    <div class="grid2"><div class="card"><h3>When you focus best</h3><div class="sub">Minutes of focus in each hour. Darker means more.</div><div class="heat">${hdr}${heatRows}</div><div class="heatkey">Less<i style="opacity:.15"></i><i style="opacity:.4"></i><i style="opacity:.7"></i><i></i>More</div></div>
+      <div class="card"><h3>Categories, this week</h3><div class="sub">${hasLast ? 'Compared with the 7 days before.' : 'Comparisons start next week.'}</div><table class="trend"><thead><tr><th>Category</th><th class="n">This week</th><th class="n">Change</th><th class="sp">Each day</th></tr></thead><tbody>${trows}</tbody></table></div></div>`;
+}
+
+async function load({ fresh = false } = {}) {
+  const d = day || todayStr();
+  const sp = post('/brok/day/summary', { day: d, fresh });
+  [D, WK] = await Promise.all([post('/brok/day', { day: d }), view === 'week' ? post('/brok/day/week') : WK]);
+  if (S && S.date !== d) S = null;
+  render();
+  S = await sp;
+  render();
+  if (!MAIN) MAIN = await fetch('/brok/notch').then((r) => r.json()).then((n) => n.main).catch(() => null);
+}
+function render() {
+  const y = scrollY;
+  if (view === 'week' && WK) renderWeek(); else renderDay();
+  scrollTo(0, y);
+}
+
+function segTip(s) {
+  const c = CAT[s.cat] || CAT.other;
+  return `<div class="tt">${s.cat === 'away' ? '<span class="swatch away"></span>' : `<span class="swatch" style="--c:${c.color}"></span>`}${s.app ? esc(s.app) : 'Away from the Mac'}</div>${s.title ? `<div class="tw">${esc(s.title)}</div>` : ''}${s.sum ? `<div class="tw">${esc(s.sum)}</div>` : ''}<div class="tm">${hhmm(s.start)} to ${hhmm(s.end)}, ${dur(s.end - s.start)}${s.onscreen ? ', on screen, not in front' : ''}${s.display ? `<br>${esc(c.name)}, ${esc(s.display)}` : ''}</div>`;
+}
+(function bindTips() {
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.append(tip);
+  document.body.addEventListener('mousemove', (e) => {
+    const el = e.target.closest('[data-tip]');
+    const html = el && resolveTip(el);
+    if (!html) { tip.classList.remove('on'); return; }
+    tip.innerHTML = html;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = e.clientX + 14, y = e.clientY + 16;
+    if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+    if (y + h > innerHeight - 8) y = e.clientY - h - 12;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px'; tip.classList.add('on');
+  });
+  document.body.addEventListener('mouseleave', () => tip.classList.remove('on'));
+})();
+function resolveTip(el) {
+  const k = el.dataset.tip;
+  if (k === 'seg') {
+    if (el.classList.contains('paused')) return `<div class="tt">Paused</div><div class="tm">${hhmm(+el.dataset.a)} to ${hhmm(+el.dataset.b)}. Brok noted nothing.</div>`;
+    return segTip({ start: +el.dataset.a, end: +el.dataset.b, app: el.dataset.app || null, cat: el.dataset.cat || 'away', title: el.dataset.sum ? '' : el.dataset.title, sum: el.dataset.sum, onscreen: el.dataset.on === '1', display: el.dataset.disp });
+  }
+  if (k === 'focus') return `<div class="tt">Focus stretch</div><div class="tm">${hhmm(+el.dataset.a)} to ${hhmm(+el.dataset.b)}, ${dur(+el.dataset.b - +el.dataset.a)}<br>Mostly ${esc(el.dataset.app)}</div>`;
+  if (k === 'hour') return `<div class="tt">${pad(+el.dataset.h)}:00 to ${pad((+el.dataset.h + 1) % 24)}:00</div><div class="tm">${el.dataset.n} switches</div>`;
+  if (k === 'heat') return `<div class="tt">${el.dataset.d}, ${pad(+el.dataset.h)}:00</div><div class="tm">${el.dataset.v} minutes of focus</div>`;
+  if (k === 'day') { const d = WK.days[+el.dataset.i]; return `<div class="tt">${longDate(d.date)}</div><div class="tm">${CATS.filter((c) => d.byCat[c.id] && c.id !== 'away').map((c) => `${c.name} ${dur(d.byCat[c.id])}`).join('<br>') || 'Nothing tracked'}<br>Focused ${dur(d.focus)}</div>`; }
+  return null;
+}
+
+document.addEventListener('mouseover', (e) => {
+  const c = e.target.closest('#tlcard .legend .chip'), card = document.getElementById('tlcard');
+  if (!card) return;
+  card.querySelectorAll('.strip').forEach((s) => s.classList.toggle('isolate', !!c));
+  card.querySelectorAll('.strip i').forEach((i) => i.classList.toggle('hit', !!c && i.dataset.cat === c.dataset.cat));
+});
+
+let pop = null;
+function closePop() { if (pop) { pop.remove(); pop = null; document.querySelectorAll('.catbtn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); } }
+function openPop(btn) {
+  closePop();
+  const id = btn.dataset.app, A = appOf(id);
+  btn.setAttribute('aria-expanded', 'true');
+  pop = document.createElement('div'); pop.className = 'pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', `Category for ${id}`);
+  pop.innerHTML = `<div class="ph"><b>${esc(id)}</b>${A.catBy === 'user' ? 'You put this' : 'Brok put this'} in ${(CAT[A.cat] || CAT.other).name}. Pick what fits. It changes every day, past ones too.</div>
+    <div class="opts" role="radiogroup">${CATS.filter((c) => c.id !== 'away').map((c) => `<button class="opt" role="radio" aria-checked="${c.id === A.cat}" data-c="${c.id}"><span class="swatch" style="--c:${c.color}"></span>${c.name}</button>`).join('')}</div>`;
+  document.body.append(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(8, r.right - 300 + scrollX) + 'px'; pop.style.top = (r.bottom + 6 + scrollY) + 'px';
+  pop.addEventListener('click', async (e) => {
+    const o = e.target.closest('.opt'); if (!o) return;
+    await post('/brok/day/category', { key: id, category: o.dataset.c });
+    closePop(); load();
+  });
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.catbtn');
+  if (b) { if (b.getAttribute('aria-expanded') === 'true') closePop(); else openPop(b); return; }
+  if (pop && !e.target.closest('.pop')) closePop();
+  const idea = e.target.closest('[data-idea]');
+  if (idea) { await post('/brok/day/idea', { id: idea.dataset.idea, action: idea.dataset.do }); S = await post('/brok/day/summary', { day: D.date }); return render(); }
+  const g = e.target.closest('[data-goal]');
+  if (g) { await post('/brok/day/settings', { goal: +g.dataset.goal }); return load(); }
+  const un = e.target.closest('[data-unnever]');
+  if (un) { await post('/brok/day/never', { apps: D.settings.never.filter((n) => n !== un.dataset.unnever) }); return load(); }
+  const t = e.target.closest('.toggle[data-set]');
+  if (t) { const on = t.getAttribute('aria-checked') !== 'true'; t.setAttribute('aria-checked', String(on)); const key = { nudges: ['nudgesOff', !on], switch: ['switchNudgeOff', !on], calendar: ['calendar', on], videos: ['videoTitles', on] }[t.dataset.set];
+    if (key) { await post('/brok/day/settings', { [key[0]]: key[1] }); if (t.dataset.set !== 'switch') load(); } return; }
+  const only = e.target.closest('[data-only]');
+  if (only) { const n = only.dataset.only, list = D.settings.nudgeOnly.includes(n) ? D.settings.nudgeOnly.filter((x) => x !== n) : [...D.settings.nudgeOnly, n]; await post('/brok/day/settings', { nudgeOnly: list }); return load(); }
+  const a = e.target.closest('[data-act]')?.dataset.act;
+  if (!a) return;
+  if (a === 'prev' || a === 'next') { day = shift(D.date, a === 'prev' ? -1 : 1); if (day > todayStr()) day = todayStr(); return load(); }
+  if (a === 'day' || a === 'week') { view = a; return load(); }
+  if (a === 'pause-hour' || a === 'pause-tomorrow') { await post('/brok/day/pause', { paused: a === 'pause-hour' ? 'hour' : 'tomorrow' }); return load(); }
+  if (a === 'resume') { await post('/brok/day/pause', { paused: null }); return load(); }
+  if (a === 'forget') { if (!forgetArmed) { forgetArmed = true; render(); setTimeout(() => { forgetArmed = false; render(); }, 4000); return; } forgetArmed = false; await post('/brok/day/forget', { day: D.date }); return load(); }
+  if (a === 'all') { showAll = !showAll; return render(); }
+  if (a === 'refresh') { e.target.textContent = 'Writing…'; return load({ fresh: true }); }
+  if (a === 'copy') { const text = [S.headline, ...(S.wins || []), ...(S.ideas || []).map((i) => `${i.title}: ${i.body}`)].join('\n\n'); try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch {} return; }
+  if (a === 'talk' && MAIN) {
+    await post('/rpc/BotService/SendUserMessage', { agentId: MAIN, text: `Let's talk about my day (${longDate(D.date)}). Use my_day and help me think it through.`, messageId: 'm_' + Date.now(), sentAtMs: Date.now() });
+    parent.postMessage({ brok: 'open-agent', id: MAIN }, '*');
+  }
+});
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'neverForm') return;
+  e.preventDefault();
+  const n = new FormData(e.target).get('n').toString().trim();
+  if (n) { await post('/brok/day/never', { apps: [...D.settings.never, n] }); load(); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+setInterval(() => { if (!document.hidden && (day || todayStr()) === todayStr() && !pop && !forgetArmed) load(); }, 60_000);
+load();
+
+</script>
+</body>
+</html>

@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { mascotGet } from './mascotlink.mjs';
+import { mascotGet, mascotPost } from './mascotlink.mjs';
 import * as V from './vision.mjs';
 import * as P from './platform.mjs';
+import { fileURLToPath } from 'node:url';
+import { touchesSecret } from './approvals.mjs';
 
 const HOME = os.homedir();
 const LIBRARY = path.join(HOME, 'Brok/library');
@@ -15,8 +17,8 @@ const VIDEO_SITES = /(^|\.)(x\.com|twitter\.com|youtube\.com|youtu\.be|instagram
 
 const run = (cmd, args, opts = {}) => new Promise((resolve) => execFile(cmd, args, { timeout: 10_000, maxBuffer: 50 * 1024 * 1024, ...opts }, (e, out, err) => resolve({ ok: !e, out: String(out || ''), err: String(err || e?.message || '') })));
 
-export async function snapshot({ text = false, max = 60000, timeoutMs = 8000 } = {}) {
-  const r = await mascotGet(`/focus?text=${text ? 1 : 0}&max=${max}`, { timeoutMs });
+export async function snapshot({ text = false, max = 60000, timeoutMs = 8000, pid = 0 } = {}) {
+  const r = await mascotGet(`/focus?text=${text ? 1 : 0}&max=${max}${pid ? `&pid=${pid}` : ''}`, { timeoutMs });
   return r.json();
 }
 
@@ -126,22 +128,51 @@ function readSession(file, maxChars = 50000) {
   return `${head}.\nIt began with: ${first.slice(0, 600)}\n${cut ? '\n(Earlier part left out, this is the most recent part.)\n' : ''}${body}`;
 }
 
+const PLAIN_DOC = /\.(md|markdown|txt|text|log|csv|tsv|json|ya?ml|toml|ini|xml|html?|css|scss|[cm]?[jt]sx?|py|rb|go|rs|swift|java|kt|c|h|cc|cpp|hpp|m|mm|php|sql|sh|zsh|bash|fish|lua|r|tex|org|rst|srt|vtt)$/i;
+const RICH_DOC = /\.(rtf|rtfd|docx?|odt|webarchive|pages)$/i;
+const DOC_MAX_BYTES = 2_000_000, DOC_MAX_CHARS = 60_000;
+const textutil = (file) => new Promise((resolve) => execFile('/usr/bin/textutil', ['-convert', 'txt', '-stdout', file], { timeout: 8000, maxBuffer: 8 << 20 }, (e, out) => resolve(e ? '' : String(out))));
+
+export async function wholeDocument(url) {
+  if (!url || !/^file:/i.test(url)) return null;
+  let file;
+  try { file = fileURLToPath(url); } catch { return null; }
+  if (touchesSecret('', 'Read', { file_path: file })) return { file, refused: true };
+  let st;
+  try { st = fs.statSync(file); } catch { return null; }
+  if (!st.isFile() && !/\.(rtfd|pages)$/i.test(file)) return null;
+  if (st.isFile() && st.size > DOC_MAX_BYTES) return { file, tooBig: true };
+  let text = '';
+  if (PLAIN_DOC.test(file)) text = fs.readFileSync(file, 'utf8');
+  else if (RICH_DOC.test(file) && !/\.pages$/i.test(file)) text = await textutil(file);
+  else return { file, unreadable: true };
+  return { file, text: text.length > DOC_MAX_CHARS ? text.slice(0, DOC_MAX_CHARS) + '\n(cut here, the document goes on)' : text };
+}
+
 export async function lookHere({ screenshot = false } = {}) {
   const s = await snapshot({ text: true, max: 60000 });
   if (s.none) return 'The notch app has not seen any other app in front yet, so there is nothing to look at. Ask the user what they mean.';
+  if (s.offLimits) return `${s.app} holds passwords, so Brok does not read it. Tell the user.`;
   const head = [`App: ${s.app}${s.inFront ? ' (in front right now)' : ` (last used ${ago(s.seenAt)}, Brok is in front now)`}`,
     s.title && `Window: ${s.title}`, s.url && `Web page: ${s.url}${s.tabTitle ? ` (${s.tabTitle})` : ''}`,
     s.selection && `Selected text:\n${s.selection}`].filter(Boolean).join('\n');
   const parts = [head];
+  const pointed = await mascotPost('/hands', { op: 'pointed', args: {} }, { timeoutMs: 3000 }).then((r) => r.json()).catch(() => null);
+  const during = (pointed?.during || []).map((i) => `${i.role.toLowerCase()} "${i.label}" in ${i.app}`);
+  if (during.length) parts.push(`While the user was speaking, their mouse rested on these, in order. "This", "that" and "here" most likely mean the last one:\n${during.join('\n')}`);
   if (s.needsAccessibility) parts.push('(Brok cannot read windows until the user allows "Brok" in System Settings > Privacy & Security > Accessibility.)');
   let content = '';
   if (TERMINALS.has(s.bundleId)) {
     const hit = await findSession(s).catch(() => null);
     if (hit) content = `${readSession(hit.f.full)}\n\n(Working folder: ${hit.p.cwd})`;
   }
+  const doc = await wholeDocument(s.document).catch(() => null);
+  if (doc?.refused) parts.push(`The open file ${doc.file} holds passwords or keys, so Brok does not read it.`);
+  else if (doc?.text?.trim()) content = `The whole open document, ${doc.file}:\n${doc.text.trim()}`;
+  else if (doc?.file) parts.push(`Open file: ${doc.file}${doc.tooBig ? ' (too big to read whole)' : ''}`);
   if (!content && s.text && s.text.trim().length > 40) content = `Text in the window:\n${s.text.trim()}`;
   if (content) parts.push(content);
-  if (screenshot || !content) { try { parts.push(`Screenshot of the screen:\n${V.imageMarker(await V.captureScreen())}`); } catch (e) { parts.push(`(No screenshot: ${e.message})`); } }
+  if (screenshot || !content) { try { parts.push((await V.captureScreens()).map((s) => `Screenshot, ${s.label}:\n${V.imageMarker(s.file)}`).join('\n\n')); } catch (e) { parts.push(`(No screenshot: ${e.message})`); } }
   return parts.join('\n\n');
 }
 

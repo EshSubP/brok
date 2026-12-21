@@ -29,9 +29,10 @@
   .face { display: inline-block; flex: none; overflow: visible; }
   .face svg { width: 100%; height: 100%; display: block; overflow: visible; }
   .face .fe { transform: translate(var(--ex), var(--ey)); transition: transform .3s cubic-bezier(.23,1,.32,1); }
-  .face .fe > g { transform-box: fill-box; transform-origin: center; animation: blink 4.6s infinite; }
+  .face .fe > g { transform-box: fill-box; transform-origin: center; }
+  body.blink .face:not(.sleep) .fe > g { animation: blink .22s ease-in-out; }
   .face.sleep .fe > g { animation: none; transform: scaleY(.25); }
-  @keyframes blink { 0%,93%,100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+  @keyframes blink { 50% { transform: scaleY(.1); } }
   .bob .fb { transform-box: fill-box; transform-origin: 50% 100%; animation: bob 1.3s cubic-bezier(.45,0,.55,1) infinite; }
   @keyframes bob { 0%,100% { transform: translateY(0) scale(1.05,.95); } 40% { transform: translateY(-3px) scale(.96,1.05); } 70% { transform: translateY(0) scale(1.06,.94); } }
   .sway .fb { transform-box: fill-box; transform-origin: 50% 100%; animation: sway 1.8s ease-in-out infinite; }
@@ -96,7 +97,17 @@
   .words[data-mode="tidy"], .words[data-mode="wait"] { color: transparent; background: linear-gradient(90deg, #8d8d96 35%, #fff 50%, #8d8d96 65%) 100% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: tidy 1.1s linear infinite; }
   .words[data-mode="tidy"] .w { color: inherit; transition: none; }
   @keyframes tidy { to { background-position: -50% 0; } }
+  .doing { max-width: 138px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f4f4f6; }
+  .goal { font-size: 13px; line-height: 1.4; color: #9a9aa3; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .hint { font-size: 11px; color: #8d8d96; }
+  .icon { transition: background-color .15s ease, color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+  .icon:active { transform: scale(.92); }
+  @media (hover: hover) { .icon:hover { background: #26262a; color: #f4f4f6; } }
+  .cardbtn { position: relative; color: #ff9fcf; }
+  .cardbtn i { position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: #ff2d96; box-shadow: 0 0 0 2px #000; animation: cardin .32s cubic-bezier(.34,1.4,.5,1) both; }
+  @media (hover: hover) { .cardbtn:hover { background: #2a1520; color: #ffb8dc; } }
+  .cardicon { display: block; animation: cardin .32s cubic-bezier(.34,1.4,.5,1) both; }
+  @keyframes cardin { from { opacity: 0; transform: scale(.7) translateY(-2px); } }
   .step { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #55555c; }
   .step .sd { width: 16px; height: 16px; flex: none; border-radius: 50%; background: #2a2a2d; display: flex; align-items: center; justify-content: center; }
   .step.done { color: #8d8d96; } .step.done .sd { background: #2FD27A; }
@@ -108,9 +119,15 @@
     #notch, #shell { transition: none !important; }
   }
 </style>
+<link rel="stylesheet" href="stage.css" />
+<link rel="stylesheet" href="day.css" />
 </head>
 <body data-view="closed">
   <div id="notch"><div id="shell"><div id="content"></div></div></div>
+  <div id="marks" data-on="0" aria-hidden="true"><svg></svg></div><div id="notes" data-on="0" aria-hidden="true"></div>
+  <div id="pointer" data-on="0" aria-hidden="true"><svg width="26" height="28" viewBox="0 0 26 28"><path d="M3 3l7.2 20.4 3.6-8.6 8.6-3.6z" fill="#FF2D96" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span class="tag"></span></div>
+  <script src="stage.js"></script>
+  <script src="day.js"></script>
   <script src="mascot.js"></script>
 </body>
 </html>

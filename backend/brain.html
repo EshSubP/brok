@@ -45,6 +45,7 @@ header { position:fixed; left:32px; top:28px; pointer-events:none; } h1 { font-s
 <div id="hint">Click a Bot and speak to give it a job</div>
 <script src="/brok/faces.js"></script>
 <script src="/brok/voice.js"></script>
+<script src="/brok/speaker.js"></script>
 <script>
 const COLORS = new Proxy({}, { get: (_, k) => BrokFaces.COLORS[BrokFaces.colorOf({ color: k }) || ''] });
 const TINT = { memory:'#8fb8ff', routine:'#ffb35c', note:'#c9c9c9', item:'#e6e6e6', hub:'#ffffff', room:'#f0abfc' };
@@ -291,12 +292,12 @@ function flyTo(ids) {
   fly = { t0:performance.now(), x0:cam.x, y0:cam.y, z0:cam.z, z1:z, x1:-(x0 + x1) / 2 * z, y1:-(y0 + y1) / 2 * z - 20 };
 }
 async function say(text) {
-  try { speaking && speaking.pause(); const r = await rpc('AiService/TextToSpeech', { text }); if (!r.audio) return; speaking = new Audio(`data:${r.mimeType || 'audio/mpeg'};base64,${r.audio}`); speaking.play().catch(() => {}); } catch {}
+  speaking && speaking.stop(); speaking = BrokSpeaker.play(BrokSpeaker.prepare(text));
 }
 async function ask(q) {
   q = String(q || '').trim(); if (!q) return;
   if (voice) cancelVoice();
-  askBox.classList.add('busy'); qIn.value = ''; qIn.placeholder = 'Thinking…'; answerCard(q, 'Thinking…');
+  BrokSpeaker.warm(); askBox.classList.add('busy'); qIn.value = ''; qIn.placeholder = 'Thinking…'; answerCard(q, 'Thinking…');
   try {
     const r = await (await fetch('/brok/brain/ask', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ q }) })).json();
     if (r.error) throw new Error(r.error);
@@ -317,7 +318,7 @@ addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (voice) cancelVoice();
   if (askRec) askRec.cancel();
-  if (speaking) speaking.pause();
+  if (speaking) speaking.stop();
   glow = null; showCard(null);
 });
 

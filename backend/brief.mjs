@@ -54,6 +54,7 @@ export function start() {
   const tick = () => {
     const d = new Date();
     if (d.getHours() >= BRIEF_HOUR && db.lastBriefDay !== d.toDateString()) make().catch(() => {});
+    import('./ideas.mjs').then((I) => I.maybe()).catch(() => {});
   };
   setInterval(tick, 10 * 60_000);
   setTimeout(tick, 60_000);

@@ -10,7 +10,9 @@ const content = document.getElementById('content');
 let state = 'idle';
 let hovering = false;
 let lastSeq = 0;
-const SPEECH_PEAK = 0.012, END_SILENCE_MS = 2000, MAX_TURN_MS = 120_000;
+const SPEECH_PEAK = 0.012, END_SILENCE_MS = 2000, QUICK_END_MS = 750, MAX_TURN_MS = 120_000;
+const TRAILING = /\b(and|or|but|so|then|because|um|uh|er|like|to|the|a|an|of|with|for|my|your|is|it's)[.?!]?$/i;
+const finishedSentence = (words) => { const t = words.join(' ').trim(); return t.split(/\s+/).length >= 3 && /[.?!]$/.test(t) && !TRAILING.test(t); };
 let convo = false, followUp = false, discardNext = false, awaitingReply = false, gotReply = false, replyStreaming = false;
 let curAudio = null, barge = null, bargedIn = false, replyTimer = null, muted = false;
 const spokenUpTo = new Map();
@@ -18,6 +20,39 @@ const EXIT_PHRASE = /^(that'?s all|that is all|that'?s it|bye|goodbye|bye bye|st
 let busyRecording = false;
 let mediaRecorder = null;
 let audioCtx = null;
+
+let soundsOn = true, cueCtx = null, lastCue = {};
+window.mascot.onSounds((on) => { soundsOn = on; });
+const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);
+const CUES = {
+  listen: [[79, 0, .07], [86, .075, .11]],
+  needs: [[88, 0, .06], [88, .13, .09]],
+  done: [[84, 0, .09], [88, .09, .09], [91, .18, .22]],
+  start: [[67, 0, .1], [74, .1, .16]],
+  card: [[93, 0, .08]],
+};
+function cue(name) {
+  const notes = CUES[name];
+  if (!soundsOn || !notes || state === 'listening' || dictateMode || Date.now() - (lastCue[name] || 0) < 1500) return;
+  lastCue[name] = Date.now();
+  try {
+    cueCtx = cueCtx || new AudioContext();
+    const t0 = cueCtx.currentTime + 0.02, out = cueCtx.createGain();
+    out.gain.value = 0.05;
+    out.connect(cueCtx.destination);
+    for (const [midi, at, len] of notes) {
+      for (const [type, mult, level] of [['sine', 1, 1], ['triangle', 2, 0.18]]) {
+        const o = cueCtx.createOscillator(), g = cueCtx.createGain(), t = t0 + at;
+        o.type = type; o.frequency.value = NOTE(midi) * mult;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(level, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.12);
+        o.connect(g); g.connect(out); o.start(t); o.stop(t + len + 0.15);
+      }
+    }
+  } catch {}
+}
+window.mascot.onCue(cue);
 let speaking = false;
 let unreadCount = 0;
 let holdMode = false;
@@ -29,6 +64,8 @@ let lastAlertTs = Date.now();
 let pendingItems = [];
 let curItem = null;
 let attnUntil = 0;
+let nudgeShow = null, weekOpen = false, WK = null, daySum = null, daySumFor = '', dayEndClosed = '';
+const nudgeSeen = new Set();
 let pendingAnswer = null;
 const seenPending = new Set();
 const speakQueue = [];
@@ -51,13 +88,15 @@ function faceHtml(bot, size, cls = '') {
   svg = svg.replace('<g class="fe">', '<g class="fe"><g class="bl">').replace(/<\/g><\/g><\/svg>$/, '</g></g></g></svg>');
   return `<span class="face ${cls}" style="width:${size}px;height:${size}px">${svg}</span>`;
 }
+const CARD_ICON = '<svg class="cardicon" width="16" height="14" viewBox="0 0 16 14" aria-label="A card from Brok"><rect x="1" y="1" width="14" height="12" rx="3.2" fill="#ff7fbf"/><path d="M4.2 5.2h7.6M4.2 8.6h4.6" stroke="#1a0610" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const cardEar = () => `<span class="ear" style="gap:6px">${CARD_ICON}</span>`;
 const dot = (c) => `<span class="dot" style="--c:${c}"><i></i><i></i></span>`;
 const check = (bg, fg, s = 18) => `<span style="width:${s}px;height:${s}px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;flex:none"><svg width="10" height="10" viewBox="0 0 13 13"><path d="M2 7l3 3 6-7" stroke="${fg}" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 const elapsed = (from) => { const s = Math.max(0, Math.round((Date.now() - from) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`; };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 2880 ? 'yesterday' : `${Math.round(m / 1440)} days ago`; };
 const clock = (t) => { const d = new Date(t), today = new Date().toDateString() === d.toDateString(); return today ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
 
-function setState(s) { state = s; body.dataset.state = s; if (s !== 'listening' && s !== 'speaking') setAmp(0); render(); }
+function setState(s) { if ((s === 'thinking' || s === 'listening') && s !== state && !dictateMode) warmSpeech(); if ((s === 'listening') !== (state === 'listening')) window.mascot.setPointing(s === 'listening' && !dictateMode); state = s; body.dataset.state = s; if (s !== 'listening' && s !== 'speaking') setAmp(0); render(); }
 const wordsOf = (t) => String(t || '').trim().split(/\s+/).filter(Boolean);
 function setStatus(t) { statusText = t || ''; if (state !== 'thinking') liveWords = null; if (state === 'speaking') { speakWords = statusText.split(/\s+/).filter(Boolean); speakAt = -1; } render(); }
 function setLiveStatus(text, partial = '') { liveWords = wordsOf(text); softFrom = liveWords.length - wordsOf(partial).length; changedFrom = null; render(); }
@@ -65,10 +104,23 @@ function showPolished(text, raw) { liveWords = wordsOf(text); softFrom = liveWor
 function refreshExpand() { render(); }
 function renderPeek() { render(); }
 
+let askedLater = false;
+const macWaiting = () => !!(D.mac && D.mac.waiting && pendingItems.length && !askedLater);
+let glowWas = false;
+const macWorking = () => !!D.mac && (state === 'idle' || (state === 'thinking' && !finishing && !busyRecording));
+const brokBusy = () => D.working.some((w) => w.id === (D.main || BROK));
+
 function viewName() {
+  if (pickHint) return 'closed';
   if (alertNow) return 'done';
+  if (macWorking()) return macWaiting() ? 'ask' : hovering ? 'mac' : 'closed';
   if (state === 'listening' || state === 'speaking' || state === 'thinking') return 'talk';
   if (Date.now() < attnUntil && pendingItems.length) return 'ask';
+  if (nudgeShow && !dictateMode && (Date.now() < nudgeShow.until || (hovering && lastView === 'nudge'))) return 'nudge';
+  if (hovering && weekOpen && WK) return 'week';
+  if (hovering && pendingItems.length) return 'open';
+  if (hovering && D.day && D.day.summaryReady && dayEndClosed !== D.day.date && daySum) return 'dayEnd';
+  if (hovering && window.stage.showing()) return 'card';
   if (TR.on && (hovering || Date.now() < trUntil)) return 'tr';
   if (hovering) return botView && D.working.some((w) => w.id === botView) ? 'bot' : 'open';
   return 'closed';
@@ -117,20 +169,51 @@ function planRow(d) {
   return `<div class="in" style="--d:${d};display:flex;align-items:center;gap:10px;font-size:12px;color:#FFB224"><span style="flex:1">Plan at ${p.percent}% used</span><span class="bar" style="width:72px;height:4px;background:#2a2418"><i style="width:${p.percent}%;background:#FFB224"></i></span></div>`;
 }
 
+const spinner = (s = 13) => `<svg width="${s}" height="${s}" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" stroke="#2a2a2e" stroke-width="2.5" fill="none"/><circle class="spin" cx="9" cy="9" r="7" stroke="#ff7fbf" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-dasharray="14 30"/></svg>`;
+const MAC_EAR = 186;
+function vMacLine() {
+  const m = D.mac, p = pendingItems.length;
+  const right = p ? `<span class="ear" style="gap:6px;font-size:11px;color:#FFB224">${dot('#FFB224')}Needs you</span>` : `<span class="ear num" style="gap:6px;font-size:11px;color:#c9c9d0">${elapsed(m.startedAt)}${spinner()}</span>`;
+  return { w: CAM + 2 * MAC_EAR, h: 34, r: 14, html: `<div class="ears wide"><span class="ear" style="font-size:11px">${faceHtml(brokBot(), 21, 'bob')}<span class="doing">${esc(m.doing)}</span></span>${right}</div>` };
+}
+function vMac() {
+  const m = D.mac, steps = m.steps.length ? m.steps : [m.doing];
+  return { w: 560, r: 32, sh: .55, html: `
+    <div class="ears" style="padding:0 12px 0 16px"><span class="ear">${faceHtml(brokBot(), 20, 'bob')}Brok</span><span class="ear num" style="font-weight:500;color:#9a9aa3">${elapsed(m.startedAt)}</span></div>
+    <div class="body" style="padding:10px 20px 18px;display:flex;flex-direction:column;gap:12px">
+      <div class="in" style="--d:0;font-size:22px;line-height:1.1;font-weight:600;letter-spacing:-.02em">Using your <span class="sf" style="font-size:26px;color:#ff7fbf">Mac</span></div>
+      <div class="in goal" style="--d:1">${esc(m.goal)}</div>
+      <div class="in" style="--d:2;display:flex;flex-direction:column;gap:7px">${steps.map((s, i) => stepRow(s, i === steps.length - 1, '#ff7fbf')).join('')}</div>
+      <div class="in" style="--d:3;display:flex;align-items:center;gap:10px;margin-top:2px"><button class="btn pri" data-act="mac-stop">Stop</button><span class="hint">Press Esc twice to stop, or click here to tell Brok something</span></div>
+    </div>` };
+}
+const stepRow = (s, now, c) => `<div class="step ${now ? 'now' : 'done'}"><span class="sd" style="${now ? `background:${c}` : ''}">${now ? '' : '<svg width="9" height="9" viewBox="0 0 9 9"><path d="M1.5 4.8l2 2 4-5" stroke="#000" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>'}</span><span>${esc(s)}</span></div>`;
+
+let pickHint = false;
+window.mascot.onPickHint?.((on) => { pickHint = !!on; render(); });
 function vClosed() {
+  if (pickHint) return { w: CAM + 2 * 150, h: 34, r: 14, html: `<div class="ears wide">${faceHtml(brokBot(), 21, 'ear hop')}<span class="ear" style="gap:6px;font-size:11px;color:#c9c9d0">${dot('#FF4FA3')}Point, then tap Control</span></div>` };
+  if (D.mac) return vMacLine();
   const w = D.working, p = pendingItems.length, fl = flash && Date.now() < flash.until;
   if (!w.length && !p && !fl) {
     const n = D.next;
-    const right = unreadCount ? `<span class="ear" style="gap:6px;font-size:11px;color:#c9c9d0">${dot('#2A8CFF')}${unreadCount} new</span>`
-      : n ? `<span class="ear num" style="gap:5px;font-size:11px;color:#c9c9d0">${faceHtml(botOf(n.botId), 14, 'sleep')}${esc(clock(n.at))}</span>` : '';
+    const de = window.dayKit.ear(D.day);
+    const soon = D.day?.soon, mins = soon ? Math.max(1, Math.round((soon.start - Date.now()) / 60000)) : 0;
+    if (soon && soon.start > Date.now()) {
+      const t = `${soon.title.length > 22 ? soon.title.slice(0, 21).trimEnd() + '…' : soon.title} in ${mins} min`;
+      return { w: Math.round(CAM + 2 * Math.max(44, 30 + t.length * 6.4)), h: 34, r: 14, html: `<div class="ears wide">${faceHtml(brokBot(), 21, 'ear hop')}<span class="ear num" style="gap:6px;font-size:11px;color:#c9c9d0" title="${esc(soon.title)}">${dot(mins <= 2 ? '#FFB224' : '#B26BFF')}${esc(t)}</span></div>` };
+    }
+    const right = window.stage.hasCard() ? cardEar() : unreadCount ? `<span class="ear" style="gap:6px;font-size:11px;color:#c9c9d0">${dot('#2A8CFF')}${unreadCount} new</span>`
+      : de ? de.html : n ? `<span class="ear num" style="gap:5px;font-size:11px;color:#c9c9d0">${faceHtml(botOf(n.botId), 14, 'sleep')}${esc(clock(n.at))}</span>` : '';
     if (TR.on) return { w: CAM + 2 * 100, h: 34, r: 14, html: `<div class="ears wide">${faceHtml(brokBot(), 21, 'ear hop')}<span class="ear" style="gap:6px;font-size:11px;color:#c9c9d0">${dot('#2FD27A')}Translating</span></div>` };
-    const earR = unreadCount ? 19 + (String(unreadCount).length + 4) * 6.6 : n ? 56 : 0;
+    const earR = window.stage.hasCard() ? 22 : unreadCount ? 19 + (String(unreadCount).length + 4) * 6.6 : de ? de.w : n ? 56 : 0;
     return { w: Math.round(CAM + 2 * Math.max(44, earR + 12)), h: 34, r: 14, html: `<div class="ears wide">${faceHtml(brokBot(), 21, 'ear hop')}${right}</div>` };
   }
   const shown = w.length ? w.slice(0, 4) : p ? [botOf(pendingItems[0].botId)] : [brokBot()];
   const left = `<div class="ear stack">${shown.map((b) => faceHtml(b, 21, w.length ? 'bob' : 'sway')).join('')}</div>`;
   const right = p ? `<span class="ear" style="gap:6px;font-size:11px;color:#FFB224">${dot('#FFB224')}${p}</span>`
     : fl ? `<span class="ear" style="gap:6px;font-size:11px">${check('#2FD27A', '#000', 14)}<span style="color:#e9e9ee">${esc(flash.text)}</span></span>`
+    : window.stage.hasCard() ? cardEar()
     : `<span class="ear num" style="gap:6px;font-size:11px;color:#c9c9d0">${w.length}<svg width="13" height="13" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" stroke="#2a2a2e" stroke-width="2.5" fill="none"/><circle class="spin" cx="9" cy="9" r="7" stroke="#f4f4f6" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-dasharray="14 30"/></svg></span>`;
   const earL = 21 + (shown.length - 1) * 16, earR = fl ? 20 + flash.text.length * 7 : 40;
   return { w: CAM + 2 * (Math.max(earL, earR) + 16), h: 34, r: 14, html: `<div class="ears wide">${left}${right}</div>` };
@@ -226,18 +309,39 @@ function pendCard(d) {
       <div style="display:flex;gap:6px;padding-left:31px;margin-top:4px">${askButtons(it, 0)}</div>
     </div></div>`;
 }
+let cardW = 520;
+function vCard() {
+  return { w: cardW, r: 32, sh: .55, html: `
+    <div class="ears" style="padding:0 12px 0 16px"><span class="ear">${faceHtml(brokBot(), 20, 'hop')}Brok</span>
+      <button class="icon" data-card="close" title="Close" aria-label="Close card"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+    <div class="body in" style="--d:0;padding:6px 20px 16px">${window.stage.cardHtml()}</div>` };
+}
+
+const cardButton = () => { const t = window.stage.parked(); return t ? `<button class="icon cardbtn" data-act="card-open" title="${esc(t)}" aria-label="Open card: ${esc(t)}"><svg width="13" height="11" viewBox="0 0 13 11"><rect x=".8" y=".8" width="11.4" height="9.4" rx="2.6" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M3.6 4.1h5.8M3.6 6.9h3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><i></i></button>` : ''; };
+
+const quietNote = (d) => `<div class="in" style="--d:${d};font-size:13px;color:#8d8d96;padding-top:4px">Nothing new to read yet.</div>`;
+const twoCols = (left, right, foot) => `<div class="body" style="padding:8px 18px 18px;display:flex;flex-direction:column;gap:16px">
+    <div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px">
+      <div style="display:flex;flex-direction:column;gap:14px;min-width:0">${left}</div>
+      <div style="display:flex;flex-direction:column;gap:14px;min-width:0">${right}${planRow(3)}</div>
+    </div>${foot}</div>`;
+
 function vOpen() {
   const busy = D.working.length || pendingItems.length;
   const head = `<div class="ears" style="padding:0 12px 0 16px"><span class="ear">${faceHtml(brokBot(), 20, 'hop')}Brok</span>
     <span class="ear" style="gap:10px;font-weight:500;color:#9a9aa3">${D.working.length ? `<span style="display:flex;align-items:center;gap:6px">${dot('#2FD27A')}${D.working.length} working</span>` : ''}
-    <button class="icon" data-act="app" title="Open Brok"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M4.5 2H10v5.5M10 2 3 9" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span></div>`;
+    ${cardButton()}<button class="icon" data-act="app" title="Open Brok"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M4.5 2H10v5.5M10 2 3 9" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span></div>`;
+  if (!busy && window.dayKit.has(D.day)) {
+    return { w: 860, r: 32, sh: .55, html: `${head}${twoCols(window.dayKit.glance(D.day, 0), readyRows(2) || quietNote(2), talkbar(6))}` };
+  }
   if (!busy) {
     const n = D.next;
     const sub = n ? `Nothing needs you. ${esc(botOf(n.botId).name)} runs next, ${esc(clock(n.at))}.` : 'Nothing needs you right now.';
+    const title = `<div><div class="in" style="--d:0;font-size:22px;font-weight:600;letter-spacing:-.02em">All <span class="sf" style="font-size:26px">quiet</span></div>
+      <div class="in" style="--d:1;font-size:13px;color:#9a9aa3;margin-top:4px">${sub}</div></div>`;
+    if (D.ready.length) return { w: 760, r: 32, sh: .55, html: `${head}${twoCols(title, readyRows(2), talkbar(4))}` };
     return { w: 540, r: 32, sh: .55, html: `${head}<div class="body" style="padding:12px 18px 18px;display:flex;flex-direction:column;gap:14px">
-      <div><div class="in" style="--d:0;font-size:22px;font-weight:600;letter-spacing:-.02em">All <span class="sf" style="font-size:26px">quiet</span></div>
-      <div class="in" style="--d:1;font-size:13px;color:#9a9aa3;margin-top:4px">${sub}</div></div>
-      ${readyRows(2)}${planRow(3)}${talkbar(4)}</div>` };
+      ${title}${planRow(3)}${talkbar(4)}</div>` };
   }
   return { w: 800, r: 32, sh: .55, html: `${head}<div class="body" style="padding:10px 16px 16px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px">
     <div style="display:flex;flex-direction:column;gap:16px;min-width:0">${pendCard(0)}${workRows(1)}</div>
@@ -254,15 +358,22 @@ function vBot() {
       <span class="ear" style="gap:10px;font-weight:500;color:#9a9aa3"><span class="num">${elapsed(w.startedAt)}</span><button class="btn stop" data-act="stop" data-id="${esc(w.id)}">Stop</button></span></div>
     <div class="body" style="padding:10px 20px 18px;display:flex;flex-direction:column;gap:12px">
       <div class="in" style="--d:0;font-size:24px;line-height:1.1;font-weight:600;letter-spacing:-.022em">${esc(w.name)} is <span class="sf" style="font-size:28px;color:${c}">${esc(w.word)}</span></div>
-      <div class="in" style="--d:1;display:flex;flex-direction:column;gap:7px">${steps.map((s, i) => { const now = i === steps.length - 1; return `<div class="step ${now ? 'now' : 'done'}"><span class="sd" style="${now ? `background:${c}` : ''}">${now ? '' : '<svg width="9" height="9" viewBox="0 0 9 9"><path d="M1.5 4.8l2 2 4-5" stroke="#000" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>'}</span><span>${esc(s)}</span></div>`; }).join('')}</div>
+      <div class="in" style="--d:1;display:flex;flex-direction:column;gap:7px">${steps.map((s, i) => stepRow(s, i === steps.length - 1, c)).join('')}</div>
       <div class="in" style="--d:2;display:flex;gap:8px;margin-top:4px"><button class="btn pri" data-act="chat" data-id="${esc(w.id)}">Open chat</button><button class="btn" data-act="watch" data-id="${esc(w.id)}">Watch its screen</button></div>
     </div>` };
+}
+
+let panelKey = '';
+function sharePanel(w, h) {
+  const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-offset')) || 0;
+  const r = { x: Math.round((innerWidth - w) / 2), y: top, width: w, height: h }, key = JSON.stringify(r);
+  if (key !== panelKey) { panelKey = key; window.mascot.setPanel(r); }
 }
 
 function render() {
   const v = viewName();
   if (v !== 'ask' && v !== 'open') curItem = null;
-  const o = { closed: vClosed, ask: vAsk, done: vDone, talk: vTalk, open: vOpen, bot: vBot, tr: vTr }[v]();
+  const o = { closed: vClosed, ask: vAsk, done: vDone, talk: vTalk, open: vOpen, bot: vBot, tr: vTr, mac: vMac, card: vCard, nudge: () => window.dayKit.nudge(nudgeShow.n), week: () => window.dayKit.week(WK), dayEnd: () => window.dayKit.summary(D.day, daySum, new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })) }[v]();
   body.dataset.view = v;
   body.dataset.pending = pendingItems.length ? '1' : '0';
   if (v !== lastView) {
@@ -279,10 +390,15 @@ function render() {
   const h = o.h || Math.ceil(content.scrollHeight);
   notch.style.width = o.w + 'px';
   notch.style.height = h + 'px';
+  sharePanel(o.w, h);
   shell.style.setProperty('--r', (o.r || 12) + 'px');
   shell.style.setProperty('--sh', o.sh || 0);
 }
+window.stage.onChange = () => render();
+window.dayKit.face = (s) => faceHtml(brokBot(), s, '');
+window.stage.onTalk = () => { hovering = false; window.stage.fold(); render(); startTalk(); };
 setInterval(() => { if (lastView !== 'talk') render(); }, 1000);
+(function blinkLater() { setTimeout(() => { body.classList.add('blink'); setTimeout(() => { body.classList.remove('blink'); blinkLater(); }, 260); }, 3800 + Math.random() * 2400); })();
 
 async function post(method, payloadObj) {
   const r = await fetch(RPC(method), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payloadObj) });
@@ -303,6 +419,7 @@ function cleanForSpeech(t) {
     .replace(/^\s*[-•]\s*/gm, '').replace(/\s+/g, ' ').trim().slice(0, 800);
 }
 
+
 let overPanel = false;
 document.addEventListener('mousemove', (e) => {
   const r = notch.getBoundingClientRect();
@@ -313,20 +430,22 @@ document.addEventListener('mousemove', (e) => {
   document.documentElement.style.setProperty('--ey', (Math.max(-1, Math.min(1, (e.clientY - cy) / 200)) * 1.8).toFixed(2) + 'px');
   if (over && lastView === 'ask') attnUntil = Math.max(attnUntil, Date.now() + 4000);
   if (over && !hovering && !hoverTimer) hoverTimer = setTimeout(() => { hoverTimer = null; hovering = true; render(); }, 110);
-  if (!over) { clearTimeout(hoverTimer); hoverTimer = null; if (hovering) { hovering = false; botView = null; render(); } }
-  if (over !== overPanel) { overPanel = over; window.mascot.setInteractive(over); }
+  if (!over) { clearTimeout(hoverTimer); hoverTimer = null; if (hovering) { hovering = false; botView = null; weekOpen = false; cardW = 520; window.stage.fold(); render(); } }
+  const live = over;
+  if (live !== overPanel) { overPanel = live; window.mascot.setInteractive(live); }
 });
+function stopMac() { macStopped = true; fetch(`${BASE}/brok/mac/stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {}); D.mac = null; flash = { text: 'Stopped', until: Date.now() + 3000 }; render(); }
 function startTalk() {
   holdMode = false;
   if (convo) return endConvo(true);
   if (speaking) return;
   if (state === 'listening') stopListening();
-  else if (!busyRecording && !finishing) { convo = true; followUp = false; startListening(); }
+  else if (!busyRecording && !finishing) { convo = true; followUp = false; cue('listen'); setTimeout(() => { if (convo) startListening(); }, 120); }
 }
 notch.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (el) return act(el.dataset.act, el.dataset, e);
-  if (lastView === 'bot' || lastView === 'done') return;
+  if (lastView === 'bot' || lastView === 'done' || lastView === 'card') return;
   startTalk();
 });
 const openApp = (t) => { window.mascot.openApp(t || null); hovering = false; botView = null; render(); };
@@ -334,6 +453,9 @@ async function act(a, d, e) {
   e.stopPropagation();
   const it = pendingItems[Number(d.i) || 0];
   if (a === 'talk') return startTalk();
+  if (a.startsWith('day-')) return dayAct(a, d);
+  if (a === 'card-open') { cardW = Math.max(520, Math.round(parseFloat(notch.style.width) || 520)); window.stage.reopen(); return render(); }
+  if (a === 'mac-stop') return stopMac();
   if (a === 'tr-on') { trUntil = Date.now() + 15000; return window.mascot.setTranslate(true); }
   if (a === 'tr-off') { trUntil = 0; return window.mascot.setTranslate(false); }
   if (a === 'bot') { botView = d.id; return render(); }
@@ -344,7 +466,7 @@ async function act(a, d, e) {
   if (a === 'stop') { post('BotService/InterruptAgentRun', { agentId: d.id }).catch(() => {}); flash = { text: 'Stopped', until: Date.now() + 3000 }; botView = null; return render(); }
   if (a === 'allow' || a === 'deny') { const mem = it && it.kind === 'memory'; await resolveApproval(a === 'allow' ? 1 : 2, it); flash = { text: a === 'allow' ? (mem ? 'Kept' : 'Allowed') : (mem ? 'Discarded' : 'Denied'), until: Date.now() + 3500 }; return render(); }
   if (a === 'pend-open') { attnUntil = 0; return openApp(it ? { bot: it.botId } : null); }
-  if (a === 'later') { attnUntil = 0; hushPop(); return render(); }
+  if (a === 'later') { attnUntil = 0; askedLater = true; hushPop(); return render(); }
   if (a === 'ready') { fetch(`${BASE}/brok/inbox/read`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: d.id }) }).catch(() => {}); return openApp({ page: 'inbox', item: d.id }); }
   if (a === 'alert-open') { const b = alertNow && alertNow.botId; dismissAlert(); return openApp(b ? { bot: b } : null); }
   if (a === 'alert-later') return dismissAlert();
@@ -355,20 +477,21 @@ function endConvo(cut) {
   clearTimeout(replyTimer);
   if (!cut) return;
   muted = true;
-  speakQueue.length = 0;
+  dropSpeech();
   stopAudio();
   if (state === 'listening') { discardNext = true; stopListening(); }
   else if (!speaking) { setState('idle'); setStatus('Click to talk'); }
 }
 
 function maybeListenAgain() {
+  if (D.mac || brokBusy()) return;
   if (!convo || !awaitingReply || !gotReply || speaking || busyRecording || replyStreaming || speakQueue.length || state === 'listening') return;
   awaitingReply = false; gotReply = false; clearTimeout(replyTimer);
   followUp = true;
   startListening();
 }
 
-function stopAudio() { if (curAudio) { try { curAudio.pause(); } catch {} curAudio.onended && curAudio.onended(); } }
+function stopAudio() { if (curAudio) { try { curAudio.stop(); } catch {} } }
 
 async function startBargeWatch() {
   const token = {}; barge = token;
@@ -406,10 +529,10 @@ async function resolveApproval(resolution, item = curItem) {
   refreshPending();
 }
 
-function f32ToB64(samples) {
+function f32ToPcm(samples) {
   const pcm = new Int16Array(samples.length);
   for (let i = 0; i < samples.length; i++) { const s = Math.max(-1, Math.min(1, samples[i])); pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff; }
-  return bufToB64(pcm.buffer);
+  return pcm.buffer;
 }
 
 // Live dictation: stream the transcript into the focused app and let it self-correct in place. We keep
@@ -447,16 +570,7 @@ function liveFlush() {
   liveTyped = target;
 }
 
-let spareToken = null;
-function fetchToken() { return fetch(`${BASE}/brok/stt-token`).then((r) => r.json()).catch(() => ({})); }
-function primeToken() { spareToken = { at: Date.now(), p: fetchToken() }; }
-function takeToken() {
-  const t = spareToken && Date.now() - spareToken.at < 8 * 60000 ? spareToken.p : fetchToken();
-  primeToken();
-  return t;
-}
-primeToken();
-setInterval(primeToken, 8 * 60000);
+function voiceStatus() { return fetch(`${BASE}/brok/stt-token`).then((r) => r.json()).catch(() => ({})); }
 
 async function startListening() {
   if (busyRecording || finishing) return;
@@ -466,15 +580,16 @@ async function startListening() {
   if (dictateMode) { liveReset(); spec = null; }
   const cand = decisive(curItem) ? curItem : pendingItems.find((p) => p.kind === 'approval');
   pendingAnswer = !dictateMode && cand ? cand : null;
+  if (!dictateMode) fetch(`${BASE}/brok/mac/warm`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
   setState('listening');
   setStatus(commandMode ? 'Say what to do…' : dictateMode ? 'Dictating…' : 'Listening…');
-  const tokenP = takeToken();
+  const statusP = voiceStatus();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
   catch { busyRecording = false; stopWanted = false; dictateMode = false; commandMode = false; setState('idle'); setStatus('Mic blocked in System Settings'); return; }
 
-  const { token, keyterms } = await tokenP;
-  if (token) streamer = startStream(stream, token, keyterms);
+  const { live } = await statusP;
+  if (live) streamer = startStream(stream);
   else startBatch(stream);
   if (stopWanted) { stopWanted = false; stopListening(); }
 }
@@ -486,18 +601,16 @@ function endHold() {
   else stopWanted = true;
 }
 
-function startStream(stream, token, keyterms = []) {
+function startStream(stream) {
   const ctx = new AudioContext({ sampleRate: 16000 });
   const src = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(1024, 1, 1);
   const committed = [], queued = [];
-  let socket = null, failed = false, settle = null, heard = false, lastVoiceAt = 0, lastWordsAt = 0, lastPartial = "";
+  let socket = null, failed = false, settle = null, heard = false, lastVoiceAt = 0, lastWordsAt = 0, lastPartial = "", partialOpen = false;
   const startedAt = Date.now();
-  const url = `wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_16000&commit_strategy=manual&language_code=en&token=${encodeURIComponent(token)}${keyterms.map((k) => `&keyterms=${encodeURIComponent(k)}`).join('')}`;
-  const send = (samples, commit) => {
-    const msg = JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: f32ToB64(samples), sample_rate: 16000, commit: !!commit });
-    if (socket && socket.readyState === 1) socket.send(msg); else queued.push(msg);
-  };
+  const url = `${BASE.replace(/^http/, 'ws')}/brok/stt-live`;
+  const sendRaw = (msg) => { if (socket && socket.readyState === 1) socket.send(msg); else queued.push(msg); };
+  const send = (samples) => sendRaw(f32ToPcm(samples));
   proc.onaudioprocess = (e) => {
     if (failed) return;
     const buf = e.inputBuffer.getChannelData(0);
@@ -508,6 +621,7 @@ function startStream(stream, token, keyterms = []) {
       const now = Date.now();
       if (peak > SPEECH_PEAK) { heard = true; lastVoiceAt = now; }
       else if (heard && now - Math.max(lastVoiceAt, lastWordsAt) > END_SILENCE_MS) stopListening();
+      else if (heard && !dictateMode && !partialOpen && now - Math.max(lastVoiceAt, lastWordsAt) > QUICK_END_MS && finishedSentence(committed)) stopListening();
       if (!heard && followUp && now - startedAt > 7000) { discardNext = true; endConvo(false); stopListening(); }
       if (now - startedAt > MAX_TURN_MS) stopListening();
     }
@@ -518,14 +632,17 @@ function startStream(stream, token, keyterms = []) {
   socket.onerror = () => { failed = true; settle && settle(); };
   socket.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { failed = true; return settle && settle(); }
-    if (m.error || (m.message_type || '').endsWith('error')) { failed = true; return settle && settle(); }
-    if (m.message_type === 'partial_transcript' && m.text) { if (m.text !== lastPartial) { lastPartial = m.text; lastWordsAt = Date.now(); heard = true; } body.dataset.live = '1'; setLiveStatus(look(committed.concat(m.text).join(' ')), m.text); if (dictateMode && !commandMode) { const all = committed.join(' ') + (committed.length ? ' ' : '') + m.text; liveInsert(all); speculate(all); } return; }
-    if (m.message_type === 'committed_transcript') { if (m.text) committed.push(m.text); if (committed.length) setLiveStatus(look(committed.join(' '))); if (dictateMode && !commandMode) liveInsert(committed.join(' ')); settle && settle(); }
+    if (m.type === 'Error') { failed = true; return settle && settle(); }
+    if (m.type !== 'Results') return;
+    const text = (m.channel && m.channel.alternatives && m.channel.alternatives[0] && m.channel.alternatives[0].transcript) || '';
+    if (!m.is_final && text) { partialOpen = true; if (text !== lastPartial) { lastPartial = text; lastWordsAt = Date.now(); heard = true; } body.dataset.live = '1'; setLiveStatus(look(committed.concat(text).join(' ')), text); if (dictateMode && !commandMode) { const all = committed.join(' ') + (committed.length ? ' ' : '') + text; liveInsert(all); speculate(all); } return; }
+    if (m.is_final) { partialOpen = false; if (text) { committed.push(text); lastWordsAt = Date.now(); heard = true; } if (committed.length) setLiveStatus(look(committed.join(' '))); if (dictateMode && !commandMode) liveInsert(committed.join(' ')); if (m.from_finalize) settle && settle(); }
   };
   return {
     async finish() {
       proc.onaudioprocess = null;
-      send(new Float32Array(1600), true);
+      send(new Float32Array(8000));
+      sendRaw(JSON.stringify({ type: 'Finalize' }));
       await new Promise((res) => { settle = res; setTimeout(res, 2500); });
       try { proc.disconnect(); src.disconnect(); ctx.close(); stream.getTracks().forEach((t) => t.stop()); socket.close(); } catch {}
       return failed ? null : committed.join(' ').replace(/\s+/g, ' ').trim();
@@ -625,7 +742,7 @@ async function finishDictation(said) {
   const final = (polished ? polished.trim() : raw) + (NO_SPACES.test(polished || '') ? '' : ' ');
   const landed = live ? await window.mascot.replaceTyped(typed, pre + final, into) : window.mascot.insertText(pre + final) !== false;
   if (!landed) {
-    liveWords = null; setStatus('You changed apps, so Brok copied it. Press ⌘V to paste');
+    liveWords = null; setStatus('You moved to another spot, so Brok copied it. Press ⌘V to paste');
     await new Promise((r) => setTimeout(r, 2600));
     setState('idle'); return setStatus('');
   }
@@ -646,6 +763,7 @@ async function finishCommand(said) {
   setState('idle'); setStatus('');
 }
 
+function waitForReply() { clearTimeout(replyTimer); replyTimer = setTimeout(() => { if (awaitingReply) endConvo(false); }, 45000); }
 const REFUSES = /\b(no|nope|nah|not|don'?t|deny|denied|stop|cancel|never|reject|hold on)\b/i;
 const AGREES = /\b(yes|yeah|yep|yup|go ahead|allow|approve|approved|do it|confirm|please do|sounds good|affirmative)\b/i;
 const MAYBE_AGREES = /\b(sure|okay|ok|fine)\b/i;
@@ -679,7 +797,7 @@ function routeText(said) {
   if (answer) return answerApproval(answerFor, answer, said);
   setStatus('“' + said + '”');
   post('BotService/SendUserMessage', { agentId: BROK, text: '[voice] ' + said, messageId: 'm_' + Date.now(), sentAtMs: Date.now() }).catch(() => {});
-  if (convo) { awaitingReply = true; gotReply = false; clearTimeout(replyTimer); replyTimer = setTimeout(() => { if (awaitingReply) endConvo(false); }, 45000); }
+  if (convo) { awaitingReply = true; gotReply = false; waitForReply(); }
   setState('thinking'); setStatus('Thinking…');
 }
 
@@ -688,7 +806,7 @@ let laneOn = false;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function laneReady(it) {
   if (busyRecording || state === 'listening') return false;
-  return !it.polite || (!convo && !awaitingReply && state === 'idle' && !speakQueue.length);
+  return !it.polite || !!D.mac || (!convo && !awaitingReply && state === 'idle' && !speakQueue.length);
 }
 function onLane(job, o = {}) {
   return new Promise((res) => {
@@ -716,10 +834,10 @@ async function answerApproval(item, resolution, said) {
   await resolveApproval(resolution, item);
   const mem = item.kind === 'memory';
   const line = resolution === 1 ? (mem ? 'Got it, I will remember that.' : 'Done, allowed.') : (mem ? 'Okay, I will not keep that.' : 'Okay, denied.');
-  const audio = post('AiService/TextToSpeech', { text: line }).catch(() => ({}));
+  const audio = prepSpeech(line);
   await onLane(async () => {
     alerting = true; setState('speaking'); setStatus(line);
-    try { const r = await audio; if (r.audio) await playAudio(r.audio, r.mimeType || 'audio/mpeg'); } catch {}
+    await playSpeech(audio);
     alerting = false; setState('idle'); setStatus('');
   }, { first: true });
 }
@@ -762,7 +880,7 @@ async function pollTranscript() {
 function enqueueSpeak(text) {
   const spoken = cleanForSpeech(text);
   if (!spoken) return;
-  speakQueue.push({ spoken, audio: post('AiService/TextToSpeech', { text: spoken }).catch(() => ({})) });
+  speakQueue.push({ spoken, audio: prepSpeech(spoken) });
   if (!speaking && !busyRecording) drainSpeak();
 }
 
@@ -781,13 +899,12 @@ async function drainBody() {
     const item = speakQueue.shift();
     setState('speaking');
     setStatus(item.spoken.length > 150 ? item.spoken.slice(0, 150) + '…' : item.spoken);
-    const { audio, mimeType } = await item.audio;
-    if (audio && !bargedIn) await playAudio(audio, mimeType || 'audio/mpeg');
+    if (!bargedIn) await playSpeech(item.audio);
   }
   speaking = false;
   stopBargeWatch();
   if (bargedIn && convo) {
-    bargedIn = false; muted = true; speakQueue.length = 0; awaitingReply = false; gotReply = false;
+    bargedIn = false; muted = true; dropSpeech(); awaitingReply = false; gotReply = false;
     followUp = false;
     return startListening();
   }
@@ -802,26 +919,40 @@ function ensureViz() {
   return viz;
 }
 function setAmp(v) { document.documentElement.style.setProperty('--amp', (v || 0).toFixed(3)); }
-function playAudio(b64, mime) {
-  return new Promise((resolve) => {
-    const a = new Audio(`data:${mime};base64,${b64}`);
-    curAudio = a;
-    let raf = 0, node = null, finished = false;
-    const done = () => { if (finished) return; finished = true; if (curAudio === a) curAudio = null; cancelAnimationFrame(raf); setAmp(0); try { node && node.disconnect(); } catch {} resolve(); };
-    a.onended = done; a.onerror = done;
-    a.ontimeupdate = () => { if (!a.duration || !speakWords.length) return; const k = Math.min(speakWords.length - 1, Math.floor(a.currentTime / a.duration * speakWords.length)); if (k !== speakAt) { speakAt = k; if (lastView === 'talk') render(); } };
-    try {
-      const v = ensureViz();
-      if (v.ctx.state !== 'running') v.ctx.resume().catch(() => {});
-      if (v.ctx.state === 'running') {
-        node = v.ctx.createMediaElementSource(a);
-        node.connect(v.analyser); v.analyser.connect(v.ctx.destination);
-        const tick = () => { v.analyser.getByteFrequencyData(v.data); let s = 0; for (let i = 0; i < v.data.length; i++) s += v.data[i]; setAmp(Math.min(1, (s / v.data.length) / 85)); raf = requestAnimationFrame(tick); };
-        tick();
-      }
-    } catch {}
-    a.play().catch(done);
+let speakerP = null;
+function speaker() {
+  if (window.BrokSpeaker) return Promise.resolve(window.BrokSpeaker);
+  if (!speakerP) speakerP = new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = `${BASE}/brok/speaker.js`;
+    el.onload = () => res(window.BrokSpeaker);
+    el.onerror = () => { speakerP = null; el.remove(); rej(new Error('speaker')); };
+    document.head.appendChild(el);
   });
+  return speakerP;
+}
+speaker().catch(() => {});
+function warmSpeech() { speaker().then((S) => S.warm()).catch(() => {}); }
+function prepSpeech(text) { return speaker().then((S) => S.prepare(text)).catch(() => null); }
+function dropSpeech() { for (const it of speakQueue.splice(0)) it.audio.then((s) => s && s.abort()); }
+async function playSpeech(prepared) {
+  const s = await prepared;
+  if (!s) return;
+  const v = ensureViz();
+  if (v.ctx.state !== 'running') v.ctx.resume().catch(() => {});
+  v.analyser.connect(v.ctx.destination);
+  const h = window.BrokSpeaker.play(s, { ctx: v.ctx, node: v.analyser, onProgress: (f) => {
+    if (!speakWords.length) return;
+    const k = Math.min(speakWords.length - 1, Math.floor(f * speakWords.length));
+    if (k !== speakAt) { speakAt = k; if (lastView === 'talk') render(); }
+  } });
+  curAudio = h;
+  let raf = 0;
+  const tick = () => { v.analyser.getByteFrequencyData(v.data); let sum = 0; for (let i = 0; i < v.data.length; i++) sum += v.data[i]; setAmp(Math.min(1, (sum / v.data.length) / 85)); raf = requestAnimationFrame(tick); };
+  tick();
+  await h.ended;
+  cancelAnimationFrame(raf); setAmp(0);
+  if (curAudio === h) curAudio = null;
 }
 
 window.mascot.onPttToggle(() => {
@@ -829,6 +960,15 @@ window.mascot.onPttToggle(() => {
   if (state === 'listening') stopListening();
   else if (!busyRecording) startListening();
 });
+window.mascot.onTalk(() => (D.mac && !D.mac.stopped && !convo && state !== 'listening' ? stopMac() : startTalk()));
+function sendTyped(text) {
+  if (!text) return;
+  if (convo) endConvo(true);
+  setStatus('“' + text + '”');
+  post('BotService/SendUserMessage', { agentId: BROK, text, messageId: 'm_' + Date.now(), sentAtMs: Date.now() }).catch(() => {});
+  setState('thinking'); setStatus('Thinking…');
+}
+window.mascot.onTyped(sendTyped);
 window.mascot.onPttStart(() => { if (!speaking && !busyRecording && !finishing) { holdMode = true; startListening(); } });
 window.mascot.onPttStop(endHold);
 function startDictation(o) {
@@ -849,6 +989,7 @@ window.mascot.onDictateToggle(() => {
 let alertDone = null;
 function dismissAlert() { stopAudio(); if (alertDone) alertDone(); }
 async function showAlert(a) {
+  cue(a.kind === 'error' ? 'needs' : 'done');
   alerting = true;
   alertNow = a;
   render();
@@ -856,7 +997,8 @@ async function showAlert(a) {
   const over = new Promise((r) => { alertDone = () => { cut = true; r(); }; });
   const spoken = cleanForSpeech(`${a.botName} here. ${a.message}`).slice(0, 240);
   const run = (async () => {
-    try { const { audio, mimeType } = await post('AiService/TextToSpeech', { text: spoken }); if (audio && !cut) await playAudio(audio, mimeType || 'audio/mpeg'); } catch {}
+    const audio = prepSpeech(spoken);
+    if (!cut) await playSpeech(audio); else audio.then((s) => s && s.abort());
     if (!cut) await new Promise((r) => setTimeout(r, 4000));
   })();
   await Promise.race([run, over]);
@@ -882,6 +1024,30 @@ async function pollAlerts() {
   setTimeout(pollAlerts, 3000);
 }
 
+let macJob = 0, macStopped = false;
+const macHeard = new Set();
+function macSay(list) {
+  for (const said of [].concat(list || [])) {
+    if (!said || !said.id || macHeard.has(said.id)) continue;
+    macHeard.add(said.id);
+    if (macHeard.size > 60) macHeard.delete(macHeard.values().next().value);
+    const late = macJob !== D.mac.id && Date.now() - D.mac.startedAt > 15000;
+    let drawn = false;
+    const draw = () => { if (!drawn && said.marks) { drawn = true; window.mascot.drawMarks(said.marks); } };
+    if (late) { draw(); continue; }
+    const fallback = said.marks ? setTimeout(draw, 4000) : null;
+    const audio = prepSpeech(said.text);
+    onLane(async () => {
+      clearTimeout(fallback);
+      if (!D.mac) return audio.then((s) => s && s.abort());
+      draw();
+      setState('speaking'); setStatus(said.text);
+      await playSpeech(audio);
+      setState('idle'); setStatus('');
+    }, { polite: true, kind: 'macsay' });
+  }
+}
+
 let popping = null;
 function hushPop(id) {
   if (!popping || (id && popping !== id)) return;
@@ -893,19 +1059,26 @@ function hushPop(id) {
 function maybePop(item) {
   onLane(() => popNow(item), { polite: true, kind: 'pop' });
 }
+const firstPerson = (t) => /^\s*(i|i'm|i've|i'd|i'll|let me|can i|could i|may i)\b/i.test(t || '');
+function assistantLine(it) {
+  const who = it.botName || 'One of your Bots', about = it.summary && !firstPerson(it.summary) ? ` ${it.summary}` : '';
+  if (it.botId && it.botId === D.main) return it.kind === 'approval' ? 'I need your okay before I carry on, it is in the notch.' : `I need something from you.${about}`;
+  if (it.kind === 'approval') return `Hey, ${who} needs your okay before it carries on. Have a look in the notch.`;
+  if (it.kind === 'secret') return `Hey, ${who} needs a password or key from you.${about}`;
+  if (it.kind === 'form') return `Hey, ${who} needs a few details from you.${about}`;
+  return `Hey, ${who} has a question for you.${about}`;
+}
 async function popNow(item) {
   if (!pendingItems.some((p) => p.id === item.id)) return;
   attnUntil = Date.now() + 9000;
   render();
   setTimeout(render, 9100);
   if (item.kind === 'memory') return;
-  const line = item.kind === 'approval' ? `wants your OK to ${item.summary}`
-    : item.kind === 'secret' ? `needs a secret. ${item.summary}`
-    : item.kind === 'form' ? `needs some details. ${item.summary}`
-    : `has a question. ${item.summary}`;
-  const spoken = cleanForSpeech(`${item.botName} ${line}`).slice(0, 220);
+  const spoken = cleanForSpeech(item.said || assistantLine(item)).slice(0, 260);
   popping = item.id;
-  try { const { audio, mimeType } = await post('AiService/TextToSpeech', { text: spoken }); if (audio && popping === item.id) await playAudio(audio, mimeType || 'audio/mpeg'); } catch {}
+  cue('needs');
+  const audio = prepSpeech(spoken);
+  if (popping === item.id) await playSpeech(audio); else audio.then((s) => s && s.abort());
   if (popping === item.id) popping = null;
 }
 
@@ -920,13 +1093,40 @@ async function refreshPending() {
     const j = await fetch(`${BASE}/brok/notch`).then((r) => r.json());
     setLanguage(j.language);
     D = j;
+    if (!!D.mac !== glowWas) { glowWas = !!D.mac; window.mascot.glow?.(glowWas); }
+    if (!D.mac || !D.mac.waiting) askedLater = false;
+    if (D.mac && awaitingReply) { gotReply = false; waitForReply(); }
+    if (D.mac && D.mac.said) macSay(D.mac.said);
+    if (D.mac && D.mac.id !== macJob) { cue('start'); macStopped = false; }
+    if (D.mac && D.mac.stopped) macStopped = true;
+    if (!D.mac && macJob && !macStopped) cue('done');
+    macJob = D.mac ? D.mac.id : 0;
+    if (D.mac && D.mac.waiting) j.pending.sort((a, b) => (b.botId === D.mac.botId) - (a.botId === D.mac.botId));
     if (j.main) BROK = j.main;
     unreadCount = Number(j.unread) || 0;
     takePending(j.pending || []);
+    dayTick();
   } catch {}
   render();
 }
-function pendingLoop() { refreshPending().finally(() => setTimeout(pendingLoop, 1500)); }
+async function dayAct(a, d) {
+  const send = (u, b) => fetch(`${BASE}${u}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }).then((r) => r.json()).catch(() => ({}));
+  if (a === 'day-report' || a === 'day-report-week') { if (D.day && D.day.summaryReady) { dayEndClosed = D.day.date; send('/brok/day/seen', {}); } weekOpen = false; return openApp({ page: 'day', view: a === 'day-report-week' ? 'week' : undefined }); }
+  if (a === 'day-week') { WK = await send('/brok/day/week', {}); weekOpen = true; return render(); }
+  if (a === 'day-back') { weekOpen = false; return render(); }
+  if (a === 'day-close') { dayEndClosed = D.day.date; send('/brok/day/seen', {}); return render(); }
+  if (a === 'day-talk') { dayEndClosed = D.day.date; send('/brok/day/seen', {}); hovering = false; render(); return sendTyped("Let's talk about my day. Use my_day."); }
+  if (a === 'day-pause' || a === 'day-resume') { await send('/brok/day/pause', { paused: a === 'day-pause' ? 'hour' : null }); flash = { text: a === 'day-pause' ? 'Paused for an hour' : 'Tracking again', until: Date.now() + 2500 }; return refreshPending(); }
+  if (a === 'day-nudge' && nudgeShow) { send('/brok/day/nudge', { id: nudgeShow.n.id, action: d.do }); if (d.do === 'focus') { nudgeShow = null; sendTyped('I keep switching between things. Help me pick one thing to focus on for the next 25 minutes.'); return render(); } flash = { text: d.do === 'quiet_today' ? 'Leaving you to it' : d.do === 'snooze' ? 'Checking in later' : 'Nice', until: Date.now() + 2500 }; nudgeShow = null; return render(); }
+}
+function dayTick() {
+  const day = D.day;
+  if (!day) return;
+  const n = day.nudge;
+  if (n && !nudgeSeen.has(n.id)) { nudgeSeen.add(n.id); nudgeShow = { n, until: Date.now() + 9000 }; cue('needs'); }
+  if (day.summaryReady && daySumFor !== day.date) { daySumFor = day.date; fetch(`${BASE}/brok/day/summary`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) }).then((r) => r.json()).then((s) => { daySum = s; render(); }).catch(() => { daySumFor = ''; }); }
+}
+function pendingLoop() { refreshPending().finally(() => setTimeout(pendingLoop, D.mac || convo ? 450 : 1500)); }
 
 function loadFaces(tries = 0) {
   const s = document.createElement('script');

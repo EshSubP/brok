@@ -14,6 +14,12 @@ const ICON = {
   file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
   chev: svg('<path d="m6 9 6 6 6-6"/>'),
   stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.5"/></svg>',
+  area: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/>'),
+  point: svg('<path d="M4 3l7 17 2.5-7L21 10.5z"/>'),
+  reply: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  up2: svg('<path d="m18 15-6-6-6 6"/>'),
+  down: svg('<path d="m6 9 6 6 6-6"/>'),
+  speak: svg('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>'),
   up: svg('<path d="M12 19V5M5 12l7-7 7 7"/>'),
   mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   screen: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
@@ -23,6 +29,7 @@ const ICON = {
   fresh: svg('<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
   inbox: svg('<path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v6H4v-6z"/>'),
   brain: svg('<circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 8.5l2.5 7.5M16 8.5l-2.5 7.5M8.5 7h7"/>'),
+  day: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   meet: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   shield: svg('<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/>'),
   wrench: svg('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/>'),
@@ -159,14 +166,85 @@ function attachment(url, name) {
   return `<a class="att" href="${esc(fileUrl(url))}" target="_blank">${ICON.file}<span>${esc(name || 'File')}</span></a>`;
 }
 
+const INTERVIEW_SUG = 'Get to know me';
+const INTERVIEW = 'Get to know me. Ask me one short question at a time, about six in all: what I do, what I want help with, the people and tools I work with, and how I like you to talk to me. Keep each memory you learn with remember, and finish with a short summary of what you now know.';
+const sayText = new Map();
+let reading = null;
+const quoteWho = new Map();
+function readActs(id, text, who) {
+  if (!text || !String(text).trim()) return '';
+  sayText.set(id, text); quoteWho.set(id, who || byId(cur)?.name || 'Brok');
+  const on = reading?.id === id;
+  return `<div class="msgacts${on ? ' on' : ''}"><button class="mini" data-read="${esc(id)}" aria-label="${on ? 'Stop reading' : 'Read aloud'}">${on ? ICON.stop : ICON.speak}<span>${on ? 'Stop reading' : 'Read aloud'}</span></button><button class="mini" data-quote="${esc(id)}" aria-label="Reply to this message">${ICON.reply}<span>Reply</span></button></div>${followHtml(id)}`;
+}
+
+const follow = new Map();
+let followFor = '';
+function followHtml(id) {
+  if (id !== followFor) return '';
+  const list = follow.get(id);
+  return list?.length ? `<div class="follow">${list.map(t => `<button data-sug="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '';
+}
+function wantFollow(id) {
+  followFor = id;
+  if (!id || follow.has(id)) return;
+  follow.set(id, null);
+  const agentId = cur;
+  api('followups', { agentId, rowId: id }).then(j => { follow.set(id, j.replies || []); if (cur === agentId) schedule(); }).catch(() => follow.delete(id));
+}
+function lastReplyId() {
+  if (isLive(cur) || byId(cur)?.room) return '';
+  for (let i = order.length - 1; i >= 0; i--) {
+    const b = rows.get(order[i])?.b;
+    if (!b || b.kind === 'tool-call') continue;
+    if (b.kind === 'message' && b.role !== 'user' && !b.isStreaming && b.content?.trim()) return order[i];
+    if (b.kind === 'send-message' && b.message?.type === 'text') return order[i];
+    return '';
+  }
+  return '';
+}
+
+function quoteMsg(id) {
+  const text = String(sayText.get(id) || '').replace(/\s+/g, ' ').trim();
+  if (!text) return;
+  pending = pending.filter(p => !p.quote);
+  pending.unshift({ quote: { who: quoteWho.get(id) || 'Brok', text: text.length > 280 ? text.slice(0, 277).trimEnd() + '…' : text } });
+  drawChips(); renderComposer(); $('input').focus();
+}
+function splitQuote(content) {
+  const lines = String(content || '').split('\n');
+  let n = 0; while (n < lines.length && lines[n].startsWith('> ')) n++;
+  if (!n) return null;
+  return { quote: lines.slice(0, n).map(l => l.slice(2)).join(' '), rest: lines.slice(n).join('\n').replace(/^\n+/, '') };
+}
+function setReadButton(id, on) {
+  const btn = document.querySelector(`[data-read="${CSS.escape(id)}"]`);
+  if (!btn) return;
+  btn.parentElement.classList.toggle('on', on);
+  btn.setAttribute('aria-label', on ? 'Stop reading' : 'Read aloud');
+  btn.innerHTML = `${on ? ICON.stop : ICON.speak}<span>${on ? 'Stop reading' : 'Read aloud'}</span>`;
+}
+function stopReading() { if (!reading) return; const { id, h } = reading; reading = null; h.stop(); setReadButton(id, false); }
+function readAloud(id) {
+  const was = reading?.id;
+  stopReading();
+  if (was === id || !window.BrokSpeaker) return;
+  const s = window.BrokSpeaker.prepare(sayText.get(id) || '');
+  const h = window.BrokSpeaker.play(s);
+  reading = { id, h };
+  setReadButton(id, true);
+  h.ended.then(() => { if (reading?.h === h) { reading = null; setReadButton(id, false); if (s.failed) toast('Read aloud needs a Deepgram key in Settings, Brain'); } });
+}
+
 function renderRow(r) {
   const b = r.b, a = byId(cur);
   if (b.kind === 'message' && b.role === 'user') {
     if (b.replyTo) return '';
     if (b.fromAgent) { const f = byId(b.fromAgent.id); return `<div class="row"><div class="who">${f ? face(f, 's24') : ''}From ${esc(b.fromAgent.name)}</div><div class="msg text">${md(b.content)}</div></div>`; }
-    return `<div class="row me"><div class="msg">${esc(b.content)}</div></div>`;
+    const q = splitQuote(b.content);
+    return `<div class="row me"><div class="msg">${q ? `<div class="q">${esc(q.quote)}</div>${esc(q.rest)}` : esc(b.content)}</div></div>`;
   }
-  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${md(b.content) || (b.isStreaming ? '' : '')}</div></div>`;
+  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${md(b.content) || (b.isStreaming ? '' : '')}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
   if (b.kind === 'user-attachment') return `<div class="row me">${attachment(b.file_path, b.name)}</div>`;
   if (b.kind === 'send-message') {
     const m = b.message || {};
@@ -176,7 +254,7 @@ function renderRow(r) {
     }
     const c = card(r); if (c) return `<div class="row" data-row="${esc(r.id)}">${c}</div>`;
     const who = b.author ? `<div class="who">${byId(b.author.id) ? face(byId(b.author.id), 's24') : ''}${esc(b.author.name)}</div>` : '';
-    if (m.type === 'text') return `<div class="row">${who}<div class="msg text">${md(m.content)}</div></div>`;
+    if (m.type === 'text') return `<div class="row">${who}<div class="msg text">${md(m.content)}</div>${readActs(r.id, m.content, b.author?.name)}</div>`;
     if (m.type === 'attachment') return `<div class="row">${who}${attachment(m.url, m.name)}${m.alt && m.alt !== m.name ? `<div class="notice" style="text-align:left;padding-left:4px">${esc(m.alt)}</div>` : ''}</div>`;
     return '';
   }
@@ -212,6 +290,48 @@ function patchRows(parts) {
   for (const el of have.values()) el.remove();
 }
 
+const find = { open: false, q: '', hits: [], at: 0 };
+const canHighlight = typeof Highlight === 'function' && !!CSS.highlights;
+function openFind() {
+  find.open = true; $('findbar').hidden = false;
+  const box = $('findq'); box.focus(); box.select();
+  if (box.value) findRun(true);
+}
+function closeFind() {
+  find.open = false; find.hits = []; $('findbar').hidden = true;
+  if (canHighlight) { CSS.highlights.delete('find'); CSS.highlights.delete('find-now'); }
+  $('input').focus();
+}
+function findRun(jump) {
+  const q = $('findq').value.trim().toLowerCase();
+  const changed = q !== find.q; find.q = q; find.hits = [];
+  if (q) {
+    const walk = document.createTreeWalker($('rows'), NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest('.msg') && !n.parentElement.closest('button,.msgacts,.follow') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    for (let n; (n = walk.nextNode());) {
+      const low = n.data.toLowerCase();
+      for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) { const r = new Range(); r.setStart(n, i); r.setEnd(n, i + q.length); find.hits.push(r); }
+    }
+  }
+  if (changed || find.at >= find.hits.length) find.at = Math.max(0, find.hits.length - 1);
+  paintFind(jump);
+}
+function paintFind(jump) {
+  const n = find.hits.length, cur = find.hits[find.at];
+  $('findn').textContent = !find.q ? '' : n ? `${find.at + 1} of ${n}` : more ? 'Not in loaded messages' : 'No matches';
+  $('findmore').hidden = !(find.q && !n && more);
+  if (canHighlight) {
+    CSS.highlights.set('find', new Highlight(...find.hits.filter(r => r !== cur)));
+    if (cur) CSS.highlights.set('find-now', new Highlight(cur)); else CSS.highlights.delete('find-now');
+  }
+  if (jump && cur) {
+    const box = $('chat'), r = cur.getBoundingClientRect(), v = box.getBoundingClientRect();
+    if (r.top < v.top + 70 || r.bottom > v.bottom - 20) box.scrollTop += r.top - v.top - v.height / 2;
+  }
+}
+function findStep(d) { const n = find.hits.length; if (!n) return; find.at = (find.at + d + n) % n; paintFind(true); }
+$('findq').addEventListener('input', () => findRun(true));
+$('findq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? 1 : -1); } });
+
 let raf = 0;
 const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderChat(); }); };
 function renderChat() {
@@ -219,11 +339,12 @@ function renderChat() {
   const chat = $('chat'), stick = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 140;
   const a = byId(cur);
   if (!order.length) {
-    const sugs = a?.id === S.main ? ['What can you do?', 'Hire a Bot that finds AI news every morning', 'Remind me to stretch at 4pm', 'What did I miss today?'] : a?.room ? ['Everyone, introduce yourselves', 'Plan my week together'] : ['What are you working on?', 'What do you remember about me?', 'Show me your routines'];
+    const sugs = a?.id === S.main ? [INTERVIEW_SUG, 'What can you do?', 'Hire a Bot that finds AI news every morning', 'Remind me to stretch at 4pm', 'What did I miss today?'] : a?.room ? ['Everyone, introduce yourselves', 'Plan my week together'] : ['What are you working on?', 'What do you remember about me?', 'Show me your routines'];
     $('rows').innerHTML = `<div class="empty"><div>${face(a, 's64').replace('class="face s64"', 'class="face s64" style="margin:0 auto"')}<h2>${esc(a?.name || 'Brok')}</h2><div>${esc(a?.purpose || 'Ask anything, or give me a job.')}</div>
       <div class="sugs">${sugs.map(t => `<button data-sug="${esc(t)}">${esc(t)}</button>`).join('')}</div></div></div>`;
     return;
   }
+  wantFollow(lastReplyId());
   const parts = []; let group = [], lastT = 0;
   const flush = () => { if (group.length) { parts.push(['t:' + group[0].id, toolHtml(group)]); group = []; } };
   if (more) parts.push(['older', `<div class="notice"><button class="btn" data-act="older">Show earlier messages</button></div>`]);
@@ -245,6 +366,7 @@ function renderChat() {
   document.querySelectorAll('#rows [data-draft]').forEach(t => { const k = t.closest('[data-row]').dataset.row; if (k in drafts) t.value = drafts[k]; });
   if (focusKey && focusName) document.querySelector(`#rows form[data-form="${focusKey}"], #rows form[data-secret="${focusKey}"]`)?.elements[focusName]?.focus();
   if (stick) chat.scrollTop = chat.scrollHeight;
+  if (find.open) findRun(false);
 }
 
 function renderTop() {
@@ -287,6 +409,7 @@ function renderList() {
   const bots = S.agents.slice().sort((x, y) => (y.last || 0) - (x.last || 0));
   $('list').innerHTML = nav('tasks', ICON.tasks, 'Tasks') + nav('routines', ICON.clock, 'Routines') + nav('inbox', ICON.inbox, 'Inbox', n ? `<span class="count">${n}</span>` : '')
     + nav('meeting', ICON.meet, 'Meeting notes', MEET.on ? '<span class="face" style="width:auto;height:auto"><span class="dot work" style="position:static;display:block"></span></span>' : '')
+    + nav('day', ICON.day, 'Your day')
     + '<div class="gap"></div>' + bots.map(item).join('');
   $('meBtn').textContent = (S.name || 'Me').charAt(0).toUpperCase();
 }
@@ -298,6 +421,7 @@ function showChat() { $('page').className = ''; $('page').innerHTML = ''; $('cha
 function showPage(cls = '') { if (dictating()) Dictate.leave(); saveDraft(); closeSide(); $('chatWrap').style.display = 'none'; $('page').className = 'show ' + cls; renderList(); renderTop(); }
 
 async function openAgent(id) {
+  stopReading();
   if (!byId(id)) id = S.main;
   if (dictating()) Dictate.leave();
   saveDraft(); view = 'chat'; cur = id; unseen.delete(id); rows = new Map(); order = []; openTools = new Set(); picked = {}; model = null;
@@ -357,13 +481,31 @@ async function send() {
 async function sendNow() {
   const box = $('input'), text = box.value.trim();
   if (!text && !pending.length) { if (isLive(cur)) await api('interrupt', { agentId: cur }).catch(e => toast(e.message)); return; }
-  if (pending.some(p => !p.path)) return toast('Wait for the files to finish uploading');
-  const attachments = pending.map(p => ({ path: p.path, name: p.name }));
+  if (pending.some(p => !p.path && !p.spot && !p.quote)) return toast('Wait for the files to finish uploading');
+  const attachments = pending.filter(p => p.path).map(p => ({ path: p.path, name: p.name }));
+  const spots = pending.filter(p => p.spot).map(p => spotName(p.spot));
   Dictate.sent(text);
+  const sentPending = pending;
   box.value = ''; pending = []; delete drafts[cur]; saveDraft(); drawChips(); grow(); renderComposer();
-  try { await api('send', { agentId: cur, text, attachments }); } catch (e) { toast(e.message); box.value = text; renderComposer(); }
+  const quote = pending.find(p => p.quote)?.quote;
+  const said = spots.length ? `${text}${text ? '\n\n' : ''}(Pointing at ${spots.join('; ')})` : text;
+  const full = quote ? `> ${quote.who}: ${quote.text}\n\n${said}` : said;
+  try { await api('send', { agentId: cur, text: full, attachments }); } catch (e) { toast(e.message); box.value = text; pending = sentPending; drawChips(); renderComposer(); }
 }
-function drawChips() { $('chips').innerHTML = pending.map((p, i) => `<span class="chip${p.path ? '' : ' up'}"><span>${esc(p.name)}</span><button data-unchip="${i}">×</button></span>`).join(''); }
+const spotName = s => `${s.label ? `${s.role ? s.role.toLowerCase() + ' ' : ''}“${s.label}”` : s.role ? s.role.toLowerCase() : 'this'} in ${s.app}`;
+function drawChips() { $('chips').innerHTML = pending.map((p, i) => p.quote
+  ? `<span class="chip quote" title="${esc(p.quote.text)}">${ICON.reply}<span>Replying to <b>${esc(p.quote.who)}</b> ${esc(p.quote.text)}</span><button data-unchip="${i}" aria-label="Stop replying">×</button></span>`
+  : p.spot
+  ? `<span class="chip spot" title="${esc(spotName(p.spot))}">${p.spot.icon ? `<img src="${esc(p.spot.icon)}" alt="">` : ''}<span><b>${esc(p.spot.app)}</b> ${esc(p.spot.label || p.spot.role || '')}</span><button data-unchip="${i}" aria-label="Remove">×</button></span>`
+  : `<span class="chip${p.path ? '' : ' up'}"><span>${esc(p.name)}</span><button data-unchip="${i}" aria-label="Remove">×</button></span>`).join(''); }
+async function pointAt() {
+  closeMenu();
+  try {
+    const s = await api('point', {});
+    if (s.cancelled) return;
+    pending.push({ spot: { app: s.app, role: s.role, label: s.label, icon: s.icon } }); drawChips(); renderComposer(); $('input').focus();
+  } catch (e) { toast(e.message); }
+}
 async function addFiles(files) {
   for (const f of files) {
     const item = { name: f.name || 'pasted.png' }; pending.push(item); drawChips(); renderComposer();
@@ -425,7 +567,7 @@ async function endTakeover() {
 }
 
 function closeSide() { sideMode = null; $('side').className = ''; $('sideBody').innerHTML = ''; delete $('sideBody').dataset.for; renderTop(); }
-const SIDE_TABS = [['info', 'Details'], ['library', 'Library'], ['computer', 'Computer']];
+const SIDE_TABS = [['info', 'Details'], ['background', 'Background'], ['library', 'Library'], ['computer', 'Computer']];
 function movePill(snap) {
   const bar = $('sideBody').querySelector('.t-tabs'); if (!bar) return;
   const on = bar.querySelector('[aria-selected="true"]'), pill = bar.querySelector('.t-tabs-pill'); if (!on) return;
@@ -465,20 +607,66 @@ async function openSide(mode) {
       : `<div class="notice" style="margin-top:24px">Nothing here yet. Files ${esc(a.name)} makes will show up here.</div>`;
     return;
   }
-  const skills = a.room ? { skills: [] } : await api('skills', { agentId: cur }).catch(() => ({ skills: [] }));
+  if (mode === 'background') return drawBackground(a);
+  const skills = a.room ? { skills: [] } : await api('skill-files', { agentId: cur }).catch(() => ({ skills: [] }));
   if (sideMode !== 'info' || body.dataset.for !== a.id) return;
   tb.innerHTML = `<div class="field"><label>Name</label><input id="eName" value="${esc(a.name)}"></div>
     <div class="field"><label>What it does</label><input id="ePurpose" value="${esc(a.purpose)}"></div>
     ${a.room ? '' : `<div class="field"><label>Instructions</label><textarea id="eDesc">${esc(a.description)}</textarea></div>
     <div class="field"><label>Face</label><div id="aboutPick"></div></div>`}
     <div style="display:flex;gap:8px;margin:4px 0 22px"><button class="btn pri" data-act="save-bot">Save</button>${a.id === S.main ? '' : `<button class="btn red" data-act="delete-bot">Delete</button>`}</div>
-    ${skills.skills?.length ? `<div class="group"><div class="lbl">Skills</div>${skills.skills.map(s => `<div class="line"><div class="nm"><b>${esc(s.name)}</b><small>${esc(s.description)}</small></div></div>`).join('')}</div>` : ''}`;
+    ${skills.skills?.length ? `<div class="group"><div class="lbl">Skills</div>${skills.skills.map(s => `<div class="line skill"><div class="nm"><b>${esc(s.name)}</b><small>${esc(s.description)}</small><span class="sk-acts"><button class="mini path" data-path="${esc(s.path)}" title="Click to open, Command click to show in Finder">Open</button>${s.earlier ? `<button class="mini" data-act="skill-back" data-skill="${esc(s.id)}" data-when="${s.earlier}">Roll back</button>` : ''}</span></div></div>`).join('')}</div>` : ''}`;
   aboutSel = { shape: SHAPES.includes(a.shape) ? a.shape : 'pebble', color: colorOf(a) || (a.id === S.main ? 'magenta' : 'blue') };
   const ap = $('aboutPick'); if (ap) { ap.innerHTML = facePicker(aboutSel); ap.onclick = e => { const b = e.target.closest('[data-shape],[data-pick-color]'); if (!b) return; if (b.dataset.shape) aboutSel.shape = b.dataset.shape; else aboutSel.color = b.dataset.pickColor; ap.innerHTML = facePicker(aboutSel); }; }
 }
 
+const BG_ICON = { text: ICON.file, link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'), file: ICON.file };
+async function drawBackground(a) {
+  const tb = $('tabBody');
+  const { items = [] } = await api('background', { agentId: a.id }).catch(() => ({}));
+  if (sideMode !== 'background' || $('sideBody').dataset.for !== a.id) return;
+  const keep = tb.querySelector('#bgText')?.value || '';
+  tb.innerHTML = `<p class="bg-intro">Things ${esc(a.name)} keeps in mind for all its work: notes about you, a project, a link it should know, a file to read.</p>
+    <div class="bg-add">
+      <textarea id="bgText" rows="3" placeholder="Paste a note or a link" aria-label="Note or link for ${esc(a.name)}">${esc(keep)}</textarea>
+      <div class="bg-row"><button class="btn" data-act="bg-file">Add a file</button><button class="btn pri" data-act="bg-add">Add</button></div>
+    </div>
+    ${items.length ? `<div class="bg-list">${items.map(i => `<div class="bg-item${i.missing ? ' gone' : ''}">
+      <span class="ic">${BG_ICON[i.kind]}</span>
+      <div class="nm">${i.kind === 'link' ? `<a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.title)}</a>` : i.kind === 'file' ? `<button class="path" data-path="${esc(i.path)}">${esc(i.title)}</button>` : `<b>${esc(i.title)}</b>`}
+        <small>${i.kind === 'text' ? esc(i.text.length > 140 ? i.text.slice(0, 137) + '…' : i.text) : i.missing ? 'This file has moved or been deleted' : fmtWhen(i.at)}</small></div>
+      <button class="x" data-act="bg-remove" data-bg="${esc(i.id)}" aria-label="Remove ${esc(i.title)}">×</button></div>`).join('')}</div>`
+      : `<div class="notice" style="text-align:left;margin-top:6px">Nothing yet.</div>`}`;
+}
+async function bgAdd(body) {
+  const a = byId(cur);
+  try { await api('background-add', { agentId: a.id, ...body }); if (!body.path) $('bgText').value = ''; drawBackground(a); }
+  catch (e) { toast(e.message); }
+}
+function bgFile() {
+  const pick = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+  pick.onchange = async () => {
+    for (const f of [...pick.files]) {
+      try {
+        const b = await api('upload-begin', { agentId: cur, name: f.name, size: f.size });
+        const r = await fetch(b.url, { method: 'PUT', body: f }); if (!r.ok) throw new Error('Upload failed');
+        const done = await api('upload-done', { token: b.token });
+        await bgAdd({ path: done.path, name: f.name });
+      } catch (e) { toast(e.message); }
+    }
+  };
+  pick.click();
+}
+async function skillBack(btn) {
+  const when = new Date(+btn.dataset.when).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  if (!confirm(`Put back the version of this skill from ${when}? The current one is kept, so rolling back again undoes this.`)) return;
+  try { await api('skill-rollback', { agentId: cur, id: btn.dataset.skill }); toast('Skill rolled back'); delete $('sideBody').dataset.for; openSide('info'); }
+  catch (e) { toast(e.message); }
+}
+
 async function openPage(k, opts = {}) {
   view = k; const p = $('page');
+  if (k === 'day') { showPage('frame-page'); view = 'day'; p.innerHTML = `<iframe src="/brok/day-page${opts.view ? '?view=' + encodeURIComponent(opts.view) : ''}"></iframe>`; return; }
   if (k === 'brain' || k === 'inbox') { showPage('frame-page'); p.innerHTML = `<iframe src="${k === 'brain' ? '/brok/brain-page' : '/brok/inbox-page' + (opts.item ? '?open=' + encodeURIComponent(opts.item) : '')}"></iframe>`; if (k === 'brain') view = 'brain'; return; }
   if (k === 'settings') return openSettings(opts.path);
   showPage();
@@ -512,6 +700,7 @@ const SICON = {
   image: sicon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 9"/>'),
   phone: sicon('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'),
   user: sicon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+  lock: sicon('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   gauge: sicon('<path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 13 4-4"/>'),
 };
 const SETTINGS = [
@@ -524,6 +713,7 @@ const SETTINGS = [
   ['Backup', '/brok/backup-page', 'shield'],
   ['Plugins', '/brok/plugins-page', 'plug'],
   ['Image and video', '/brok/media-page', 'image'],
+  ['Permissions', '/brok/permissions-page', 'lock'],
 ];
 const PREF = { get: k => localStorage.getItem('brok.' + k), set: (k, v) => localStorage.setItem('brok.' + k, v) };
 const prefOn = (k, dflt) => PREF.get(k) === null ? dflt : PREF.get(k) === '1';
@@ -537,7 +727,7 @@ async function generalPane() {
     <div class="slbl">Version</div>
     <div class="sbox"><div class="srow"><div class="nm"><b>Brok ${esc(upd?.current || '')}</b><small id="verLine">${upd?.available ? `Version ${esc(upd.latest)} is ready to install` : upd?.checkedAt ? 'You have the latest version' : 'Checks for updates every few hours'}</small></div>${upd?.available ? '<button class="btn pri" data-act="update">Update</button>' : '<button class="btn" data-act="check-update">Check for updates</button>'}</div></div>
     <div class="slbl">You</div>
-    <div class="sbox"><div class="srow"><div class="nm"><b>Your name</b><small>What your Bots call you</small></div><input class="sinput" id="gName" value="${esc(S.name)}" placeholder="Your first name" maxlength="40"></div></div>
+    <div class="sbox"><div class="srow"><div class="nm"><b>Your name</b><small>What your Bots call you</small></div><input class="sinput" id="gName" value="${esc(S.name)}" placeholder="Your first name" maxlength="40"></div><div class="srow"><div class="nm"><b>Let Brok get to know you</b><small>A short chat, one question at a time. Brok keeps what it learns as memories you can see and remove.</small></div><button class="btn" data-act="interview">Start</button></div></div>
     <div class="slbl">Typing</div>
     <div class="sbox">${tog('spell', true, 'Check Spelling While Typing')}${tog('cmdEnter', false, 'Send with ⌘↵', 'Press ⌘↵ to send your message. Enter starts a new line.')}</div>
   </div>`;
@@ -662,7 +852,7 @@ addEventListener('message', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-task-done],[data-routine],[data-routine-run],[data-pref],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
+  const t = e.target.closest('[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-quote],[data-find],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-task-done],[data-routine],[data-routine-run],[data-pref],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
   if (!e.target.closest('#menu') && !e.target.closest('#identBtn') && !e.target.closest('#modelBtn')) closeMenu();
   if (!t) { if (e.target.id === 'modal') closeModal(); return; }
   if (t.closest('#menu')) closeMenu();
@@ -674,11 +864,14 @@ document.addEventListener('click', async e => {
     if (t.matches('.path')) { try { await api('reveal', { path: t.dataset.path, agentId: cur, open: !(e.metaKey || e.ctrlKey) }); } catch (er) { toast(er.message); } return; }
     if (t.dataset.agent) { if (searchHits) endSearch(); return openAgent(t.dataset.agent); }
     if (t.dataset.openAgent) return openAgent(t.dataset.openAgent);
-    if (t.dataset.sug) { $('input').value = t.dataset.sug; grow(); return send(); }
+    if (t.dataset.sug) { $('input').value = t.dataset.sug === INTERVIEW_SUG ? INTERVIEW : t.dataset.sug; grow(); return send(); }
     if (t.dataset.unchip) { pending.splice(+t.dataset.unchip, 1); drawChips(); renderComposer(); return; }
     if (t.dataset.tab) return openSide(t.dataset.tab);
     if (t.dataset.side) { if (view !== 'chat') await openAgent(cur || S.main); return sideMode === t.dataset.side ? closeSide() : openSide(t.dataset.side); }
     if (t.dataset.page) return openPage(t.dataset.page, { agentId: t.dataset.for });
+    if (t.dataset.read) return readAloud(t.dataset.read);
+    if (t.dataset.quote) return quoteMsg(t.dataset.quote);
+    if (t.dataset.find) return t.dataset.find === 'close' ? closeFind() : findStep(t.dataset.find === 'prev' ? -1 : 1);
     if (t.dataset.set) return openSettings(t.dataset.set);
     if (t.dataset.pref) { const on = !t.classList.contains('on'); PREF.set(t.dataset.pref, on ? '1' : '0'); t.classList.toggle('on', on); applyPrefs(); return; }
     if (t.dataset.model !== undefined) { model = await api('model', { agentId: cur, model: t.dataset.model }); renderComposer(); toast('Brain set for ' + byId(cur).name); return; }
@@ -689,6 +882,14 @@ document.addEventListener('click', async e => {
     if (t.dataset.routineRun) { await api('routine-run', { id: t.dataset.routineRun }); toast('Started'); return; }
         const act = t.dataset.act;
     if (act === 'close') return closeModal();
+    if (act === 'add-files') { closeMenu(); return $('file').click(); }
+    if (act === 'bg-add') return bgAdd({ text: $('bgText').value });
+    if (act === 'bg-file') return bgFile();
+    if (act === 'bg-remove') { await api('background-remove', { agentId: cur, id: t.dataset.bg }).catch(e => toast(e.message)); return drawBackground(byId(cur)); }
+    if (act === 'skill-back') return skillBack(t);
+    if (act === 'point-at') return pointAt();
+    if (act === 'interview') { closeModal(); await openAgent(S.main); $('input').value = INTERVIEW; grow(); return send(); }
+    if (act === 'grab-area') { closeMenu(); try { const g = await api('grab', {}); if (g.error) return toast(g.error); if (g.path) { pending.push({ path: g.path, name: 'Part of the screen' }); drawChips(); renderComposer(); $('input').focus(); } } catch (er) { toast(er.message); } return; }
     if (act === 'update') { return updateDialog(); }
     if (act === 'check-update') { t.disabled = true; t.textContent = 'Checking…'; upd = await post('/brok/update/check', {}).catch(() => upd); await loadUpdate(); return openSettings('general'); }
     if (act === 'mobile') { closeMenu(); return toast('Brok for your phone is coming soon'); }
@@ -738,7 +939,7 @@ $('newBtn').onclick = newBot;
 $('meBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : meMenu($('meBtn')); };
 $('connectBtn').onclick = () => openSettings('/brok/plugins-page');
 $('send').onclick = send;
-$('attach').onclick = () => dictating() ? Dictate.cancel() : $('file').click();
+$('attach').onclick = e => dictating() ? Dictate.cancel() : popMenu(e.currentTarget, `<button data-act="add-files">${ICON.file}Add files</button><button data-act="point-at">${ICON.point}Point at something</button><button data-act="grab-area">${ICON.area}Show part of the screen</button>`);
 $('modelBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : modelMenu($('modelBtn')); };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('sideClose').onclick = closeSide;
@@ -753,8 +954,10 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('drop').classList.remove('show'); if (view === 'chat' && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && TO.id) return;
+  if (e.key === 'Escape' && find.open && e.target.closest?.('#findbar')) return closeFind();
   if (e.key === 'Escape') { if ($('modal').classList.contains('show')) closeModal(); else if ($('menu').classList.contains('show')) closeMenu(); else if (searchHits || query) endSearch(); else if (sideMode) closeSide(); }
   if (e.metaKey && e.key === 'k') { e.preventDefault(); startSearch(); }
+  if (e.metaKey && e.key === 'f' && view === 'chat') { e.preventDefault(); openFind(); }
   if (e.metaKey && e.key === 'n') { e.preventDefault(); newBot(); }
   if (e.metaKey && e.key === ',') { e.preventDefault(); openPage('settings'); }
 });

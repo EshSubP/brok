@@ -77,6 +77,11 @@ export async function turn(userText, h) {
   try { return await loop(p, c, h, tools); } finally { V.stripImages(h.history); }
 }
 
+export function step(h, tools) {
+  const c = { ...C.get(), ...(h.model ? { apiModel: h.model } : {}) }, p = prov(c);
+  return p.anthropic ? stepAnthropic(p, c, h, tools) : stepOpenAI(p, c, h, tools);
+}
+
 async function loop(p, c, h, tools) {
   for (let step = 0; step < 60 && !h.signal.aborted; step++) {
     const { text, calls } = p.anthropic ? await stepAnthropic(p, c, h, tools) : await stepOpenAI(p, c, h, tools);
@@ -126,10 +131,19 @@ async function stepOpenAI(p, c, h, tools) {
   return { text, calls: list };
 }
 
+const BUSY = new Set([404, 429, 500, 503, 529]);
+const fallbackFor = m => /haiku/.test(m) ? 'claude-sonnet-5-5' : /^claude-/.test(m) ? 'claude-haiku-5-5' : '';
 async function stepAnthropic(p, c, h, tools) {
-  const res = await fetch(p.base + '/messages', { method: 'POST', signal: h.signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
-    body: JSON.stringify({ model: c.apiModel, max_tokens: 8192, stream: true, system: h.system, messages: h.history,
+  const ask = model => fetch(p.base + '/messages', { method: 'POST', signal: h.signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
+    body: JSON.stringify({ model, max_tokens: 8192, stream: true, ...(h.request || {}), system: h.system, messages: h.history,
       tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) }) });
+  let res = await ask(c.apiModel);
+  const other = fallbackFor(c.apiModel);
+  if (!res.ok && BUSY.has(res.status) && other && !h.signal?.aborted) {
+    const why = (await res.text()).slice(0, 300);
+    if (res.status !== 404 || /model/i.test(why)) { console.log(`model ${c.apiModel} ${res.status}, answering on ${other}`); c = { ...c, apiModel: other }; res = await ask(other); }
+    else throw new Error(`Anthropic ${res.status}: ${why}`);
+  }
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
   let text = ''; const blocks = [];
   for await (const ev of sse(res)) {

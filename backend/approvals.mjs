@@ -81,9 +81,10 @@ User rules (ask first): ${JSON.stringify(r.blockInstructions)}
 Action tool: ${tool}
 Action input: ${JSON.stringify(input).slice(0, 3000)}
 The reason is shown to the user and read aloud. Write it as the Bot speaking to them in the first person, in plain UK English: what it wants to do and why, for example "I want to delete the old screenshots in Downloads to free up space." Never mention reviewers, rules, owners, safety checks, or whether the user requested it. No dashes.
-Reply with JSON only: {"verdict":"allow|ask","reason":"one short sentence"}`;
+"said" is what Brok, the user's personal assistant and manager of the Bots, says out loud to pass the request on: warm and natural, one or two short sentences, about the Bot by name in the third person (it, never he or she), in plain everyday words with no file paths, commands or technical detail, for example "Hey, Forge needs your okay. It wants to add today's notes to your Obsidian folder." If the Bot is Brok itself, Brok speaks in the first person instead ("I need your okay to..."). No dashes.
+Reply with JSON only: {"verdict":"allow|ask","reason":"one short sentence","said":"what Brok says"}`;
   if (C.mode() === 'api') return import('./apiagent.mjs').then(API => API.complete(prompt)).then(out => {
-    try { const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); return { verdict: j.verdict === 'allow' ? 'allow' : 'ask', reason: j.reason }; }
+    try { const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); return { verdict: j.verdict === 'allow' ? 'allow' : 'ask', reason: j.reason, said: j.said }; }
     catch { return { verdict: 'ask', reason: '' }; } }, () => ({ verdict: 'ask', reason: '' }));
   return new Promise(resolve => {
     const child = spawn(C.claudeBin(), ['-p', prompt, '--model', process.env.BROK_REVIEW_MODEL || 'haiku', '--output-format', 'text', '--tools', '', '--setting-sources', 'project,local'],
@@ -92,7 +93,7 @@ Reply with JSON only: {"verdict":"allow|ask","reason":"one short sentence"}`;
     const timer = setTimeout(() => child.kill(), 45000);
     child.on('close', () => {
       clearTimeout(timer);
-      try { const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); resolve({ verdict: j.verdict === 'allow' ? 'allow' : 'ask', reason: j.reason }); }
+      try { const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); resolve({ verdict: j.verdict === 'allow' ? 'allow' : 'ask', reason: j.reason, said: j.said }); }
       catch { resolve({ verdict: 'ask', reason: '' }); }
     });
   });
@@ -152,16 +153,24 @@ export async function decide(agentId, tool, input) {
   const verdict = access === 'ask' ? { verdict: 'ask', reason: '' } : await review(agent, tool, input);
   dlog('verdict', verdict);
   if (verdict.verdict === 'allow') return allow;
-  const requestId = rid('apr_'); const { command, summary } = describeAction(tool, input);
+  return await askFirst(agentId, { ...describeAction(tool, input), reason: verdict.reason, said: verdict.said, shell: tool === 'Bash', key: alwaysKey(tool, input) })
+    ? allow : { behavior: 'deny', message: 'The user denied this action. Do not retry it; ask them what they would like instead.' };
+}
+
+export const runsEverything = (agentId) => (db.agents[agentId]?.access ? db.agents[agentId].access === 'full' : modeOf() === 3);
+
+export async function askFirst(agentId, { command, summary, reason = '', said = '', shell = false, key }) {
+  if ((db.settings.alwaysAllow ??= []).includes(key)) return true;
+  const requestId = rid('apr_');
   const row = T.append(agentId, { kind: 'send-message', message: { type: 'auto-review-approval', approval: {
-    requestId, status: 'pending', surface: tool === 'Bash' ? 'shell' : 'tool', command, summary, title: summary,
-    cardDescription: verdict.reason || summary, createdAtMs: now() } } });
+    requestId, status: 'pending', surface: shell ? 'shell' : 'tool', command, summary, title: summary,
+    cardDescription: reason || summary, createdAtMs: now() } } });
   T.setAwaiting?.(agentId, true);
-  const nm = agent?.name || 'Brok';
-  AT.addPending({ id: requestId, botId: agentId, botName: nm, kind: 'approval', requestId, summary: verdict.reason || summary });
-  const resolution = await new Promise(resolve => pending.set(requestId, { resolve, agentId, row, key: alwaysKey(tool, input) }));
+  const nm = db.agents[agentId]?.name || 'Brok';
+  AT.addPending({ id: requestId, botId: agentId, botName: nm, kind: 'approval', requestId, summary: reason || summary, said: typeof said === 'string' ? said.slice(0, 260) : '' });
+  const resolution = await new Promise(resolve => pending.set(requestId, { resolve, agentId, row, key }));
   T.setAwaiting?.(agentId, false);
-  return resolution === 'denied' ? { behavior: 'deny', message: 'The user denied this action. Do not retry it; ask them what they would like instead.' } : allow;
+  return resolution !== 'denied';
 }
 
 // Approval resolution values: 1 approved, 2 denied, 3 always.

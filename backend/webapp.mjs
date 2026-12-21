@@ -85,6 +85,14 @@ function search(dir, name, depth) {
 }
 
 const OPS = {
+  'background': async x => ({ items: (await import('./background.mjs')).list(String(x.agentId || '')) }),
+  'background-add': async x => ({ items: (await import('./background.mjs')).add(String(x.agentId || ''), { text: x.text, path: x.path, name: x.name }) }),
+  'background-remove': async x => ({ items: (await import('./background.mjs')).remove(String(x.agentId || ''), String(x.id || '')) }),
+  'skill-files': async x => ({ skills: (await import('./skills.mjs')).overview(String(x.agentId || '')) }),
+  'skill-rollback': async x => (await import('./skills.mjs')).rollback(String(x.agentId || ''), String(x.id || '')),
+  followups: async x => ({ replies: await (await import('./followups.mjs')).forRow(String(x.agentId || ''), String(x.rowId || '')) }),
+  grab: async () => { const { mascotPost } = await import('./mascotlink.mjs'); const r = await mascotPost('/grab', {}, { timeoutMs: 120_000 }).catch(() => null); if (!r) return { error: 'The notch app is not running.' }; return r.json(); },
+  point: async () => { const { mascotPost } = await import('./mascotlink.mjs'); const r = await mascotPost('/pick', {}, { timeoutMs: 60_000 }).catch(() => null); if (!r) return { error: 'The notch app is not running.' }; return r.json(); },
   send: x => call('BotService/SendUserMessage', { agentId: x.agentId, text: String(x.text || ''), messageId: x.messageId || crypto.randomUUID(), sentAtMs: now(),
     attachmentPaths: (x.attachments || []).map(a => a.path), attachmentNames: (x.attachments || []).map(a => a.name), sendPage: x.taskId ? 1 : 0, taskId: x.taskId || '' }),
   interrupt: x => call('BotService/InterruptAgentRun', { agentId: x.agentId }),
@@ -153,6 +161,7 @@ export async function route(req, res, p, input, isPost) {
     if (p === '/brok/app.js') return page(res, './app.js', 'text/javascript; charset=utf-8');
     if (p === '/brok/faces.js') return page(res, './faces.js', 'text/javascript; charset=utf-8');
     if (p === '/brok/voice.js') return page(res, './voice.js', 'text/javascript; charset=utf-8');
+    if (p === '/brok/speaker.js') return page(res, './speaker.js', 'text/javascript; charset=utf-8');
     if (p === '/brok/dictate.js') return page(res, './dictate.js', 'text/javascript; charset=utf-8');
     const u = new URL(req.url, 'http://x');
     if (p === '/brok/app/state') return send(res, state());

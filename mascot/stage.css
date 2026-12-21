@@ -1,0 +1,87 @@
+#pointer { position: absolute; top: 0; left: 0; width: 0; height: 0; opacity: 0; pointer-events: none; transition: transform .22s cubic-bezier(.77,0,.175,1), opacity .15s cubic-bezier(.23,1,.32,1); }
+#pointer.still { transition: opacity .15s cubic-bezier(.23,1,.32,1); }
+#pointer[data-on="1"] { opacity: 1; }
+#pointer svg { position: absolute; top: -2px; left: -2px; filter: drop-shadow(0 2px 5px rgba(0,0,0,.35)); }
+#pointer .tag { position: absolute; top: 24px; left: 16px; width: max-content; max-width: 240px; padding: 6px 10px; border-radius: 10px; background: #d0207c; color: #fff; font-size: 13px; font-weight: 600; line-height: 1.3; }
+#pointer .tag:empty { display: none; }
+#marks, #notes { position: absolute; inset: 0; pointer-events: none; transition: opacity .4s cubic-bezier(.23,1,.32,1); }
+#marks[data-on="0"], #notes[data-on="0"] { opacity: 0; }
+#marks svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ink { fill: none; stroke: var(--ink, #FF2D96); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); animation: ink .45s cubic-bezier(.23,1,.32,1) both; }
+.glow { fill: var(--wash, rgba(255,45,150,.2)); stroke: none; animation: glow .3s cubic-bezier(.23,1,.32,1) both; }
+.ring { fill: none; stroke: var(--ink, #FF2D96); stroke-width: 3; filter: drop-shadow(0 0 6px rgba(255,45,150,.7)); animation: glow .25s cubic-bezier(.23,1,.32,1) both, beat 1.6s ease-in-out .25s infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes ink { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
+@keyframes glow { from { opacity: 0; } }
+@keyframes beat { 50% { transform: scale(1.04); opacity: .75; } }
+.note { position: absolute; width: max-content; max-width: 260px; padding: 5px 11px 6px; border-radius: 12px; background: var(--paper, #d0207c); color: var(--on, #fff); font: 600 15px/1.3 "Noteworthy", "Bradley Hand", "Chalkboard SE", system-ui; box-shadow: 0 3px 10px rgba(0,0,0,.3); transform-origin: var(--from, top left); animation: note .22s cubic-bezier(.23,1,.32,1) both; }
+@keyframes note { from { opacity: 0; transform: scale(.94); } }
+@media (prefers-reduced-motion: reduce) {
+  #pointer { transition: opacity .15s !important; }
+  .ring { animation: glow .25s both !important; } .ink { animation: glow .3s both !important; } .note { animation: glow .2s both !important; }
+}
+
+.cardbox { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.cardbox .chd { display: flex; flex-direction: column; gap: 3px; }
+.cardbox .ct { font-size: 17px; font-weight: 600; letter-spacing: -.02em; line-height: 1.25; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.cardbox .cm { font-size: 11.5px; color: #77777f; font-variant-numeric: tabular-nums; }
+.cardbox .cb { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; overscroll-behavior: contain; font-size: 13px; line-height: 1.4; scrollbar-width: none; }
+.cardbox .tk { font-size: 14px; font-weight: 600; line-height: 1.35; color: #fff; overflow-wrap: anywhere; }
+.cardbox .tx { color: #c9c9d0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cardbox .mt { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.cardbox .mt div { background: #121214; border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.cardbox .mt b { display: block; font-size: 20px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardbox .mt span, .cardbox .mt em { display: block; font-size: 11px; color: #8d8d96; font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardbox .mt em { color: #ff9fcf; margin-top: 2px; }
+.cardbox .it { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cardbox .it li { display: flex; gap: 10px; align-items: flex-start; padding: 4px 0; overflow-wrap: anywhere; }
+.cardbox .it li.pick { align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 16px; background: #121214; min-width: 0; transition: background-color .15s ease; }
+.cardbox .it li.new { animation: rowin .4s cubic-bezier(.23,1,.32,1) both; }
+@keyframes rowin { from { opacity: 0; transform: translateY(6px); background-color: rgba(255,127,191,.22); } }
+@media (hover: hover) { .cardbox .it li.pick:hover { background: #18181b; } }
+.cardbox .it li.pick.sent { background: transparent; }
+.cardbox .it li.pick.sent .itx { color: #77777f; }
+.cardbox .it .num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #ff9fcf; background: rgba(255,127,191,.12); font-variant-numeric: tabular-nums; }
+.cardbox .it .num.on { background: #2FD27A; color: #000; }
+.cardbox .it .itx { flex: 1; min-width: 0; color: #e9e9ee; }
+.cardbox .it li.pick .itx { font-size: 13.5px; line-height: 1.35; }
+.cardbox .it li.done .itx { color: #8d8d96; text-decoration: line-through; text-decoration-color: rgba(141,141,150,.5); }
+.cardbox .it .bl { margin: 7px 3px 0; width: 5px; height: 5px; flex: none; border-radius: 50%; background: #ff7fbf; }
+.cardbox .it .sd { margin-top: 1px; width: 18px; height: 18px; flex: none; padding: 0; border: 1.5px solid #3a3a3f; border-radius: 50%; background: transparent; display: grid; place-items: center; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+.cardbox .it .sd svg { opacity: 0; transform: scale(.6); transition: opacity .15s ease, transform .2s cubic-bezier(.23,1,.32,1); }
+.cardbox .it .sd.on { background: #2FD27A; border-color: #2FD27A; }
+.cardbox .it .sd.on svg { opacity: 1; transform: none; }
+.cardbox .it .sd:active { transform: scale(.88); }
+.cardbox .go { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 14px; border: 0; border-radius: 999px; background: #ff7fbf; color: #1a0610; font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1; cursor: pointer; transition: background-color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+.cardbox .go svg { transition: transform .2s cubic-bezier(.23,1,.32,1); }
+@media (hover: hover) { .cardbox .go:hover { background: #ff96cb; } .cardbox .go:hover svg { transform: translateX(2px); } }
+.cardbox .go:active { transform: scale(.96); }
+.cardbox .go.sent { background: transparent; color: #2FD27A; padding: 0 4px; cursor: default; transform: none; }
+.cardbox .btn:disabled { background: #1a1a1c; color: #8d8d96; cursor: default; transform: none; }
+.cardbox .br { display: flex; flex-direction: column; gap: 7px; }
+.cardbox .br div { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center; font-size: 12px; }
+.cardbox .br span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #c9c9d0; }
+.cardbox .br i { height: 8px; border-radius: 4px; background: #1a1a1c; overflow: hidden; }
+.cardbox .br i u { display: block; height: 100%; border-radius: 4px; background: #ff7fbf; }
+.cardbox .br b { font-weight: 500; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+.cardbox .tb { overflow-x: auto; }
+.cardbox table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cardbox th { text-align: left; font-weight: 500; padding: 0 0 6px; white-space: nowrap; }
+.cardbox th button { all: unset; display: inline-flex; gap: 3px; align-items: center; padding: 2px 6px; margin-left: -6px; border-radius: 6px; color: #8d8d96; cursor: pointer; transition: color .15s ease, background-color .15s ease; }
+.cardbox th[aria-sort="ascending"] button, .cardbox th[aria-sort="descending"] button { color: #f4f4f6; }
+.cardbox th button:hover { background: #1a1a1c; }
+.cardbox th button i { font-style: normal; font-size: 10px; min-width: 7px; }
+.cardbox td { padding: 6px 12px 6px 0; border-top: .5px solid rgba(255,255,255,.08); max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e9e9ee; }
+.cardbox .cf { display: flex; align-items: center; gap: 8px; }
+.cardbox .cf.acts { flex-wrap: wrap; }
+.cardbox .ask { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: #121214; color: #a9a9b2; font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color .15s ease, color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+.cardbox .ask svg { color: #ff7fbf; }
+@media (hover: hover) { .cardbox .ask:hover { background: #1c1c1f; color: #f4f4f6; } }
+.cardbox .ask:active { transform: scale(.97); }
+.cardbox .keep { margin-left: auto; display: flex; gap: 2px; }
+.cardbox .ib { width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: #8d8d96; display: grid; place-items: center; cursor: pointer; transition: background-color .15s ease, color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+@media (hover: hover) { .cardbox .ib:hover { background: #1a1a1c; color: #f4f4f6; } }
+.cardbox .ib:active { transform: scale(.92); }
+.cardbox .ib.ok { color: #2FD27A; }
+@media (prefers-reduced-motion: reduce) { .cardbox .it li.new { animation: glow .3s both; } }
+#glow { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s ease; box-shadow: inset 0 0 0 2px rgba(255,45,150,.5), inset 0 0 28px 4px rgba(255,45,150,.28); border-radius: 0; }
+#glow[data-on="1"] { opacity: 1; transition-duration: .35s; }

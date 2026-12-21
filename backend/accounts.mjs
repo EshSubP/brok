@@ -36,9 +36,19 @@ export const currentId = () => {
   return d.startsWith(ROOT + path.sep) ? path.basename(d) : 'legacy';
 };
 
+const asking = new Map();
+function askOnce(key, ask) {
+  if (!asking.has(key)) asking.set(key, ask().finally(() => asking.delete(key)));
+  return asking.get(key);
+}
+
 const statusCache = new Map();
 function authStatus(id) {
   const hit = statusCache.get(id); if (hit && now() - hit.at < 60_000) return Promise.resolve(hit.v);
+  return askOnce(`status:${id}`, () => askAuthStatus(id));
+}
+
+function askAuthStatus(id) {
   const bin = C.claudeBin(); if (!bin) return Promise.resolve({ loggedIn: false });
   return new Promise(res => execFile(bin, ['auth', 'status', '--json'], { env: env(dirOf(id)), timeout: 15_000 }, (e, out) => {
     let v = { loggedIn: false }; try { v = JSON.parse(out); } catch {}
@@ -50,6 +60,10 @@ function authStatus(id) {
 const usageCache = new Map();
 function planUsage(id) {
   const hit = usageCache.get(id); if (hit && now() - hit.at < 120_000) return Promise.resolve(hit.v);
+  return askOnce(`usage:${id}`, () => askPlanUsage(id));
+}
+
+function askPlanUsage(id) {
   const bin = C.claudeBin(); if (!bin) return Promise.resolve(null);
   return new Promise(res => execFile(bin, ['-p', '/usage', '--output-format', 'json', '--no-session-persistence'], { env: env(dirOf(id)), cwd: os.tmpdir(), timeout: 30_000 }, (e, out) => {
     let text = ''; try { text = JSON.parse(out).result || ''; } catch {}

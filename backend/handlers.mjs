@@ -116,7 +116,7 @@ H('SendUserMessage', req => {
   const onTasksPage = req.sendPage === 1 || !!req.taskId;
   if (onTasksPage) E.sendUserMessage(req.agentId, TK.fromMessage(req.agentId, text, req.taskId));
   else if (ROOMS.isRoom(req.agentId)) ROOMS.onUserMessage(req.agentId, text);
-  else if (!ASK.answer(req.agentId, text)) E.sendUserMessage(req.agentId, text);
+  else if (!ASK.answer(req.agentId, text) && !MAC.steer(req.agentId, text)) E.sendUserMessage(req.agentId, text);
   return { dispatched: true, delivery: 2, mode: 3, workflowId: rid('wf_') };
 });
 H('GetSendStatus', () => ({}));
@@ -126,6 +126,8 @@ H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) r
 // ---- routines (automations) ------------------------------------------------------------------------
 import * as R from './routines.mjs';
 import * as MCP from './mcp.mjs';
+import * as MAC from './mac.mjs';
+MAC.onUnheard((text) => E.sendUserMessage(db.settings.mainAgentId, text));
 const autos = agentId => R.forAgent(agentId).map(R.wire);
 H('ListAgentAutomations', req => ({ automations: autos(req.agentId) }));
 H('ListAccountAutomations', req => ({ agents: (req.agentIds.length ? req.agentIds : Object.keys(db.agents)).map(id => ({ agentId: id, automations: autos(id) })) }));

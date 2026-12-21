@@ -39,11 +39,13 @@ let lastFrame = performance.now(), opts = null;
 function animate(o) { if (!opts) requestAnimationFrame(animateFaces); opts = o || {}; }
 function animateFaces(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
-  const els = document.querySelectorAll('.face[data-fk] svg');
+  const els = document.hidden ? [] : document.querySelectorAll('.face[data-fk] svg');
+  let seen = 0;
   for (const svg of els) {
     const box = svg.parentElement, key = opts.key ? opts.key(box) : box.dataset.fk;
     let st = FACE.get(key); if (!st) { st = { seed: hashOf(key), next: 0, tx: 0, ty: 0, blinkAt: now + 1500 + Math.random() * 4000, blink: 1 }; FACE.set(key, st); }
     const r = svg.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > innerHeight) continue;
+    seen++;
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2, near = now - mouse.t < 2500;
     if (near) { const dx = mouse.x - cx, dy = mouse.y - cy, d = Math.hypot(dx, dy) || 1, f = Math.min(1, d / 240); st.tx = dx / d * 3.2 * f; st.ty = dy / d * 2.4 * f; }
     else if (now > st.next) { const k = Math.random(); st.tx = k < 0.35 ? 0 : (Math.random() * 2 - 1) * 3; st.ty = k < 0.35 ? 0 : (Math.random() * 2 - 1) * 2; st.next = now + 1400 + Math.random() * 3200; }
@@ -52,10 +54,13 @@ function animateFaces(now) {
     const bt = st.blinkStart ? (now - st.blinkStart) / 150 : 2, blink = bt < 1 ? 1 - Math.sin(bt * Math.PI) * 0.9 : 1;
     const working = opts.working?.(box) ? Math.sin(now / 260 + st.seed) * 1.1 : 0;
     const fb = svg.querySelector('.fb'), fe = svg.querySelector('.fe');
-    if (fb) fb.setAttribute('transform', `translate(${(st.x * 0.35).toFixed(2)} ${(working + st.y * 0.25).toFixed(2)}) rotate(${st.r.toFixed(2)} 20 20)`);
-    const sx = 1 - Math.min(0.3, Math.abs(st.x) * 0.07); if (fe) fe.setAttribute('transform', `translate(${(st.x * 1.25).toFixed(2)} ${st.y.toFixed(2)}) translate(${(25 * (1 - sx)).toFixed(2)} ${(13.8 * (1 - blink)).toFixed(2)}) scale(${sx.toFixed(3)} ${blink.toFixed(3)})`);
+    const bodyT = `translate(${(st.x * 0.35).toFixed(1)} ${(working + st.y * 0.25).toFixed(1)}) rotate(${st.r.toFixed(1)} 20 20)`;
+    const sx = 1 - Math.min(0.3, Math.abs(st.x) * 0.07), eyesT = `translate(${(st.x * 1.25).toFixed(1)} ${st.y.toFixed(1)}) translate(${(25 * (1 - sx)).toFixed(1)} ${(13.8 * (1 - blink)).toFixed(1)}) scale(${sx.toFixed(2)} ${blink.toFixed(2)})`;
+    if (fb && fb.getAttribute('transform') !== bodyT) fb.setAttribute('transform', bodyT);
+    if (fe && fe.getAttribute('transform') !== eyesT) fe.setAttribute('transform', eyesT);
   }
-  requestAnimationFrame(animateFaces);
+  if (seen) requestAnimationFrame(animateFaces);
+  else setTimeout(() => requestAnimationFrame(animateFaces), 1000);
 }
 window.BrokFaces = { COLORS, ALIAS, SHAPES, colorOf, hashOf, shapeSvg, svgFor, animate };
 })();

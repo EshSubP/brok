@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ask Brok</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 15px/20px -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+form { position: absolute; inset: 10px 14px 18px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 18px; background: #0c0c0d; border: .5px solid #ffffff21; border-radius: 26px; box-shadow: 0 14px 40px #0009, 0 2px 8px #0006; }
+.dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #ff7fbf; box-shadow: 0 0 10px #ff7fbf99; }
+input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: #f5f5f5; font: inherit; caret-color: #ff7fbf; }
+input::placeholder { color: #f5f5f566; }
+kbd { flex: none; font: 500 11px/1 -apple-system, system-ui, sans-serif; color: #f5f5f580; background: #ffffff0f; border-radius: 6px; padding: 5px 7px; }
+button { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; display: grid; place-items: center; background: #f5f5f5; color: #0c0c0d; cursor: pointer; transition: transform 160ms cubic-bezier(.23,1,.32,1), opacity 160ms; }
+button:active { transform: scale(.94); }
+button:disabled { opacity: .25; cursor: default; }
+button svg { width: 16px; height: 16px; }
+</style></head>
+<body>
+<form id="f" autocomplete="off">
+  <span class="dot" aria-hidden="true"></span>
+  <input id="q" placeholder="Ask Brok, or tell it what to do on your Mac" aria-label="Message to Brok" spellcheck="false">
+  <kbd>esc</kbd>
+  <button id="go" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+</form>
+<script>
+const q = document.getElementById('q'), go = document.getElementById('go');
+const sync = () => { go.disabled = !q.value.trim(); };
+q.addEventListener('input', sync);
+document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); const t = q.value.trim(); if (!t) return; q.value = ''; sync(); window.bar.send(t); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { q.value = ''; sync(); window.bar.close(); } });
+window.bar.onOpen(() => { q.focus(); q.select(); });
+</script>
+</body></html>

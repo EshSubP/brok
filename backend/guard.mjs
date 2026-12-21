@@ -18,4 +18,9 @@ function refuse(req, why) {
   return false;
 }
 
+export function fromBrowser(req) {
+  const agent = String(req.headers['user-agent'] || '');
+  return /^Mozilla\//.test(agent) && !(/Electron\//.test(agent) && /brok/i.test(agent));
+}
+
 export function deny(res) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Forbidden'); }

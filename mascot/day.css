@@ -1,0 +1,67 @@
+.dk-nb { padding: 8px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+.dk-cols2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.dk-colL, .dk-colR { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dk-title { font-size: 22px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; }
+.dk-title .sf { font-size: 26px; }
+.dk-sub { font-size: 13px; line-height: 1.4; color: #9a9aa3; margin-top: 4px; text-wrap: pretty; }
+.dk-cap { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #8d8d96; }
+.dk-strip { position: relative; height: var(--h, 12px); border-radius: 4px; background: #1c1c1f; overflow: hidden; }
+.dk-draw { position: absolute; inset: 0; }
+.fresh .dk-draw { clip-path: inset(0 100% 0 0); animation: dkwipe .55s cubic-bezier(.23,1,.32,1) .2s forwards; }
+@keyframes dkwipe { to { clip-path: inset(0 0 0 0); } }
+.dk-strip i { position: absolute; top: 0; bottom: 0; background: var(--c); border-radius: 2px; }
+.dk-strip i.away { background: repeating-linear-gradient(135deg, #2f2f35 0 2px, transparent 2px 5px); }
+.dk-strip i.paused { background: repeating-linear-gradient(135deg, rgba(255,178,36,.28) 0 2px, transparent 2px 6px); border-radius: 0; }
+.dk-strip i.future { background: repeating-linear-gradient(90deg, #232327 0 1px, transparent 1px 6px); border-radius: 0; }
+.dk-strip .nowtick { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: #fff; box-shadow: 0 0 0 2px #000; }
+.dk-brackets { position: relative; height: 6px; }
+.dk-brackets i { position: absolute; top: 0; height: 5px; border: 2px solid #ff7fbf; border-bottom: 0; border-radius: 3px 3px 0 0; }
+.dk-axis { position: relative; height: 14px; font-size: 10.5px; color: #5c5c63; font-variant-numeric: tabular-nums; }
+.dk-axis span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.dk-axis span.first { transform: none; }
+.dk-axis span.last { transform: translateX(-100%); }
+.dk-ring { display: block; flex: none; overflow: visible; }
+.dk-ring .track { stroke: #1c1c1f; }
+.dk-ring .arc { stroke: #ff7fbf; stroke-linecap: round; }
+.fresh .dk-ring .arc { animation: dkarc .7s cubic-bezier(.23,1,.32,1) .15s both; }
+@keyframes dkarc { from { stroke-dashoffset: 100; } }
+.dk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dk-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 8px; border-radius: 999px; background: #161618; color: #c9c9d0; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.dk-chip b { font-weight: 600; color: #f4f4f6; font-variant-numeric: tabular-nums; }
+.dk-sw { width: 8px; height: 8px; border-radius: 3px; flex: none; display: inline-block; background: var(--c); }
+.dk-say { display: flex; gap: 10px; align-items: flex-start; padding: 2px 0; font-size: 13px; line-height: 1.4; color: #d6d6dc; text-wrap: pretty; }
+.dk-say b { color: #fff; font-weight: 600; }
+.dk-minis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; flex: 1; min-width: 0; }
+.dk-mini { padding: 2px 14px; min-width: 0; border-inline-start: 1px solid #ffffff14; }
+.dk-mini b { display: block; font-size: 19px; line-height: 1.2; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
+.dk-mini span { display: block; font-size: 11px; color: #8d8d96; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.dk-ringbox { position: relative; flex: none; display: grid; place-items: center; }
+.dk-ringbox > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.dk-ringbox b { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.dk-ringbox span { font-size: 10px; color: #8d8d96; }
+.dk-idea { display: flex; gap: 12px; align-items: flex-start; padding: 2px 0; }
+.dk-idea .n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #ff9fcf; background: rgba(255,127,191,.12); }
+.dk-idea p { margin: 0; flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; color: #e9e9ee; text-wrap: pretty; }
+.dk-idea p span { color: #9a9aa3; }
+.dk-idea em { flex: none; font-style: normal; font-size: 11.5px; font-weight: 600; color: #ff9fcf; background: rgba(255,127,191,.1); border-radius: 999px; padding: 3px 8px; margin-top: 1px; }
+.dk-check { border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; background: #2FD27A; }
+.dk-ping { position: relative; width: 7px; height: 7px; flex: none; }
+.dk-ping i { position: absolute; inset: 0; border-radius: 50%; background: #ff7fbf; }
+.dk-ping i:first-child { animation: dkping 1.6s cubic-bezier(.2,.7,.3,1) 3; }
+@keyframes dkping { 0% { transform: scale(1); opacity: .8; } 100% { transform: scale(2.6); opacity: 0; } }
+.dk-timer { position: absolute; left: 18px; right: 18px; bottom: 0; height: 2px; border-radius: 2px; background: rgba(255,127,191,.5); transform-origin: left; animation: dktimer 9s linear forwards; }
+@keyframes dktimer { to { transform: scaleX(0); } }
+.dk-cols { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: end; height: 132px; }
+.dk-col { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+.dk-col .stack { width: 24px; display: flex; flex-direction: column-reverse; gap: 2px; transform-origin: 50% 100%; }
+.fresh .dk-col .stack { animation: dkgrow .45s cubic-bezier(.23,1,.32,1) both; animation-delay: calc(var(--i, 0) * 34ms + .2s); }
+@keyframes dkgrow { from { transform: scaleY(0); } }
+.dk-col .stack i { display: block; background: var(--c); }
+.dk-col .stack i:last-child { border-radius: 4px 4px 0 0; }
+.dk-col .tot { font-size: 11px; color: #c9c9d0; font-weight: 600; }
+.dk-col .lbl { font-size: 11px; color: #8d8d96; }
+.dk-col.today .lbl { color: #fff; font-weight: 600; }
+.dk-col .empty { width: 24px; border-radius: 4px; background: repeating-linear-gradient(0deg, #1a1a1d 0 1px, transparent 1px 6px); }
+@media (prefers-reduced-motion: reduce) {
+  .fresh .dk-draw, .fresh .dk-ring .arc, .fresh .dk-col .stack, .dk-ping i:first-child, .dk-timer { animation: none; clip-path: none; }
+}

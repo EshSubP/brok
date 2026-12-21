@@ -2,8 +2,8 @@
   "targets": [
     {
       "target_name": "brokkit",
-      "sources": ["brokkit.mm"],
-      "libraries": ["-framework Foundation", "-framework EventKit", "-framework Contacts", "-framework AppKit", "-framework ApplicationServices", "-framework Vision"],
+      "sources": ["brokkit.mm", "hands.mm"],
+      "libraries": ["-framework Foundation", "-framework EventKit", "-framework Contacts", "-framework AppKit", "-framework ApplicationServices", "-framework Vision", "-framework Carbon"],
       "xcode_settings": { "CLANG_ENABLE_OBJC_ARC": "YES", "OTHER_CFLAGS": ["-fobjc-arc"], "MACOSX_DEPLOYMENT_TARGET": "13.0" }
     }
   ]

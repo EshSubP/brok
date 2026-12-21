@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Your day, full report</title>
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="report.css">
+</head>
+<body class="page">
+<div class="statebar">
+  <h1>Your day, in Brok's window</h1>
+  <nav class="seg" aria-label="Page state">
+    <a href="?state=today" data-s="today">Today</a><a href="?state=week" data-s="week">A week</a><a href="?state=empty" data-s="empty">First day</a><a href="?state=paused" data-s="paused">Tracking paused</a>
+  </nav>
+  <p>1280 wide. Made up data. Hover any bar for details, click a category on an app to recategorise it.</p>
+</div>
+
+<div class="win">
+  <aside>
+    <div class="traffic"><i></i><i></i><i></i></div>
+    <nav class="nav" aria-label="Brok">
+      <a href="#"><span class="ic"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="3" width="12" height="12" rx="3"/><path d="M6.5 9l1.8 1.8L11.5 7"/></svg></span>Tasks</a>
+      <a href="#"><span class="ic"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M14.5 9a5.5 5.5 0 1 1-1.6-3.9M14.5 3.5v2.4h-2.4"/></svg></span>Routines</a>
+      <a href="#"><span class="ic"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 10.5 4.8 4h8.4l1.8 6.5V14H3z"/><path d="M3 10.5h3.5l1 1.5h3l1-1.5H15"/></svg></span>Inbox<span class="badge">3</span></a>
+      <a href="#"><span class="ic"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="6.5" y="2.5" width="5" height="8" rx="2.5"/><path d="M4 9a5 5 0 0 0 10 0M9 14v2"/></svg></span>Meeting notes</a>
+      <a href="#" class="on" aria-current="page"><span class="ic"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="9" r="6.3" stroke-opacity=".35"/><path d="M9 2.7a6.3 6.3 0 0 1 6 8.2"/><path d="M9 5.6V9l2 1.4"/></svg></span>Your day</a>
+    </nav>
+    <div class="bots"><div class="lbl">Bots</div>
+      <div class="bot"><span class="blob" style="--c:#FF2D96"></span><span><b>Brok</b><small>Your day is ready</small></span></div>
+      <div class="bot"><span class="blob" style="--c:#2A8CFF"></span><span><b>Scout</b><small>Next run 21:00</small></span></div>
+      <div class="bot"><span class="blob" style="--c:#ffb547"></span><span><b>Sage</b><small>Idle</small></span></div>
+      <div class="bot"><span class="blob" style="--c:#b591ff"></span><span><b>Pilot</b><small>Idle</small></span></div>
+    </div>
+    <div class="sidefoot"><span class="me">Y</span><span class="pill">Connect apps</span></div>
+  </aside>
+  <main><div class="col" id="col"></div></main>
+</div>
+
+<script src="shared.js"></script>
+<script>
+const { m, hhmm, dur, esc, CAT, CATS, APPS, DISPLAYS, FACE, ring, strip, axis, chip, bucket, backdrop, today, WEEK, DAY, segTip, pct } = YD;
+const STATE = (new URLSearchParams(location.search).get('state')) || 'today';
+document.querySelectorAll('.statebar [data-s]').forEach((a) => { if (a.dataset.s === STATE) a.setAttribute('aria-current', 'page'); });
+const col = document.getElementById('col');
+const FROM = m('07:00'), TO = m('21:00'), W = 760;
+const AVG = { active: 590, focus: 165, longest: 58, switches: 212, away: 85, build: 252, watch: 64, learn: 24, admin: 55, talk: 112, social: 34, other: 10 };
+const chev = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const arrow = (d) => `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${d === 'l' ? 'M8.5 3 4.5 7l4 4' : 'M5.5 3l4 4-4 4'}" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const delta = (v, avg, word = 'your Thursday average') => { const d = Math.round(v - avg); if (Math.abs(d) < 3) return `About the same as ${word}`; return `${d > 0 ? '+' : '−'}${dur(Math.abs(d))} on ${word}`; };
+const hoursTicks = (a, b) => { const t = []; for (let x = a; x <= b; x += 60) t.push(x); return t; };
+
+function head(sel, date, paused = false, first = false) {
+  return `<div class="phead"><h2>Your day</h2>
+    <span class="datenav"><button aria-label="Previous ${sel === 'week' ? 'week' : 'day'}"${first ? ' disabled' : ''}>${arrow('l')}</button><span>${date}</span><button aria-label="Next" disabled>${arrow('r')}</button></span>
+    <span class="sp"></span>
+    <span class="seg" role="group" aria-label="Show"><button aria-pressed="${sel !== 'week'}">Day</button><button aria-pressed="${sel === 'week'}"${first ? ' disabled title="Ready after a week"' : ''}>Week</button></span>
+    <button class="tpill${paused ? ' paused' : ''}" aria-haspopup="menu"><i></i>${paused ? 'Paused until 14:00' : 'Tracking on'}${chev}</button></div>`;
+}
+
+function tiles(N, opts = {}) {
+  const L = N.longest;
+  const p = opts.paused ? ' paused' : '';
+  return `<div class="tiles">
+    <div class="tile hero${p}">${ring(56, (N.focus / 240) * 100, { stroke: 6, label: `${dur(N.focus)} focused of a 4 hour goal` })}<div><small>Focused</small><b class="num">${dur(N.focus)}</b><span class="d">${opts.paused ? 'Before the pause' : `${Math.round(N.focus - AVG.focus)}m more than usual`}</span></div></div>
+    <div class="tile${p}"><small>On your Mac</small><b class="num">${dur(N.active)}</b><span class="d">${opts.paused ? 'Since 07:52' : delta(N.active, AVG.active, 'average')}</span></div>
+    <div class="tile${p}"><small>Longest stretch</small><b class="num">${L ? dur(L.end - L.start) : 'None yet'}</b><span class="d">${L ? `${hhmm(L.start)} to ${hhmm(L.end)}` : 'Needs 25 minutes'}</span></div>
+    <div class="tile${p}"><small>App switches</small><b class="num">${N.switches}</b><span class="d">Usually ${AVG.switches} by tonight</span></div>
+    <div class="tile${p}"><small>Away</small><b class="num">${dur(N.away)}</b><span class="d">Mostly lunch</span></div>
+  </div>`;
+}
+
+function flane(blocks) {
+  return `<div class="flane">${blocks.map((b) => `<i style="left:${pct(b.start, FROM, TO)}%;width:${((b.end - b.start) / (TO - FROM)) * 100}%" data-tip="focus" data-a="${b.start}" data-b="${b.end}" data-app="${b.main}"></i><span style="left:${pct((b.start + b.end) / 2, FROM, TO)}%">${dur(b.end - b.start)}</span>`).join('')}</div>`;
+}
+function mlane(meetings) {
+  return `<div class="mlane">${meetings.map((s) => `<i style="left:${pct(s.start, FROM, TO)}%;width:${((s.end - s.start) / (TO - FROM)) * 100}%" data-tip="seg" data-a="${s.start}" data-b="${s.end}" data-app="${s.app}" data-title="${esc(s.title)}"></i><span style="position:absolute;top:3px;left:calc(${pct(s.end, FROM, TO)}% + 6px);font-size:11.5px;color:#d8d2fb;white-space:nowrap">${esc(s.title)}</span>`).join('')}</div>`;
+}
+function lane(segs, h, opts = {}) {
+  const html = strip(segs, FROM, TO, { h, width: W, ...opts });
+  return html.replace(/<i class="([^"]*)" data-i="(\d+)"/g, (all, cls, i) => { const s = segs[+i]; return `<i class="${cls}" data-i="${i}" data-tip="seg" data-a="${s.start}" data-b="${s.end}" data-app="${s.app || ''}" data-cat="${s.cat}" data-title="${esc(s.title || '')}" data-on="${s.onscreen ? 1 : 0}" data-disp="${s.display || ''}"`; });
+}
+function frontRuns(segs, upTo) {
+  const runs = bucket(segs, FROM, upTo, 3);
+  return runs.map((r) => {
+    const apps = {};
+    for (const s of segs) { const o = Math.min(s.end, r.end) - Math.max(s.start, r.start); if (o > 0 && s.app) apps[s.app] = (apps[s.app] || 0) + o; }
+    const main = Object.entries(apps).sort((a, b) => b[1] - a[1])[0];
+    return { ...r, app: main ? main[0] : null, title: Object.entries(apps).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([a, v]) => `${APPS[a].name} ${dur(v)}`).join(', ') };
+  });
+}
+
+function dispRuns(segs, upTo, size = 3) {
+  const out = [];
+  for (let t = FROM; t < upTo; t += size) {
+    const w = {};
+    for (const s of segs) { const o = Math.min(s.end, t + size) - Math.max(s.start, t); if (o > 0) { const k = s.app + '|' + (s.onscreen ? 1 : 0); w[k] = (w[k] || 0) + o; } }
+    const top = Object.entries(w).sort((a, b) => b[1] - a[1])[0];
+    if (!top || top[1] < size / 2) continue;
+    const [app, on] = top[0].split('|');
+    const last = out[out.length - 1];
+    if (last && last.app === app && last.onscreen === (on === '1') && last.end === t) last.end = t + size;
+    else { const src = segs.find((s) => s.app === app && s.end > t && s.start < t + size); out.push({ ...src, start: t, end: t + size, onscreen: on === '1' }); }
+  }
+  return out;
+}
+
+function timeline(N, { upTo = DAY.last, paused = null } = {}) {
+  let runs = frontRuns(N.segs, upTo);
+  if (paused) runs = [...runs, { start: paused[0], end: paused[1], cat: 'other', paused: true, app: null, title: '' }];
+  const meetings = N.segs.filter((s) => s.app === 'meet');
+  const hrs = (TO - FROM) / 60;
+  const lanes = DISPLAYS.map((d) => {
+    const segs = dispRuns(backdrop(d.id, upTo), upTo);
+    return `<div class="k">${esc(d.name)}<small>${esc(d.note)}</small></div><div class="gridlines" style="--hours:${hrs}">${lane(segs, 10, { draw: true, dd: '.35s' })}</div>`;
+  }).join('');
+  const nowAt = paused ? paused[1] : null;
+  return `<div class="card" id="tlcard"><h3>Hour by hour<span class="sp"></span><span class="legend">${['build', 'watch', 'learn', 'admin', 'talk', 'social'].filter((c) => N.byCat[c]).map((c) => chip(c, null, { button: true })).join('')}</span></h3>
+    <div class="tl">
+      <div class="k">Focus</div>${flane(N.blocks)}
+      <div class="k" style="color:var(--text);font-weight:600">In front<small>What had focus</small></div><div class="gridlines" style="--hours:${hrs}">${lane(runs, 22, { now: nowAt, future: nowAt, dd: '.2s' })}</div>
+      <div class="k">Meetings</div>${mlane(meetings)}
+      <div class="div"></div>
+      <div class="cap2">On screen, per display</div>
+      ${lanes}
+      <div></div><div>${axis(FROM, TO, hoursTicks(FROM, TO).filter((x, i) => i % 2 === 0))}</div>
+    </div>
+    <div class="foot"><span><i class="k1"></i>In front</span><span><i class="k2"></i>On screen, another app had focus</span><span><i class="k3"></i>Away from the Mac</span><span><i class="k4"></i>Focus stretch, 25 minutes or more</span><span style="margin-inline-start:auto">Only time in front counts towards categories.</span></div>
+  </div>`;
+}
+
+function catsCard(N, partial = false) {
+  const rows = CATS.filter((c) => N.byCat[c.id]).sort((a, b) => (a.id === 'away') - (b.id === 'away') || N.byCat[b.id] - N.byCat[a.id]);
+  const max = Math.max(...rows.map((c) => N.byCat[c.id]));
+  return `<div class="card"><h3>Where the time went</h3><div class="sub">Time in front, by category. Brok sorts apps and sites; you can change any of them.</div>
+    <div class="cats">${rows.map((c) => { const v = N.byCat[c.id], d = Math.round(v - (AVG[c.id] ?? AVG.away)); return `<div class="cr" data-tip="cat" data-cat="${c.id}"><span class="n">${c.id === 'away' ? '<span class="swatch away"></span>' : `<span class="swatch" style="--c:${c.color}"></span>`}${c.name}</span><span class="bar"><i class="${c.id === 'away' ? 'away' : ''}" style="--c:${c.color};width:${(v / max) * 100}%"></i></span><span class="v">${dur(v)}</span><span class="dl">${partial ? '' : Math.abs(d) < 5 ? 'usual' : (d > 0 ? '+' : '−') + dur(Math.abs(d))}</span></div>`; }).join('')}</div>
+    <div class="foot" style="margin-top:10px">${partial ? 'Comparisons come back once the day is complete.' : 'Compared with your average Thursday over the last 4 weeks.'}</div></div>`;
+}
+
+function appsCard(N, upTo = DAY.last) {
+  const onScreen = {};
+  DISPLAYS.forEach((d) => backdrop(d.id, upTo).filter((s) => s.onscreen).forEach((s) => { onScreen[s.app] = (onScreen[s.app] || 0) + s.end - s.start; }));
+  const rows = Object.entries(N.byApp).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  return `<div class="card" id="apps"><h3>Apps and sites<span class="sp"></span><span style="font-size:12.5px;font-weight:400;color:var(--t54)">In front, plus time only on screen</span></h3>
+    <div class="apps">${rows.map(([id, v]) => { const A = APPS[id], c = CAT[A.cat]; const sub = id === 'slack' ? 'Mostly #design-review-and-weekly-planning-for-the-whole-product-group-north-and-south' : A.host ? `${A.host} in Brave` : 'App'; return `<div class="ar"><span class="lt" aria-hidden="true">${esc(A.name[0])}</span><span class="nm"><b>${esc(A.name)}</b><small title="${esc(sub)}">${esc(sub)}</small></span><button class="catbtn${id === 'yt' ? '' : ''}" data-app="${id}" aria-haspopup="dialog" aria-expanded="false"><span class="swatch" style="--c:${c.color}"></span>${c.name}${chev}</button><span class="t">${dur(v)}${onScreen[id] ? `<small>+${dur(onScreen[id])} on screen</small>` : ''}</span></div>`; }).join('')}</div>
+    <div class="foot" style="margin-top:8px"><button class="b sm quiet" style="padding:0">Show all 13 apps and sites</button></div></div>`;
+}
+
+function switchCard(N) {
+  const hours = [];
+  for (let h = 7; h < 21; h++) {
+    let n = 0, prev = null;
+    for (const s of N.segs) { if (!s.app) continue; if (s.start >= h * 60 && s.start < h * 60 + 60 && prev && prev !== s.app) n++; prev = s.app; }
+    hours.push(n);
+  }
+  const max = Math.max(...hours, 20), avg = 12;
+  const pairs = Object.entries(N.pairs).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const pmax = pairs[0][1];
+  const name = (k) => k.split('+').map((a) => APPS[a].name).join(' and ');
+  return `<div class="card"><h3>Switching<span class="sp"></span><span style="font-size:13px;font-weight:400;color:var(--t54)"><b style="color:var(--text)" class="num">${N.switches}</b> switches today</span></h3>
+    <div class="sub">Each time a different app came to the front. Short hops break a stretch even when the work is the same.</div>
+    <div class="sw-wrap">
+      <div><div class="hcols" style="--n:${hours.length}">${hours.map((n, i) => `<div data-tip="hour" data-h="${7 + i}" data-n="${n}"><span class="cb grow${n >= 15 ? ' peak' : ''}" style="--i:${i};height:${(n / max) * 92}px"></span><span>${String(7 + i).padStart(2, '0')}</span></div>`).join('')}<span class="ref" style="bottom:${(avg / max) * 92 + 18}px"><em>Your usual, ${avg} an hour</em></span></div></div>
+      <div class="pairs"><div style="font-size:12px;color:var(--t54)">Most swapped</div>${pairs.map(([k, v]) => `<div class="pair"><div>${esc(name(k))}<div class="pb"><i style="width:${(v / pmax) * 100}%"></i></div></div><b>${v}</b></div>`).join('')}</div>
+    </div></div>`;
+}
+
+const MINI = (N, from, to, pick) => strip(frontRuns(N.segs, DAY.last).filter((r) => r.end > from && r.start < to).map((r) => ({ ...r, start: Math.max(r.start, from), end: Math.min(r.end, to), hit: r.cat === pick })), from, to, { h: 10, width: 260, draw: false, hit: false, cls: 'isolate' });
+
+function ideas(N) {
+  const yt = N.ytRuns;
+  return `<div><div class="phead" style="min-height:0;margin:8px 0 12px"><h2 style="font-size:17px">Ideas from Brok</h2><span style="font-size:13px;color:var(--t54)">Small changes, each with the reason behind it. Try one at a time.</span></div>
+  <div class="grid3">
+    <div class="idea"><div class="top"><span class="gain">about 1h back</span></div><h4>Keep YouTube to one stretch after lunch</h4>
+      <p>You watched <b style="color:var(--text)">${dur(N.yt)}</b> today, which is fine. It came back three times though, so the afternoon started late.</p>
+      <div class="why"><span class="wl">Why Brok thinks so</span>${MINI(N, m('12:00'), m('16:00'), 'watch')}<ul>${yt.map((s) => `<li><b>${hhmm(s.start)} to ${hhmm(s.end)}</b>, ${dur(s.end - s.start)}</li>`).join('')}<li>On Tuesday, with one stretch, you were back in VS Code by 13:45.</li></ul></div>
+      <div class="acts"><button class="b sm pri">Try it tomorrow</button><button class="b sm quiet">Not for me</button></div></div>
+    <div class="idea"><div class="top"><span class="gain">about 40m back</span></div><h4>Check Slack at set times after 16:00</h4>
+      <p>Slack and VS Code swapped ${N.codeSlack} times between 16:00 and 17:44. Your replies were short, so most could wait 20 minutes.</p>
+      <div class="why"><span class="wl">Why Brok thinks so</span>${MINI(N, m('15:30'), m('18:00'), 'talk')}<ul><li>Longest quiet stretch in that time: <b>7 minutes</b></li><li>Average reply length: <b>9 words</b></li><li>Mornings with set checks this week averaged a <b>41 minute</b> stretch.</li></ul></div>
+      <div class="acts"><button class="b sm pri">Hold Slack until 17:00</button><button class="b sm quiet">Not for me</button></div></div>
+    <div class="idea tried"><div class="top"><span class="gain good">keep this</span></div><h4>Your mornings are working</h4>
+      <p>09:40 to 11:32 was your longest stretch this week, with only Terminal in between. You did the same on Tuesday.</p>
+      <div class="why"><span class="wl">What made it work</span><ul><li>Slack was on the other display, but you never brought it to the front.</li><li>Lofi was playing on the Dell, which Brok did not count as watching.</li><li>No meetings until 15:30.</li></ul></div>
+      <div class="acts"><button class="b sm">Protect 09:30 to 11:30</button></div></div>
+  </div></div>`;
+}
+
+function beforeAfter() {
+  const row = (lb, sm, b, a, max, txt) => `<div class="bar2"><div class="lb">${lb}<small>${sm}</small></div><div class="db" role="img" aria-label="${esc(lb)}: before ${txt[0]}, after ${txt[1]}"><span class="ln" style="left:${Math.min(b, a) / max * 100}%;width:${Math.abs(a - b) / max * 100}%"></span><span class="p b4" style="left:${b / max * 100}%"></span><span class="p af" style="left:${a / max * 100}%"></span></div><div class="vv">${txt[0]} to <b>${txt[1]}</b></div></div>`;
+  return `<div class="card"><h3>Since you started checking Slack at set times<span class="sp"></span><span style="font-size:12.5px;font-weight:400;color:var(--t54);display:inline-flex;gap:14px"><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:50%;background:#8d8d96"></i>Week before</span><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:50%;background:var(--pink)"></i>Since Mon 15 Dec</span></span></h3>
+    <div class="sub">Mornings only, since that is when you tried it.</div>
+    <div class="ba">
+      ${row('Average stretch', 'Building, before lunch', 22, 41, 60, ['22m', '41m'])}
+      ${row('Switches a morning', 'Every app', 96, 44, 120, ['96', '44'])}
+      ${row('Time in Slack', 'Same talking, fewer hops', 58, 54, 120, ['58m', '54m'])}
+    </div></div>`;
+}
+
+function privacy(state = 'on') {
+  const tg = (on, b, s) => `<div class="tg"><span class="nm"><b>${b}</b><small>${s}</small></span><button class="toggle" role="switch" aria-checked="${on}" aria-label="${esc(b)}"></button></div>`;
+  return `<div class="card"><h3>Privacy<span class="sp"></span><button class="b sm">${state === 'paused' ? 'Resume now' : 'Pause for an hour'}</button><button class="b sm">Pause until tomorrow</button><button class="b sm red">Forget today</button></h3>
+    <div class="priv"><div>
+      ${tg(true, 'What is in front', 'The app and window title every 5 seconds.')}
+      ${tg(true, 'Sites in your browser', 'The site name only, never the full address.')}
+      ${tg(true, 'Your other displays', 'Which app is visible on each screen. No screenshots.')}
+      ${tg(false, 'Titles of videos', 'Lets Brok tell a tutorial from entertainment.')}
+    </div><div>
+      <div style="font-size:13.5px;font-weight:500">Never tracked</div><div style="font-size:12px;color:var(--t54)">Time here shows as Private, with no app name.</div>
+      <div class="never"><span class="lock">1Password</span><span class="lock">Messages</span><span class="lock">bank.example.co.uk</span><span class="lock">Private windows</span><button>Add an app or site</button></div>
+      <div class="stays">${FACE(18)}<span><b>Everything stays on this Mac.</b> Brok keeps 90 days. To write your summary, Brok's model reads the day's totals and the names of your top apps, never window titles you have marked private.</span></div>
+    </div></div></div>`;
+}
+
+function brokNote(html, acts = '') {
+  return `<div class="card brok">${FACE(32)}<div><p>${html}</p>${acts ? `<div class="acts">${acts}</div>` : ''}</div></div>`;
+}
+
+function renderToday() {
+  const N = today();
+  col.innerHTML = head('day', 'Thursday 18 December') +
+    brokNote(`A good day with a strong start. <b>09:40 to 11:32</b> was your longest stretch this week. The afternoon was choppier: YouTube came in three stretches after lunch, and Slack kept pulling you out of VS Code after 16:00. Nothing wrong with any of it. If you want time back, those are the two easiest places.`, '<button class="b sm">Talk it through</button><button class="b sm quiet">Copy summary</button>') +
+    tiles(N) + timeline(N) + `<div class="grid2">${catsCard(N)}${appsCard(N)}</div>` + switchCard(N) + ideas(N) + beforeAfter() + privacy();
+}
+
+function renderPaused() {
+  const at = m('12:30'), now = m('13:20');
+  const N = today(at);
+  col.innerHTML = head('day', 'Thursday 18 December', true) +
+    `<div class="banner"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1.2" fill="currentColor"/><rect x="9.5" y="2.5" width="3" height="11" rx="1.2" fill="currentColor"/></svg><span><b>Tracking is paused until 14:00.</b> Brok is not noting anything. The gap will show as Paused, not as Away.</span><span class="sp"></span><button class="b sm pri">Resume now</button></div>` +
+    tiles(N, { paused: true }) + timeline(N, { upTo: at, paused: [at, now] }) + `<div class="grid2">${catsCard(N, true)}${appsCard(N, at)}</div>` + privacy('paused');
+}
+
+function renderEmpty() {
+  const start = m('16:48'), now = m('17:00');
+  const segs = [{ start, end: m('16:53'), cat: 'build' }, { start: m('16:53'), end: m('16:55'), cat: 'talk' }, { start: m('16:55'), end: now, cat: 'build' }];
+  document.querySelector('.bot small').textContent = 'Learning your day';
+  col.innerHTML = head('day', 'Thursday 18 December', false, true) + `<div class="card"><div class="empty">${FACE(56)}<h3>Brok is getting to know your day</h3>
+      <p>From now on Brok notes which app is in front, a few times a minute, on this Mac only. Your first summary arrives tonight once you wrap up, and the ideas get better after a week.</p>
+      <div class="sofar"><div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--t54);margin-bottom:8px"><span>So far today</span><span class="num">12 minutes</span></div>${strip(segs, m('07:00'), m('21:00'), { h: 18, width: 760, now, future: now })}<div style="margin-top:6px">${axis(m('07:00'), m('21:00'), [m('07:00'), m('11:00'), m('15:00'), m('19:00'), m('21:00')])}</div></div>
+    </div></div>
+    <div class="learn3">
+      <div class="card"><h4>What Brok looks at</h4><ul><li>The app in front and its window title</li><li>The site name in your browser</li><li>Which app is visible on each display</li><li>When you step away, and calendar meetings</li></ul></div>
+      <div class="card"><h4>What it never looks at</h4><ul><li>Screenshots or the content of your screen</li><li>Keystrokes or anything you type</li><li>Private windows and apps you exclude</li><li>Full web addresses</li></ul></div>
+      <div class="card"><h4>How Brok talks about it</h4><ul><li>One glance in the notch, any time</li><li>A short summary in the evening</li><li>Nudges only for sites you pick</li><li>Ideas, never scores or streaks</li></ul></div>
+    </div>` + privacy();
+}
+
+function renderWeek() {
+  const days = WEEK;
+  const order = CATS.filter((c) => c.id !== 'away');
+  const tot = (d) => order.reduce((a, c) => a + (d[c.id] || 0), 0);
+  const top = 720, H = 168;
+  const focus = days.reduce((a, d) => a + d.focus, 0);
+  const cols = days.map((d, i) => `<div class="dc${d.today ? ' today' : ''}" data-tip="day" data-i="${i}"><span class="val">${dur(tot(d))}</span><div class="stack grow" style="--i:${i}">${order.filter((c) => d[c.id] > 0).map((c) => `<i style="--c:${c.color};height:${Math.max(1, (d[c.id] / top) * H - 2)}px"></i>`).join('')}</div><span class="lab">${d.today ? 'Today' : `${d.d} ${d.n}`}</span></div>`).join('');
+  const grid = [0, 4, 8, 12].map((h) => `<span class="gl${h ? '' : ' base'}" style="bottom:${22 + (h * 60 / top) * H}px"></span>`).join('');
+  const yax = `<div class="yax">${[0, 4, 8, 12].map((h) => `<span style="bottom:${22 + (h * 60 / top) * H}px">${h}h</span>`).join('')}</div>`;
+  const heatRows = days.map((d, di) => {
+    const cells = [];
+    for (let h = 7; h < 21; h++) {
+      const weekend = d.d === 'Sat' || d.d === 'Sun';
+      const base = weekend ? (h >= 10 && h <= 12 ? 8 : 0) : h >= 9 && h <= 11 ? 42 + (di * 7) % 15 : h === 12 ? 18 : h >= 13 && h <= 14 ? 6 : h >= 16 && h <= 18 ? 16 + (di * 5) % 14 : h >= 19 ? 8 : 4;
+      const v = d.d === 'Tue' && h >= 9 && h <= 11 ? 58 : base;
+      cells.push(v ? `<i style="opacity:${0.12 + (v / 60) * 0.88}" data-tip="heat" data-d="${d.d}" data-h="${h}" data-v="${v}"></i>` : '<i class="z"></i>');
+    }
+    return `<span>${d.today ? 'Today' : d.d}</span>${cells.join('')}`;
+  }).join('');
+  const hdr = '<span></span>' + Array.from({ length: 14 }, (_, i) => `<span class="h">${i % 2 ? '' : String(7 + i).padStart(2, '0')}</span>`).join('');
+  const last = { build: 1310, watch: 520, learn: 230, admin: 300, talk: 540, social: 250, other: 60 };
+  const spark = (c) => { const vals = days.map((d) => d[c] || 0), mx = Math.max(...vals, 1); const pts = vals.map((v, i) => `${(i / 6) * 100},${22 - (v / mx) * 18}`).join(' '); const lx = 100, ly = 22 - (vals[6] / mx) * 18; return `<svg width="100" height="26" viewBox="-4 0 108 26" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#8d8d96" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${lx}" cy="${ly}" r="3.5" fill="${CAT[c].color}" stroke="#1f1f1f" stroke-width="2"/></svg>`; };
+  const trows = order.filter((c) => c.id !== 'other').map((c) => { const v = days.reduce((a, d) => a + (d[c.id] || 0), 0), d = v - last[c.id]; return `<tr><td class="c"><span class="swatch" style="--c:${c.color}"></span>${c.name}</td><td class="n">${dur(v)}</td><td class="n" style="color:var(--t54)">${Math.abs(d) < 10 ? 'about the same' : (d > 0 ? '+' : '−') + dur(Math.abs(d))}</td><td class="sp">${spark(c.id)}</td></tr>`; }).join('');
+  col.innerHTML = head('week', '12 to 18 December') +
+    brokNote(`Your best week for focus this month, <b>${dur(focus)}</b> in stretches of 25 minutes or more. Mornings are clearly your time: nearly every long stretch started between 09:00 and 10:00. Afternoons are where the week leaks a little, mostly to Slack hops and a long lunch break with YouTube.`, '<button class="b sm">Talk it through</button>') +
+    `<div class="tiles"><div class="tile hero">${ring(56, 60, { stroke: 6, label: 'Focus goal met on 3 of 5 weekdays' })}<div><small>Focused this week</small><b class="num">${dur(focus)}</b><span class="d">3 of 5 weekdays at goal</span></div></div>
+      <div class="tile"><small>On your Mac</small><b class="num">${dur(days.reduce((a, d) => a + tot(d), 0))}</b><span class="d">Weekend included</span></div>
+      <div class="tile"><small>Best day</small><b>Tuesday</b><span class="d">4h 54m focused</span></div>
+      <div class="tile"><small>Switches a weekday</small><b class="num">${Math.round(days.filter((d) => !['Sat', 'Sun'].includes(d.d)).reduce((a, d) => a + d.switches, 0) / 5)}</b><span class="d">230 last week</span></div>
+      <div class="tile"><small>Longest stretch</small><b class="num">1h 52m</b><span class="d">Today, 09:40</span></div></div>
+    <div class="card"><h3>Each day<span class="sp"></span><span class="legend">${order.filter((c) => c.id !== 'other').map((c) => chip(c.id, null)).join('')}${chip('other', null)}</span></h3><div class="sub">Time in front, by category.</div>
+      <div class="wcols">${grid}${yax}${cols}</div></div>
+    <div class="grid2"><div class="card"><h3>When you focus best</h3><div class="sub">Minutes of focus in each hour. Darker means more.</div><div class="heat">${hdr}${heatRows}</div><div class="heatkey">Less<i style="opacity:.15"></i><i style="opacity:.4"></i><i style="opacity:.7"></i><i></i>More</div></div>
+      <div class="card"><h3>Categories, this week</h3><div class="sub">Compared with the 7 days before.</div><table class="trend"><thead><tr><th>Category</th><th class="n">This week</th><th class="n">Change</th><th class="sp">Each day</th></tr></thead><tbody>${trows}</tbody></table></div></div>
+    <div><div class="phead" style="min-height:0;margin:8px 0 12px"><h2 style="font-size:17px">Ideas for next week</h2></div><div class="grid3">
+      <div class="idea"><div class="top"><span class="gain">about 3h back a week</span></div><h4>Start the afternoon before the video</h4><p>On four days, YouTube right after lunch ran past 40 minutes. On Tuesday you watched later, at 17:00, and still watched just as much.</p><div class="acts"><button class="b sm pri">Nudge me at 13:40</button><button class="b sm quiet">Not for me</button></div></div>
+      <div class="idea"><div class="top"><span class="gain">about 1h back a week</span></div><h4>Wednesday needs a quieter hour</h4><p>Wednesday had 251 switches and the most time in Slack. Two meetings sat right in the middle of the morning.</p><div class="acts"><button class="b sm pri">Suggest a slot</button><button class="b sm quiet">Not for me</button></div></div>
+      <div class="idea tried"><div class="top"><span class="gain good">working</span></div><h4>Slack at set times is paying off</h4><p>Your average morning stretch went from 22 to 41 minutes since Monday, with the same time spent talking.</p><div class="acts"><button class="b sm">Keep it on</button></div></div>
+    </div></div>`;
+}
+
+({ today: renderToday, week: renderWeek, empty: renderEmpty, paused: renderPaused })[STATE]();
+
+YD.bindTips(document.body, (el) => {
+  const k = el.dataset.tip;
+  if (k === 'seg') {
+    const s = { start: +el.dataset.a, end: +el.dataset.b, app: el.dataset.app || null, cat: el.dataset.cat || (el.dataset.app ? APPS[el.dataset.app].cat : 'away'), title: el.dataset.title, onscreen: el.dataset.on === '1', display: el.dataset.disp || (el.dataset.app ? APPS[el.dataset.app].display : '') };
+    if (el.classList.contains('paused')) return `<div class="tt">Paused</div><div class="tm">${hhmm(s.start)} to ${hhmm(s.end)}. Brok noted nothing.</div>`;
+    if (!el.dataset.disp && el.closest('#tlcard') && el.closest('.strip') && s.cat !== 'away') return `<div class="tt"><span class="swatch" style="--c:${CAT[s.cat].color}"></span>${CAT[s.cat].name}</div><div class="tw">${esc(s.title)}</div><div class="tm">${hhmm(s.start)} to ${hhmm(s.end)}, ${dur(s.end - s.start)}</div>`;
+    return segTip(s);
+  }
+  if (k === 'focus') return `<div class="tt">Focus stretch</div><div class="tm">${hhmm(+el.dataset.a)} to ${hhmm(+el.dataset.b)}, ${dur(+el.dataset.b - +el.dataset.a)}<br>Mostly ${APPS[el.dataset.app].name}</div>`;
+  if (k === 'hour') return `<div class="tt">${el.dataset.h}:00 to ${+el.dataset.h + 1}:00</div><div class="tm">${el.dataset.n} switches</div>`;
+  if (k === 'heat') return `<div class="tt">${el.dataset.d}, ${el.dataset.h}:00</div><div class="tm">${el.dataset.v} minutes of focus</div>`;
+  if (k === 'day') { const d = WEEK[+el.dataset.i]; return `<div class="tt">${d.today ? 'Today' : d.d + ' ' + d.n}</div><div class="tm">${CATS.filter((c) => d[c.id] && c.id !== 'away').map((c) => `${c.name} ${dur(d[c.id])}`).join('<br>')}<br>Focused ${dur(d.focus)}</div>`; }
+  if (k === 'cat') return null;
+  return null;
+});
+
+document.addEventListener('mouseover', (e) => {
+  const c = e.target.closest('#tlcard .legend .chip');
+  const card = document.getElementById('tlcard'); if (!card) return;
+  card.querySelectorAll('.strip').forEach((s) => s.classList.toggle('isolate', !!c));
+  card.querySelectorAll('.strip i').forEach((i) => i.classList.toggle('hit', !!c && i.dataset.cat === c.dataset.cat));
+});
+
+let pop = null;
+function closePop() { if (pop) { pop.remove(); pop = null; document.querySelectorAll('.catbtn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); } }
+function openPop(btn) {
+  closePop();
+  const id = btn.dataset.app, A = APPS[id];
+  btn.setAttribute('aria-expanded', 'true');
+  pop = document.createElement('div'); pop.className = 'pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', `Category for ${A.name}`);
+  pop.innerHTML = `<div class="ph"><b>${esc(A.name)}</b>Brok put this in ${CAT[A.cat].name}. Pick what fits.</div>
+    <div class="opts" role="radiogroup">${CATS.filter((c) => c.id !== 'away').map((c) => `<button class="opt" role="radio" aria-checked="${c.id === A.cat}" data-c="${c.id}"><span class="swatch" style="--c:${c.color}"></span>${c.name}</button>`).join('')}</div>
+    ${A.host ? `<hr><div class="scope"><label><input type="radio" name="sc" checked><span>All of ${esc(A.host)}<small>Today and every day after</small></span></label><label><input type="radio" name="sc"><span>Only this video<small>${esc(A.titles[0])}</small></span></label></div>` : ''}
+    ${id === 'yt' ? `<div class="hintrow">${FACE(14)}<span>One of today's videos looked like Learning: a 45 minute deep dive on jet engines. Want Brok to sort long explainers into Learning?</span></div>` : ''}`;
+  document.body.append(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = (r.right - 300 + scrollX) + 'px'; pop.style.top = (r.bottom + 6 + scrollY) + 'px';
+  pop.addEventListener('click', (e) => { const o = e.target.closest('.opt'); if (!o) return; pop.querySelectorAll('.opt').forEach((x) => x.setAttribute('aria-checked', String(x === o))); const c = CAT[o.dataset.c]; btn.innerHTML = `<span class="swatch" style="--c:${c.color}"></span>${c.name}${chev}`; btn.classList.toggle('custom', o.dataset.c !== A.cat); });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.catbtn');
+  if (b) { if (b.getAttribute('aria-expanded') === 'true') closePop(); else openPop(b); return; }
+  if (pop && !e.target.closest('.pop')) closePop();
+  const t = e.target.closest('.toggle'); if (t) t.setAttribute('aria-checked', String(t.getAttribute('aria-checked') !== 'true'));
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+if (new URLSearchParams(location.search).has('pop')) { const b = document.querySelector('.catbtn[data-app="yt"]'); if (b) openPop(b); }
+</script>
+</body>
+</html>

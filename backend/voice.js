@@ -1,6 +1,6 @@
 window.BrokVoice = (() => {
   const RATE = 16000, FRAME = 1024, VOICE_PEAK = .02, SETTLE_MS = 2500, MIN_CLIP_BYTES = 2000;
-  const URL_BASE = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime';
+  const LIVE = `ws://${location.host || '127.0.0.1:8799'}/brok/stt-live`;
 
   const tidy = t => String(t || '').replace(/\s+/g, ' ').replace(/\s+([,.!?;:])/g, '$1').trim();
   const relax = text => String(text || '').replace(/\p{Lu}[\p{L}\p{N}'’]*/gu, w => /^\p{Lu}{2,}|\p{Ll}\p{Lu}/u.test(w) ? w : w.toLowerCase()).replace(/(^|[^.])\.$/, '$1');
@@ -16,11 +16,6 @@ window.BrokVoice = (() => {
   }
   const peakOf = samples => { let peak = 0; for (const x of samples) peak = Math.max(peak, Math.abs(x)); return peak; };
 
-  function socketUrl({ token, keyterms = [] }) {
-    const q = new URLSearchParams({ model_id: 'scribe_v3_live', audio_format: 'pcm_16000', commit_strategy: 'manual', language_code: 'en', token });
-    for (const term of keyterms) q.append('keyterms', term);
-    return `${URL_BASE}?${q}`;
-  }
 
   async function transcribeClip(blob) {
     if (blob.size < MIN_CLIP_BYTES) return '';
@@ -44,10 +39,8 @@ window.BrokVoice = (() => {
     const look = text => relaxed ? relax(text) : text;
     const report = () => { const text = tidy(committed.concat(partial).join(' ')); onText({ text, shown: look(text), partial: tidy(partial) }); };
     const fail = () => { failed = true; settle?.(); };
-    const push = (samples, commit = false) => {
-      const message = JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: base64(pcm16(samples)), sample_rate: RATE, commit });
-      if (socket?.readyState === 1) socket.send(message); else if (!failed) queued.push(message);
-    };
+    const send = message => { if (socket?.readyState === 1) socket.send(message); else if (!failed) queued.push(message); };
+    const push = samples => send(pcm16(samples));
     const closeAll = () => {
       closed = true;
       tap.onaudioprocess = null;
@@ -62,7 +55,7 @@ window.BrokVoice = (() => {
       if (over) return; over = true;
       tap.onaudioprocess = null;
       const clipReady = stopBackup();
-      if (!failed) { push(new Float32Array(RATE / 10), true); await new Promise(r => { settle = r; setTimeout(r, SETTLE_MS); }); }
+      if (!failed) { push(new Float32Array(RATE / 2)); send(JSON.stringify({ type: 'Finalize' })); await new Promise(r => { settle = r; setTimeout(r, SETTLE_MS); }); }
       await clipReady; closeAll();
       const live = tidy(committed.concat(partial).join(' '));
       if (live && !failed) return resolve(live);
@@ -74,16 +67,18 @@ window.BrokVoice = (() => {
     session.then(s => {
       if (closed || (over && !settle)) return;
       relaxed = !!s.relaxed;
-      if (!s.token) return fail();
-      socket = new WebSocket(socketUrl(s));
+      if (!s.live) return fail();
+      socket = new WebSocket(`${LIVE}?agent=${encodeURIComponent(agentId)}`);
       socket.onopen = () => queued.splice(0).forEach(m => socket.send(m));
       socket.onerror = fail;
       socket.onclose = () => { if (!over) fail(); };
       socket.onmessage = e => {
         let m; try { m = JSON.parse(e.data); } catch { return; }
-        if (m.error || /error$/.test(m.message_type || '')) return fail();
-        if (m.message_type === 'partial_transcript' && m.text && m.text !== partial) { partial = m.text; heard = true; lastSoundAt = Date.now(); report(); }
-        if (m.message_type === 'committed_transcript') { if (m.text) committed.push(m.text); partial = ''; report(); settle?.(); }
+        if (m.type === 'Error') return fail();
+        if (m.type !== 'Results') return;
+        const text = m.channel?.alternatives?.[0]?.transcript || '';
+        if (m.is_final) { if (text) committed.push(text); partial = ''; report(); if (m.from_finalize) settle?.(); }
+        else if (text && text !== partial) { partial = text; heard = true; lastSoundAt = Date.now(); report(); }
       };
     });
 

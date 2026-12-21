@@ -5,6 +5,8 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Vision/Vision.h>
 #include <node_api.h>
+#include <string>
+#import "hands.h"
 
 static EKEventStore *gStore = nil;
 static BOOL gStoreReady = NO;
@@ -242,6 +244,52 @@ static id opFront(NSDictionary *a) {
   return @{ @"name": f.localizedName ?: @"", @"bundleId": f.bundleIdentifier ?: @"", @"pid": @(f.processIdentifier) };
 }
 
+static NSString *focusedTitle(pid_t pid) {
+  id app = CFBridgingRelease(AXUIElementCreateApplication(pid));
+  AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)app, 0.3);
+  CFTypeRef w = NULL;
+  if (AXUIElementCopyAttributeValue((__bridge AXUIElementRef)app, kAXFocusedWindowAttribute, &w) != kAXErrorSuccess || !w) return nil;
+  NSString *t = axString((AXUIElementRef)w, kAXTitleAttribute);
+  CFRelease(w);
+  return t;
+}
+
+static id opScreens(NSDictionary *a) {
+  NSRunningApplication *f = NSWorkspace.sharedWorkspace.frontmostApplication;
+  NSMutableDictionary *front = [NSMutableDictionary dictionary];
+  if (f) {
+    front[@"app"] = f.localizedName ?: @""; front[@"bundleId"] = f.bundleIdentifier ?: @""; front[@"pid"] = @(f.processIdentifier);
+    NSString *t = focusedTitle(f.processIdentifier);
+    if (t.length) front[@"title"] = t.length > 300 ? [t substringToIndex:300] : t;
+  }
+  NSArray *wins = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  NSMutableArray *screens = [NSMutableArray array];
+  int n = 0;
+  for (NSScreen *sc in NSScreen.screens) {
+    CGDirectDisplayID did = [sc.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+    CGRect db = CGDisplayBounds(did);
+    NSMutableDictionary *row = [@{ @"display": @(n++), @"id": @(did), @"w": @(db.size.width), @"h": @(db.size.height), @"main": @(CGDisplayIsMain(did) != 0), @"builtIn": @(CGDisplayIsBuiltin(did) != 0), @"name": sc.localizedName ?: @"" } mutableCopy];
+    NSMutableArray *seen = [NSMutableArray array];
+    double covered = 0, total = db.size.width * db.size.height;
+    for (NSDictionary *w in wins) {
+      CGRect r;
+      if ([w[(id)kCGWindowLayer] intValue] != 0 || ![w[(id)kCGWindowAlpha] doubleValue]) continue;
+      if ([w[(id)kCGWindowOwnerPID] intValue] == getpid()) continue;
+      if (!CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)w[(id)kCGWindowBounds], &r)) continue;
+      CGRect hit = CGRectIntersection(r, db);
+      if (CGRectIsNull(hit) || hit.size.width < 200 || hit.size.height < 150) continue;
+      double share = hit.size.width * hit.size.height / total;
+      NSString *t = w[(id)kCGWindowName] ?: @"";
+      [seen addObject:@{ @"app": w[(id)kCGWindowOwnerName] ?: @"", @"pid": w[(id)kCGWindowOwnerPID] ?: @0, @"title": t.length > 300 ? [t substringToIndex:300] : t, @"share": @(round(share * 100) / 100), @"front": @(f && [w[(id)kCGWindowOwnerPID] intValue] == f.processIdentifier) }];
+      covered += share;
+      if (seen.count >= 3 || covered > 0.95) break;
+    }
+    row[@"windows"] = seen;
+    [screens addObject:row];
+  }
+  return @{ @"front": front, @"screens": screens, @"locked": @([[(NSDictionary *)CFBridgingRelease(CGSessionCopyCurrentDictionary()) objectForKey:@"CGSSessionScreenIsLocked"] boolValue]) };
+}
+
 static void collectText(AXUIElementRef el, NSMutableArray *parts, NSUInteger *total, NSUInteger max, int depth, NSUInteger *nodes) {
   if (!el || depth > 80 || *total >= max || ++*nodes > 6000) return;
   NSString *role = axString(el, kAXRoleAttribute) ?: @"";
@@ -274,6 +322,7 @@ static id opFocus(NSDictionary *a) {
   NSMutableDictionary *out = [NSMutableDictionary dictionary];
   AXUIElementRef win = axElement(app, kAXFocusedWindowAttribute) ?: axElement(app, kAXMainWindowAttribute);
   if (win) out[@"title"] = axString(win, kAXTitleAttribute) ?: @"";
+  if (win) { NSString *doc = axString(win, kAXDocumentAttribute); if (doc.length) out[@"document"] = doc; }
   AXUIElementRef foc = axElement(app, kAXFocusedUIElementAttribute);
   if (foc) { NSString *sel = axString(foc, kAXSelectedTextAttribute); if (sel.length) out[@"selection"] = clip(sel, 20000); CFRelease(foc); }
   if ([a[@"text"] boolValue] && win) {
@@ -359,51 +408,81 @@ static id opOcr(NSDictionary *a) {
   return @{ @"lines": out };
 }
 
-static napi_value Call(napi_env env, napi_callback_info info) {
-  size_t argc = 2; napi_value argv[2];
-  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
-  char opBuf[64] = {0}; size_t opLen = 0;
-  if (argc > 0) napi_get_value_string_utf8(env, argv[0], opBuf, sizeof opBuf, &opLen);
-  NSString *json = @"{}";
-  if (argc > 1) {
-    size_t len = 0; napi_get_value_string_utf8(env, argv[1], NULL, 0, &len);
-    char *buf = (char *)malloc(len + 1); napi_get_value_string_utf8(env, argv[1], buf, len + 1, &len);
-    json = [[NSString alloc] initWithBytes:buf length:len encoding:NSUTF8StringEncoding] ?: @"{}"; free(buf);
-  }
-  NSString *result = @"null";
+static id runOp(NSString *op, NSDictionary *a) {
+  if ([op isEqualToString:@"access"]) return opAccess(a);
+  if ([op isEqualToString:@"request"]) return opRequest(a);
+  if ([op isEqualToString:@"calendars"]) return opCalendars(a);
+  if ([op isEqualToString:@"events"]) return opEvents(a);
+  if ([op isEqualToString:@"addEvent"]) return opAddEvent(a);
+  if ([op isEqualToString:@"reminders"]) return opReminders(a);
+  if ([op isEqualToString:@"addReminder"]) return opAddReminder(a);
+  if ([op isEqualToString:@"completeReminder"]) return opCompleteReminder(a);
+  if ([op isEqualToString:@"contacts"]) return opContacts(a);
+  if ([op isEqualToString:@"front"]) return opFront(a);
+  if ([op isEqualToString:@"screens"]) return opScreens(a);
+  if ([op isEqualToString:@"focus"]) return opFocus(a);
+  if ([op isEqualToString:@"lines"]) return opLines(a);
+  if ([op isEqualToString:@"ocr"]) return opOcr(a);
+  return handsOp(op, a) ?: @{ @"error": @"Unknown operation." };
+}
+
+static std::string runJson(const std::string &op, const std::string &json) {
   @autoreleasepool {
-    id args = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
-    NSDictionary *a = [args isKindOfClass:[NSDictionary class]] ? args : @{};
-    NSString *op = [NSString stringWithUTF8String:opBuf];
-    id r = nil; NSData *d = nil;
+    NSData *d = nil;
     @try {
-      if ([op isEqualToString:@"access"]) r = opAccess(a);
-      else if ([op isEqualToString:@"request"]) r = opRequest(a);
-      else if ([op isEqualToString:@"calendars"]) r = opCalendars(a);
-      else if ([op isEqualToString:@"events"]) r = opEvents(a);
-      else if ([op isEqualToString:@"addEvent"]) r = opAddEvent(a);
-      else if ([op isEqualToString:@"reminders"]) r = opReminders(a);
-      else if ([op isEqualToString:@"addReminder"]) r = opAddReminder(a);
-      else if ([op isEqualToString:@"completeReminder"]) r = opCompleteReminder(a);
-      else if ([op isEqualToString:@"contacts"]) r = opContacts(a);
-      else if ([op isEqualToString:@"front"]) r = opFront(a);
-      else if ([op isEqualToString:@"focus"]) r = opFocus(a);
-      else if ([op isEqualToString:@"lines"]) r = opLines(a);
-      else if ([op isEqualToString:@"ocr"]) r = opOcr(a);
-      else r = @{ @"error": @"Unknown operation." };
+      id args = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json.data() length:json.size()] options:0 error:nil];
+      id r = runOp([NSString stringWithUTF8String:op.c_str()], [args isKindOfClass:[NSDictionary class]] ? args : @{});
       d = [NSJSONSerialization dataWithJSONObject:r ?: @{} options:0 error:nil];
     } @catch (NSException *ex) { d = nil; }
     if (!d) d = [NSJSONSerialization dataWithJSONObject:@{ @"error": @"Could not read that." } options:0 error:nil];
-    if (d) result = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+    return std::string((const char *)d.bytes, d.length);
   }
-  napi_value out; napi_create_string_utf8(env, result.UTF8String, NAPI_AUTO_LENGTH, &out);
+}
+
+static std::string stringArg(napi_env env, napi_value v) {
+  size_t len = 0;
+  if (napi_get_value_string_utf8(env, v, NULL, 0, &len) != napi_ok) return "";
+  std::string s(len + 1, '\0');
+  napi_get_value_string_utf8(env, v, &s[0], len + 1, &len);
+  s.resize(len);
+  return s;
+}
+
+static napi_value Call(napi_env env, napi_callback_info info) {
+  size_t argc = 2; napi_value argv[2], out;
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  std::string r = runJson(argc > 0 ? stringArg(env, argv[0]) : "", argc > 1 ? stringArg(env, argv[1]) : "{}");
+  napi_create_string_utf8(env, r.data(), r.size(), &out);
   return out;
+}
+
+struct Job { std::string op, json, result; napi_deferred done; napi_async_work work; };
+
+static napi_value CallAsync(napi_env env, napi_callback_info info) {
+  size_t argc = 2; napi_value argv[2], promise, name;
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  Job *job = new Job{ argc > 0 ? stringArg(env, argv[0]) : "", argc > 1 ? stringArg(env, argv[1]) : "{}", "", NULL, NULL };
+  napi_create_promise(env, &job->done, &promise);
+  napi_create_string_utf8(env, "brokkit", NAPI_AUTO_LENGTH, &name);
+  napi_create_async_work(env, NULL, name,
+    [](napi_env, void *data) { Job *j = (Job *)data; j->result = runJson(j->op, j->json); },
+    [](napi_env e, napi_status, void *data) {
+      Job *j = (Job *)data; napi_value v;
+      napi_create_string_utf8(e, j->result.data(), j->result.size(), &v);
+      napi_resolve_deferred(e, j->done, v);
+      napi_delete_async_work(e, j->work);
+      delete j;
+    }, job, &job->work);
+  napi_queue_async_work(env, job->work);
+  return promise;
 }
 
 static napi_value Init(napi_env env, napi_value exports) {
   AXUIElementRef everything = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(everything, 1.0); CFRelease(everything);
   napi_value fn; napi_create_function(env, "call", NAPI_AUTO_LENGTH, Call, NULL, &fn);
   napi_set_named_property(env, exports, "call", fn);
+  napi_create_function(env, "callAsync", NAPI_AUTO_LENGTH, CallAsync, NULL, &fn);
+  napi_set_named_property(env, exports, "callAsync", fn);
   return exports;
 }
 

@@ -7,7 +7,7 @@ import * as P from './platform.mjs';
 import * as KS from './keystore.mjs';
 
 const FILE = process.env.BROK_CONFIG || path.join(P.DATA, 'config.json');
-const SECRETS = ['apiKey', 'elevenLabsKey'];
+const SECRETS = ['apiKey', 'deepgramKey'];
 const VAULT = 'Brok Settings';
 let cfg = {};
 try { cfg = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}
@@ -75,7 +75,8 @@ export function status() {
   const agentReady = mode() === 'claude' ? !!a.claude : apiReady();
   return {
     machine: m, agents: a, agentReady, mode: mode(), api: { provider: cfg.apiProvider || null, model: cfg.apiModel || null, hasKey: !!secret.apiKey, baseUrl: cfg.apiBaseUrl || null },
-    voice: { elevenlabs: !!secret.elevenLabsKey, voiceId: cfg.elevenLabsVoiceId || null },
+    voice: { deepgram: !!secret.deepgramKey, voiceId: cfg.deepgramVoice || null },
+    mac: { speed: cfg.macSpeed || 'normal', rules: cfg.macRules || '' },
     maxParallel: maxParallel(), setupDone: !!cfg.setupDone, useChrome: !!cfg.useChrome,
     needsSetup: !cfg.setupDone || !agentReady,
   };

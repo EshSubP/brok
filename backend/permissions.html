@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Permissions</title>
+<style>
+:root { --text:#f5f5f5; --dim:#f5f5f5a8; --faint:#f5f5f566; --line:#ffffff14; --green:#2fd27a; --amber:#ffb547; }
+* { box-sizing:border-box; } html,body { margin:0; background:#121212; color:var(--text); font:14px/20px -apple-system,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+main { padding:28px 32px 40px; max-width:720px; } h1 { font-size:17px; font-weight:500; margin:0 0 4px; } .lead { margin:0 0 18px; color:var(--dim); font-size:13px; text-wrap:pretty; }
+.list { border-top:1px solid var(--line); }
+.row { display:flex; align-items:center; gap:14px; padding:13px 0; border-bottom:1px solid var(--line); }
+.dot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--faint); } .dot.ok { background:var(--green); } .dot.no { background:var(--amber); }
+.nm { flex:1; min-width:0; } .nm b { display:block; font-weight:500; } .nm small { display:block; color:var(--faint); font-size:12.5px; line-height:18px; text-wrap:pretty; }
+.st { font-size:12.5px; color:var(--dim); white-space:nowrap; }
+button { height:30px; padding:0 14px; border-radius:9999px; border:0; background:#ffffff14; color:var(--text); font:inherit; font-size:13px; font-weight:500; cursor:pointer; white-space:nowrap; transition:background-color .15s ease, transform .16s cubic-bezier(.23,1,.32,1); }
+button:active { transform:scale(.97); } @media (hover:hover) { button:hover { background:#ffffff2e; } }
+button.pri { background:var(--text); color:#121212; } @media (hover:hover) { button.pri:hover { background:#fff; } }
+.note { font-size:12px; color:var(--faint); margin-top:16px; line-height:18px; }
+.err { color:var(--amber); font-size:13px; padding:20px 0; }
+</style></head>
+<body><main>
+<h1>Permissions</h1>
+<p class="lead">What Brok can reach on this Mac. Each one is only used for the job next to it. Turn things on when you want that job, and change your mind any time in System Settings.</p>
+<div id="out"></div>
+<p class="note">After you switch something on in System Settings, come back here: this page checks again by itself.</p>
+</main>
+<script>
+const ITEMS = [
+  ['accessibility', 'Accessibility', 'Dictation typing, Brok using your Mac, pointing at things.'],
+  ['screen', 'Screen Recording', 'Looking at your screen when you ask, and pictures of an area you choose.'],
+  ['microphone', 'Microphone', 'Talking to Brok and dictation.'],
+  ['calendar', 'Calendars', 'Your meetings in Your day, and Bots answering what is on today.'],
+  ['reminders', 'Reminders', 'Bots reading and adding your reminders.'],
+  ['contacts', 'Contacts', 'Finding someone to message or email.'],
+  ['disk', 'Full Disk Access', 'Reading Apple Mail and Messages when you ask about them.'],
+];
+const GOOD = new Set(['granted', 'writeOnly']);
+const FRESH = new Set(['notDetermined', 'not-determined']);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function load() {
+  const out = document.getElementById('out');
+  let p;
+  try { p = await (await fetch('/brok/permissions')).json(); } catch { p = { error: 'Could not check.' }; }
+  if (p.error) { out.innerHTML = `<div class="err">${esc(p.error)}</div>`; return; }
+  out.innerHTML = `<div class="list">${ITEMS.map(([k, name, why]) => {
+    const st = p[k] || 'unknown', ok = GOOD.has(st), fresh = FRESH.has(st);
+    return `<div class="row"><span class="dot ${ok ? 'ok' : 'no'}" aria-hidden="true"></span><span class="nm"><b>${name}</b><small>${why}</small></span>
+      <span class="st">${ok ? 'On' : fresh ? 'Not asked yet' : 'Off'}</span>${ok ? '' : `<button class="${fresh ? 'pri' : ''}" data-open="${k}">${fresh ? 'Allow' : 'Open settings'}</button>`}</div>`;
+  }).join('')}</div>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-open]');
+  if (!b) return;
+  await fetch('/brok/permissions/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: b.dataset.open }) }).catch(() => {});
+  setTimeout(load, 1500);
+});
+addEventListener('focus', load);
+setInterval(() => { if (!document.hidden) load(); }, 5000);
+load();
+</script>
+</body></html>
