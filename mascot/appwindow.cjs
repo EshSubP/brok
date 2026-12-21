@@ -77,8 +77,14 @@ function allowMedia() {
   });
 }
 
+function showDock() {
+  if (!app.dock) return;
+  app.dock.show();
+  for (const ms of [600, 2000]) setTimeout(() => { if (main && !main.isDestroyed() && !app.dock.isVisible()) app.dock.show(); }, ms);
+}
+
 function openMain() {
-  if (main && !main.isDestroyed()) { if (main.isMinimized()) main.restore(); main.show(); main.focus(); return main; }
+  if (main && !main.isDestroyed()) { if (main.isMinimized()) main.restore(); showDock(); main.show(); main.focus(); return main; }
   nativeTheme.themeSource = 'dark';
   main = new BrowserWindow({
     width: 1280, height: 840, minWidth: 820, minHeight: 560, show: false, title: 'Brok',
@@ -92,7 +98,7 @@ function openMain() {
   main.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(BASE)) { e.preventDefault(); shell.openExternal(url); } });
   main.once('ready-to-show', () => main.show());
   main.on('closed', () => { main = null; app.dock?.hide(); });
-  app.dock?.show();
+  showDock();
   main.loadURL(BASE + '/brok/app').catch(() => {});
   return main;
 }
