@@ -4,8 +4,10 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Vision/Vision.h>
+#import <CoreAudio/CoreAudio.h>
 #include <node_api.h>
 #include <string>
+#include <vector>
 #import "hands.h"
 
 static EKEventStore *gStore = nil;
@@ -254,6 +256,34 @@ static NSString *focusedTitle(pid_t pid) {
   return t;
 }
 
+static UInt32 audioFlag(AudioObjectID who, AudioObjectPropertySelector what) {
+  AudioObjectPropertyAddress at = { what, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+  UInt32 v = 0, size = sizeof(v);
+  return AudioObjectGetPropertyData(who, &at, 0, NULL, &size, &v) == noErr ? v : 0;
+}
+
+static id opMicApps(NSDictionary *a) {
+  NSMutableArray *out = [NSMutableArray array];
+  if (@available(macOS 14.2, *)) {
+    AudioObjectPropertyAddress at = { kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &at, 0, NULL, &size) != noErr || !size) return @{ @"apps": out };
+    std::vector<AudioObjectID> all(size / sizeof(AudioObjectID));
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &at, 0, NULL, &size, all.data()) != noErr) return @{ @"apps": out };
+    all.resize(size / sizeof(AudioObjectID));
+    for (AudioObjectID one : all) {
+      if (!audioFlag(one, kAudioProcessPropertyIsRunningInput)) continue;
+      AudioObjectPropertyAddress name = { kAudioProcessPropertyBundleID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+      CFStringRef raw = NULL;
+      UInt32 len = sizeof(raw);
+      if (AudioObjectGetPropertyData(one, &name, 0, NULL, &len, &raw) != noErr) raw = NULL;
+      NSString *bundle = raw ? CFBridgingRelease(raw) : @"";
+      [out addObject:@{ @"pid": @((int)audioFlag(one, kAudioProcessPropertyPID)), @"bundleId": bundle }];
+    }
+  }
+  return @{ @"apps": out };
+}
+
 static id opScreens(NSDictionary *a) {
   NSRunningApplication *f = NSWorkspace.sharedWorkspace.frontmostApplication;
   NSMutableDictionary *front = [NSMutableDictionary dictionary];
@@ -419,6 +449,7 @@ static id runOp(NSString *op, NSDictionary *a) {
   if ([op isEqualToString:@"completeReminder"]) return opCompleteReminder(a);
   if ([op isEqualToString:@"contacts"]) return opContacts(a);
   if ([op isEqualToString:@"front"]) return opFront(a);
+  if ([op isEqualToString:@"micApps"]) return opMicApps(a);
   if ([op isEqualToString:@"screens"]) return opScreens(a);
   if ([op isEqualToString:@"focus"]) return opFocus(a);
   if ([op isEqualToString:@"lines"]) return opLines(a);

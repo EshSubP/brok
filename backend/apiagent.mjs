@@ -17,7 +17,7 @@ export const PROVIDERS = {
   deepseek: { name: 'DeepSeek', base: 'https://api.deepseek.com/v1' },
   mistral: { name: 'Mistral', base: 'https://api.mistral.ai/v1' },
   ollama: { name: 'Ollama (local)', base: 'http://127.0.0.1:11434/v1', noKey: true },
-  custom: { name: 'Custom (OpenAI-compatible)', base: '' },
+  custom: { name: 'Custom (OpenAI-compatible)', base: '', noKey: true },
 };
 export const prov = (c = C.get()) => ({ ...PROVIDERS[c.apiProvider || 'openai'], base: (c.apiProvider === 'custom' ? c.apiBaseUrl : PROVIDERS[c.apiProvider || 'openai']?.base) || c.apiBaseUrl });
 export const hdrs = (p, key) => p.anthropic ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : (key ? { authorization: `Bearer ${key}` } : {});
@@ -85,17 +85,18 @@ export function heal(history) {
     if (Array.isArray(m.content)) {
       const ids = m.content.filter(b => b?.type === 'tool_use').map(b => b.id);
       if (!ids.length) continue;
-      let next = history[i + 1];
-      if (!next || next.role !== 'user' || !Array.isArray(next.content) || !next.content.some(b => b?.type === 'tool_result')) {
-        const text = next?.role === 'user' ? next : null;
-        next = { role: 'user', content: [] };
-        history.splice(i + 1, 0, next);
-        if (text) { history.splice(i + 2, 1); next.content.push(...(Array.isArray(text.content) ? text.content : [{ type: 'text', text: String(text.content ?? '') }])); }
+      const isResult = b => b?.type === 'tool_result';
+      const found = new Map(), rest = [];
+      let end = i + 1;
+      while (history[end]?.role === 'user' && Array.isArray(history[end].content) && history[end].content.some(isResult)) {
+        for (const b of history[end].content) {
+          if (!isResult(b)) rest.push(b);
+          else if (ids.includes(b.tool_use_id) && (!found.has(b.tool_use_id) || found.get(b.tool_use_id).content === CUT)) found.set(b.tool_use_id, b);
+        }
+        end++;
       }
-      const have = new Set(next.content.filter(b => b?.type === 'tool_result').map(b => b.tool_use_id));
-      const missing = ids.filter(id => !have.has(id)).map(id => ({ type: 'tool_result', tool_use_id: id, content: CUT, is_error: true }));
-      if (missing.length) next.content.unshift(...missing);
-      next.content.sort((a, b) => (b?.type === 'tool_result') - (a?.type === 'tool_result'));
+      const results = ids.map(id => found.get(id) || { type: 'tool_result', tool_use_id: id, content: CUT, is_error: true });
+      history.splice(i + 1, end - i - 1, { role: 'user', content: [...results, ...rest] });
     } else if (m.tool_calls?.length) {
       let j = i + 1;
       const have = new Set();
@@ -107,14 +108,24 @@ export function heal(history) {
   return history;
 }
 
+export const CLAUDE = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5' };
+export const canChoose = () => !!prov(C.get()).anthropic;
+const ownThoughts = b => b.type === 'thinking' || b.type === 'redacted_thinking';
+function forgetThoughts(history) {
+  for (const m of history) if (m.role === 'assistant' && Array.isArray(m.content) && m.content.some(ownThoughts)) m.content = m.content.filter(b => !ownThoughts(b));
+  for (let i = history.length - 1; i >= 0; i--) if (history[i].role === 'assistant' && Array.isArray(history[i].content) && !history[i].content.length) history.splice(i, 1);
+}
+
 export async function turn(userText, h) {
-  const c = C.get(), p = prov(c);
+  const c = { ...C.get(), ...h.brain }, p = prov(c);
+  if (/-(opus|sonnet)-5-6$/.test(c.apiModel)) h.request = { max_tokens: 32000, output_config: { effort: 'low' } };
+  h.keepThoughts = true;
   if (!c.apiModel || (!c.apiKey && !p.noKey)) throw new Error('Pick a provider, paste a key and choose a model in Brok setup.');
   const tools = [...BUILTIN, ...h.brokTools.map(t => ({ ...t, name: 'brok_' + t.name, brok: true }))];
-  heal(h.history);
+  forgetThoughts(h.history); heal(h.history);
   const pics = V.attachedImages(userText);
   h.history.push({ role: 'user', content: pics.length ? [{ type: 'text', text: userText }, ...pics.map(p.anthropic ? V.anthropicImage : V.openaiImage)] : userText });
-  try { return await loop(p, c, h, tools); } finally { V.stripImages(h.history); }
+  try { return await loop(p, c, h, tools); } finally { V.stripImages(h.history); forgetThoughts(h.history); }
 }
 
 export function step(h, tools) {
@@ -126,6 +137,7 @@ async function loop(p, c, h, tools) {
   for (let step = 0; step < 60 && !h.signal.aborted; step++) {
     const { text, calls } = p.anthropic ? await stepAnthropic(p, c, h, tools) : await stepOpenAI(p, c, h, tools);
     if (!calls.length) return text;
+    let answers = null;
     for (const call of calls) {
       const t = tools.find(t => t.name === call.name); let out, ok = true;
       const handle = h.onTool(t?.brok ? call.name.slice(5) : call.name, call.args);
@@ -137,8 +149,10 @@ async function loop(p, c, h, tools) {
       const { text: said, files } = V.splitImages(out);
       h.onToolDone(handle, ok, said || out);
       const body = (said || 'Done.').slice(0, 30000);
-      h.history.push(p.anthropic ? { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: files.length ? [{ type: 'text', text: body }, ...files.map(V.anthropicImage)] : body, is_error: !ok }] }
-        : { role: 'tool', tool_call_id: call.id, content: body + (files.length ? '\n(Images are not supported for this provider.)' : '') });
+      if (p.anthropic) {
+        if (!answers) h.history.push(answers = { role: 'user', content: [] });
+        answers.content.push({ type: 'tool_result', tool_use_id: call.id, content: files.length ? [{ type: 'text', text: body }, ...files.map(V.anthropicImage)] : body, is_error: !ok });
+      } else h.history.push({ role: 'tool', tool_call_id: call.id, content: body + (files.length ? '\n(Images are not supported for this provider.)' : '') });
     }
   }
 }
@@ -174,27 +188,31 @@ async function stepOpenAI(p, c, h, tools) {
 const BUSY = new Set([404, 429, 500, 503, 529]);
 const fallbackFor = m => /haiku/.test(m) ? 'claude-sonnet-5-5' : /^claude-/.test(m) ? 'claude-haiku-5-5' : '';
 async function stepAnthropic(p, c, h, tools) {
-  const ask = model => fetch(p.base + '/messages', { method: 'POST', signal: h.signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 8192, stream: true, ...(h.request || {}), system: h.system, messages: h.history,
+  const ask = (model, extra = h.request) => fetch(p.base + '/messages', { method: 'POST', signal: h.signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
+    body: JSON.stringify({ model, max_tokens: 8192, stream: true, ...(extra || {}), system: h.system, messages: h.history,
       tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) }) });
   let res = await ask(c.apiModel);
   const other = fallbackFor(c.apiModel);
   if (!res.ok && BUSY.has(res.status) && other && !h.signal?.aborted) {
     const why = (await res.text()).slice(0, 300);
-    if (res.status !== 404 || /model/i.test(why)) { console.log(`model ${c.apiModel} ${res.status}, answering on ${other}`); c = { ...c, apiModel: other }; res = await ask(other); }
+    if (res.status !== 404 || /model/i.test(why)) { console.log(`model ${c.apiModel} ${res.status}, answering on ${other}`); c = { ...c, apiModel: other }; res = await ask(other, h.keepThoughts ? null : h.request); }
     else throw new Error(`Anthropic ${res.status}: ${why}`);
   }
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  let text = ''; const blocks = [];
+  let text = '', refused = false; const blocks = [];
   for await (const ev of sse(res)) {
     if (ev.type === 'message_start') h.onUsage?.(ev.message?.model || c.apiModel, ev.message?.usage || {});
     if (ev.type === 'message_delta' && ev.usage) h.onUsage?.(c.apiModel, { output_tokens: ev.usage.output_tokens || 0 });
+    if (ev.type === 'message_delta' && ev.delta?.stop_reason === 'refusal') refused = true;
     if (ev.type === 'content_block_start') blocks[ev.index] = { ...ev.content_block, json: '' };
     if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') { text += ev.delta.text; blocks[ev.index].text = (blocks[ev.index].text || '') + ev.delta.text; h.onText(ev.delta.text); }
+    if (ev.type === 'content_block_delta' && ev.delta.type === 'thinking_delta') blocks[ev.index].thinking = (blocks[ev.index].thinking || '') + ev.delta.thinking;
+    if (ev.type === 'content_block_delta' && ev.delta.type === 'signature_delta') blocks[ev.index].signature = (blocks[ev.index].signature || '') + ev.delta.signature;
     if (ev.type === 'content_block_delta' && ev.delta.type === 'input_json_delta') blocks[ev.index].json += ev.delta.partial_json;
   }
   h.onTextEnd();
-  const content = blocks.filter(Boolean).map(b => b.type === 'tool_use' ? { type: 'tool_use', id: b.id, name: b.name, input: safeJson(b.json) } : { type: 'text', text: b.text || '' }).filter(b => b.type !== 'text' || b.text);
+  if (refused) throw new Error('The model declined this one. Try another model from the menu next to the microphone, or ask in a different way.');
+  const content = blocks.filter(b => b && (h.keepThoughts || !ownThoughts(b))).map(b => ownThoughts(b) ? (({ json, ...rest }) => rest)(b) : b.type === 'tool_use' ? { type: 'tool_use', id: b.id, name: b.name, input: safeJson(b.json) } : { type: 'text', text: b.text || '' }).filter(b => b.type !== 'text' || b.text);
   h.history.push({ role: 'assistant', content });
   return { text, calls: content.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, name: b.name, args: b.input })) };
 }

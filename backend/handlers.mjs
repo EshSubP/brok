@@ -1,8 +1,9 @@
-import { handle, USER } from './server.mjs';
+import { handle, call, USER } from './server.mjs';
 import { db, save, now, rid } from './store.mjs';
 import * as AR from './approvals.mjs';
 import * as MEM from './memory.mjs';
 import * as TK from './tasks.mjs';
+import * as JOBS from './jobs.mjs';
 import * as ASK from './asks.mjs';
 import * as FORM from './forms.mjs';
 import * as DRAFT from './drafts.mjs';
@@ -119,9 +120,15 @@ H('SendUserMessage', req => {
   else if (!ASK.answer(req.agentId, text) && !MAC.steer(req.agentId, text)) E.sendUserMessage(req.agentId, text, undefined, { fromUser: true, rowId: urow.entryId });
   return { dispatched: true, delivery: 2, mode: 3, workflowId: rid('wf_') };
 });
+JOBS.wire({
+  busy: id => E.runningIds().includes(id) || T.isLive(id), stop: id => E.interrupt(id),
+  start: (id, text, prompt) => { T.append(id, { id: rid('m_'), kind: 'message', role: 'user', content: text, timestampMs: now() }); E.sendUserMessage(id, prompt); },
+  say: (id, text) => call(svc + 'SendUserMessage', { agentId: id, text, messageId: rid('m_') }),
+  answer: (id, entryId, value) => call(svc + 'RespondWidget', { agentId: id, entryId, value }),
+});
 H('GetSendStatus', () => ({}));
 H('InterruptAgentRun', req => { E.interrupt(req.agentId); return {}; });
-H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; db.transcripts[req.agentId] = []; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
+H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; db.transcripts[req.agentId] = []; delete a.localSession; delete a.laneSeen; if (db.apiHistory) for (const k of [a.id, a.id + ':open']) delete db.apiHistory[k]; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
 
 // ---- routines (automations) ------------------------------------------------------------------------
 import * as R from './routines.mjs';

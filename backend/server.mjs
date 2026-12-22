@@ -45,7 +45,7 @@ async function brokRoute(req, res, p, body) {
   const isPost = req.method === 'POST' && (req.headers['content-type'] || '').includes('application/json');
   const input = isPost ? JSON.parse(body.toString() || '{}') : {};
   try {
-    if (p === '/brok/app' || p.startsWith('/brok/app/') || ['/brok/app.js', '/brok/faces.js', '/brok/voice.js', '/brok/dictate.js', '/brok/attach.js', '/brok/speaker.js', '/brok/ctxmenu.js', '/brok/rightclick.js'].includes(p)) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
+    if (p === '/brok/app' || p.startsWith('/brok/app/') || (p !== '/brok/dropdown.js' && /^\/brok\/[a-z]+\.(js|css)$/.test(p))) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
     if (p === '/brok/status') return json({ ...C.status(), box: await (await import('./box.mjs')).info() });
     if (p === '/brok/setup') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./setup.html', import.meta.url))); }
     if (p === '/brok/dropdown.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./dropdown.js', import.meta.url))); }
@@ -231,7 +231,7 @@ function onRequest(req, res) {
 
 // One port, two protocols: HTTP/2 cleartext (prior knowledge, used by the app for streaming) and HTTP/1.1.
 const h1 = http.createServer(onRequest);
-h1.on('upgrade', (req, sock, head) => import('./deepgram.mjs').then(D => D.upgrade(req, sock, head)).catch(() => sock.destroy()));
+h1.on('upgrade', (req, sock, head) => import(req.url.startsWith('/brok/meet-live') ? './meetlive.mjs' : './deepgram.mjs').then(D => D.upgrade(req, sock, head)).catch(() => sock.destroy()));
 const h2 = http2.createServer({}, onRequest);
 const server = net.createServer(sock => {
   sock.once('data', first => {
@@ -249,6 +249,7 @@ export async function start() {
   await import('./handlers.mjs');
   (await import('./updates.mjs')).start();
   (await import('./brief.mjs')).start();
+  (await import('./meetops.mjs')).recover();
   COMPAT = await import('./compat/index.mjs').then(m => m.install()).catch(e => (e.code === 'ERR_MODULE_NOT_FOUND' ? null : (console.error(e), null)));
   server.listen(PORT, '127.0.0.1', () => console.log(`brok-backend on :${PORT} (${handlers.size} handlers)`));
 }

@@ -1,0 +1,12 @@
+.mrec { width: 8px; height: 8px; border-radius: 50%; background: #ff6463; flex: none; animation: mrec 1.6s ease-in-out infinite; } .mrec.off { animation: none; background: #8d8d96; }
+@keyframes mrec { 50% { opacity: .35; } }
+.mck { font-variant-numeric: tabular-nums; }
+.mwv { display: flex; align-items: center; gap: 2.5px; height: 16px; } .mwv i { width: 2.5px; height: 100%; border-radius: 2px; background: #ff7fbf; transform: scaleY(.25); animation: mwv .9s ease-in-out infinite alternate; }
+.mwv i:nth-child(2) { animation-delay: -.4s; } .mwv i:nth-child(3) { animation-delay: -.7s; } .mwv i:nth-child(4) { animation-delay: -.2s; }
+@keyframes mwv { to { transform: scaleY(1); } }
+.mtt { font-size: 15px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; } .mts { font-size: 12.5px; color: #b4b4b7; margin-top: 1px; }
+.msaid { margin: 6px 0 0; font-size: 15px; line-height: 22px; height: 44px; overflow: hidden; } .msaid b { font-weight: 600; color: #ff9fcf; }
+.msaid .new { animation: msaid .28s cubic-bezier(.23,1,.32,1) both; } @keyframes msaid { from { opacity: 0; filter: blur(3px); } }
+.mfold { display: grid; grid-template-rows: 0fr; opacity: 0; } .mfold.open { grid-template-rows: 1fr; opacity: 1; animation: msaid .3s ease-out; } .mfold.open.still { animation: none; } .mfold > div { overflow: hidden; min-height: 0; } .mfold p { margin: 0; padding-top: 10px; color: #c9c9cd; font-size: 13.5px; line-height: 21px; max-height: 126px; overflow: auto; }
+.btn.mwide { min-width: 134px; } .btn.mq { background: transparent; color: #a9a9ae; padding: 0 6px; }
+@media (hover: hover) { .btn.mq:hover { background: transparent; color: #f4f4f6; } }

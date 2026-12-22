@@ -7,14 +7,13 @@ app=""; [[ -f "$plist" ]] && app="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDi
 if [[ ! -d "$app" ]]; then echo "installed app backend not found at: $app" >&2; exit 1; fi
 changed=0
 deps=0
-for f in "$root"/backend/*.mjs "$root"/backend/*.json "$root"/backend/*.html "$root"/backend/*.js; do
+for f in "$root"/backend/*.mjs "$root"/backend/*.json "$root"/backend/*.html "$root"/backend/*.js "$root"/backend/*.css "$root"/backend/*.webp; do
   [[ -e "$f" ]] || continue
   b="$(basename "$f")"
   case "$b" in schema.mjs|probe.mjs) continue;; esac
   if [[ ! -f "$app/$b" ]] || ! cmp -s "$f" "$app/$b"; then cp "$f" "$app/$b"; echo "synced $b"; changed=$((changed+1)); case "$b" in package*.json) deps=1;; esac; fi
 done
-if [[ -d "$root/backend/compat" ]]; then
-  mkdir -p "$app/compat"
+if [[ -d "$root/backend/compat" && -d "$app/compat" ]]; then
   for f in "$root"/backend/compat/*; do b="$(basename "$f")"; if [[ ! -f "$app/compat/$b" ]] || ! cmp -s "$f" "$app/compat/$b"; then cp "$f" "$app/compat/$b"; echo "synced compat/$b"; changed=$((changed+1)); fi; done
 fi
 ver=$(node -p "require('$root/package.json').version" 2>/dev/null || echo 0.0.0)

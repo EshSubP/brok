@@ -32,11 +32,11 @@ export function live(since, running) {
   return { now: now(), running, ver: version(), events: events.filter(e => e.at > t), steps: steps.filter(s => s.at > t) };
 }
 
-export async function haiku(system, user) {
-  const c = C.get(), p = prov(c), signal = AbortSignal.timeout(20_000);
+export async function haiku(system, user, { max = 800, ms = 20_000 } = {}) {
+  const c = C.get(), p = prov(c), signal = AbortSignal.timeout(ms);
   if (p.anthropic) {
     const r = await fetch(p.base + '/messages', { method: 'POST', signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
-      body: JSON.stringify({ model: c.apiModel, max_tokens: 800, thinking: { type: 'disabled' }, system, messages: [{ role: 'user', content: user }] }) });
+      body: JSON.stringify({ model: c.apiModel, max_tokens: max, thinking: { type: 'disabled' }, system, messages: [{ role: 'user', content: user }] }) });
     const j = await r.json();
     return (j.content ?? []).filter(b => b.type === 'text').map(b => b.text ?? '').join('');
   }

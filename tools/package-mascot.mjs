@@ -7,7 +7,7 @@ const stage = path.join(root, 'build-mascot');
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
 
-for (const f of ['main.cjs', 'imessage.cjs', 'applemail.cjs', 'applenotes.cjs', 'preload.cjs', 'index.html', 'mascot.js', 'brok.png', 'ptt-tap', 'flow-insert', 'keytap.node', 'brokkit.node', 'appwindow.cjs', 'windowpreload.cjs', 'hands.cjs', 'bar.html', 'barpreload.cjs', 'stage.html', 'stage.js', 'stage.css', 'stagepreload.cjs', 'day.js', 'day.css', 'work.js', 'work.css', 'anywhere.cjs', 'anywhere.html', 'anywherepreload.cjs']) {
+for (const f of ['main.cjs', 'imessage.cjs', 'applemail.cjs', 'applenotes.cjs', 'preload.cjs', 'index.html', 'mascot.js', 'brok.png', 'ptt-tap', 'flow-insert', 'keytap.node', 'brokkit.node', 'appwindow.cjs', 'windowpreload.cjs', 'hands.cjs', 'bar.html', 'barpreload.cjs', 'stage.html', 'stage.js', 'stage.css', 'stagepreload.cjs', 'day.js', 'day.css', 'work.js', 'work.css', 'meet.js', 'meet.css', 'calls.cjs', 'anywhere.cjs', 'anywhere.html', 'anywherepreload.cjs']) {
   fs.copyFileSync(path.join(root, 'mascot', f), path.join(stage, f));
 }
 fs.chmodSync(path.join(stage, 'ptt-tap'), 0o755);
@@ -28,6 +28,7 @@ const [appPath] = await packager({
   extendInfo: {
     LSUIElement: true,
     NSMicrophoneUsageDescription: 'Brok uses the microphone so you can talk to it.',
+    NSAudioCaptureUsageDescription: 'Brok listens to the sound of a call when you ask it to take meeting notes.',
     NSCalendarsFullAccessUsageDescription: 'Brok reads and adds events when you ask your Bots about your calendar.',
     NSCalendarsUsageDescription: 'Brok reads and adds events when you ask your Bots about your calendar.',
     NSRemindersFullAccessUsageDescription: 'Brok reads, adds and ticks off reminders when you ask your Bots.',
@@ -50,6 +51,7 @@ if (fs.existsSync(kc)) {
   const pass = process.env.BROK_KEYCHAIN_PASS || fs.readFileSync(path.join(root, 'build/keychain.pass'), 'utf8').trim();
   execSync(`security unlock-keychain -p "${pass}" "${kc}"`, { stdio: 'inherit' });
   const res = path.join(final, 'Contents/Resources/app');
+  for (const b of ['keytap.node', 'brokkit.node']) execSync(`strip -S -x "${path.join(res, b)}"`, { stdio: ['ignore', 'inherit', 'ignore'] });
   for (const b of ['ptt-tap', 'flow-insert', 'keytap.node', 'brokkit.node']) sign(path.join(res, b));
   // Deep-sign so the nested Electron frameworks and helper apps are validly signed too. Without this the
   // bundle fails deep validation, so TCC cannot validate the running process and Accessibility grants never

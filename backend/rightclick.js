@@ -76,6 +76,7 @@ function botMenu(a, x, y) {
     { label: 'New conversation', icon: 'fresh', risky: true, run: freshChat(a.id) },
   ] };
   return { title: busy ? `${a.name} is working` : a.paused ? `${a.name} is paused` : a.name, items: [
+    a.avatarUrl ? null : { label: 'Change its look', icon: 'edit', run: () => editLook(a) },
     { label: busy ? 'Watch what it is doing' : 'Open computer', icon: 'screen', run: () => there(() => openSide('computer')) },
     busy ? { label: 'Stop the job', icon: 'stop', risky: true, run: ask('interrupt', { agentId: a.id }, 'Stopped') } : { label: 'Run a routine now', icon: 'play', run: () => runRoutine(a, x, y) },
     main ? null : a.paused ? { label: 'Resume', icon: 'play', run: ask('bot-pause', { id: a.id, paused: false }, `${a.name} is back on`) } : { label: 'Pause', icon: 'pause', risky: busy, run: ask('bot-pause', { id: a.id, paused: true }, `${a.name} is paused`) },

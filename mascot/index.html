@@ -15,6 +15,7 @@
   #notch::after { right: -12px; background: radial-gradient(circle at 100% 100%, transparent 11.5px, #000 12px); }
   #shell { position: absolute; inset: 0; background: #000; border-radius: 0 0 var(--r, 12px) var(--r, 12px); overflow: hidden;
     box-shadow: 0 18px 50px rgba(0,0,0,var(--sh, 0)); transition: border-radius .45s cubic-bezier(.23,1,.32,1), box-shadow .4s; }
+  body[data-tour="1"] #shell { box-shadow: 0 0 0 2px #FF9FCF, 0 0 34px rgba(255,45,150,.45); }
   body[data-pending="1"][data-view="closed"] #shell { box-shadow: 0 0 0 1px rgba(255,178,36,.35); }
   #content { position: absolute; top: 0; left: 0; right: 0; }
 
@@ -122,6 +123,7 @@
 <link rel="stylesheet" href="stage.css" />
 <link rel="stylesheet" href="day.css" />
 <link rel="stylesheet" href="work.css" />
+<link rel="stylesheet" href="meet.css" />
 </head>
 <body data-view="closed">
   <div id="notch"><div id="shell"><div id="content"></div></div></div>
@@ -130,6 +132,7 @@
   <script src="stage.js"></script>
   <script src="day.js"></script>
   <script src="work.js"></script>
+  <script src="meet.js"></script>
   <script src="mascot.js"></script>
 </body>
 </html>

@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('mascot', {
   cardSend: (text) => ipcRenderer.send('card-send', String(text || '').slice(0, 3000)),
   cardState: (s) => ipcRenderer.send('card-state', s),
   saveCard: (o) => ipcRenderer.invoke('card-save', o),
+  openCall: () => ipcRenderer.invoke('open-call'),
+  onTour: (fn) => ipcRenderer.on('tour', (_e, on) => fn(!!on)),
   onTalk: (fn) => ipcRenderer.on('talk', fn),
   onPickHint: (fn) => ipcRenderer.on('pick-hint', (_e, on) => fn(on)),
   onSounds: (fn) => ipcRenderer.on('sounds', (_e, on) => fn(!!on)),

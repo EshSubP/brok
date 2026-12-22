@@ -63,9 +63,9 @@ const TOOLS = [
   { name: 'send_file', description: 'Send the user a file from this computer (an image, PDF, document, export...). It appears in the chat and in your Library.',
     inputSchema: { type: 'object', required: ['path'], properties: { path: str('Absolute path of the file'), caption: str('Optional short caption') } },
     run: (a, x) => sendFile(a, x) },
-  { name: 'task', description: "Track a piece of work on the user's Tasks page so they can see what you are doing. Create a task (name, short description) when you start something that takes more than a moment, spans several steps, or will run over time. Update it by id with a short note when there is progress worth seeing, and set status done when finished. Do not create tasks for quick answers.",
-    inputSchema: { type: 'object', properties: { id: str('Existing task id, to update it'), name: str('Short task name'), description: str('One or two lines on what it is'), status: { type: 'string', enum: ['open', 'done'] }, note: str('Short progress update the user will see') } },
-    run: (a, x) => { const t = TK.upsert(a, x); return `Task ${t.id} "${t.name}" is ${t.status}.`; } },
+  { name: 'task', description: "Track a piece of work on the user's Tasks page so they can see what you are doing. Create a task (name, short description) when you start something that takes more than a moment, spans several steps, or will run over time. Update it by id with a short note when there is progress worth seeing, and set status done when finished. For work with several steps, give steps (short plain sentences that start with a verb, like \"Read the pricing pages\") and then send step, the number of the step you are on, as you move along. Do not create tasks for quick answers.",
+    inputSchema: { type: 'object', properties: { id: str('Existing task id, to update it'), name: str('Short task name'), description: str('One or two lines on what it is'), status: { type: 'string', enum: ['open', 'done'] }, note: str('Short progress update the user will see'), steps: { type: 'array', items: { type: 'string' }, description: 'The whole plan, 2 to 8 short plain steps' }, step: { type: 'number', description: 'Number of the step you are on now, counted from 1' } } },
+    run: (a, x) => { const t = TK.upsert(a, x, true); return `Task ${t.id} "${t.name}" is ${t.status}.`; } },
   { name: 'list_tasks', description: 'List your open tasks (ids, names, descriptions).', inputSchema: { type: 'object', properties: {} },
     run: (a) => TK.summary(a) },
   { name: 'read_imessages', description: "Read the user's recent iMessages and SMS on this Mac, grouped by conversation with contact names and unread counts. Use for inbox digests or when the user asks what messages they have. Read only: to reply, prepare a draft with draft_imessage; never send on your own.",
@@ -251,7 +251,7 @@ export async function callTool(agentId, name, args) {
   return fence(name, String(await t.run(agentId, args || {})));
 }
 
-const OUTSIDE = new Set(['read_email', 'open_email', 'read_imessages', 'calendar_events', 'reminders', 'find_contact', 'search_notes', 'read_note', 'phone_screen', 'use_mac', 'ask_for_mac_step', 'look_here']);
+const OUTSIDE = new Set(['my_meetings', 'read_email', 'open_email', 'read_imessages', 'calendar_events', 'reminders', 'find_contact', 'search_notes', 'read_note', 'phone_screen', 'use_mac', 'ask_for_mac_step', 'look_here']);
 function fence(name, out) {
   if (!OUTSIDE.has(name) || !out.trim()) return out;
   const tag = 'outside_content_' + crypto.randomBytes(4).toString('hex');

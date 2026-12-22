@@ -15,7 +15,7 @@ fs.mkdirSync(ROOT, { recursive: true });
 const env = dir => { const e = { ...process.env, CLAUDECODE: '' }; if (dir) e.CLAUDE_CONFIG_DIR = dir; else delete e.CLAUDE_CONFIG_DIR; return e; };
 const KEYCHAIN = 'Brok Claude Key';
 const keyMeta = () => (db.apiKeyAccounts ??= []);
-const isKey = id => keyMeta().some(k => k.id === id);
+export const isKey = id => keyMeta().some(k => k.id === id);
 const own = () => fs.readdirSync(ROOT, { withFileTypes: true }).filter(d => d.isDirectory() && !isKey(d.name)).map(d => d.name);
 const keyCache = new Map();
 function readKey(id) {
@@ -27,8 +27,9 @@ function readKey(id) {
 C.setEnvExtra(() => { const id = currentId(); const k = isKey(id) && readKey(id); return k ? { ANTHROPIC_API_KEY: k } : {}; });
 const usable = id => id === 'default' || own().includes(id) || isKey(id) || (id === 'legacy' && currentId() === 'legacy');
 export const accountFor = agentId => { const a = db.agents[agentId]?.account; return a && usable(a) ? a : currentId(); };
-export const envFor = agentId => { const id = accountFor(agentId), d = dirOf(id), k = isKey(id) && readKey(id);
+export const envFor = (agentId, account) => { const id = account || accountFor(agentId), d = dirOf(id), k = isKey(id) && readKey(id);
   return { ...(d ? { CLAUDE_CONFIG_DIR: d } : {}), ...(k ? { ANTHROPIC_API_KEY: k } : {}) }; };
+export const planAccount = () => [currentId(), 'default', ...own()].find(id => !isKey(id));
 export const isOut = id => { const l = (db.accountLimits ?? {})[id]; return !!l && now() - l.at < 3600_000; };
 const dirOf = id => id === 'default' ? null : id === 'legacy' ? C.get().claudeConfigDir || null : path.join(ROOT, id);
 export const currentId = () => {
@@ -43,6 +44,7 @@ function askOnce(key, ask) {
 }
 
 const statusCache = new Map();
+export const recheck = () => statusCache.clear();
 function authStatus(id) {
   const hit = statusCache.get(id); if (hit && now() - hit.at < 60_000) return Promise.resolve(hit.v);
   return askOnce(`status:${id}`, () => askAuthStatus(id));
@@ -98,6 +100,7 @@ export function add() {
   const child = spawn(bin, ['auth', 'login', '--claudeai'], { env: env(dir), stdio: ['ignore', 'ignore', 'ignore'] });
   const timer = setTimeout(() => child.kill(), 10 * 60_000);
   signing.set(id, child);
+  child.on('error', () => {});
   child.on('close', async () => {
     clearTimeout(timer); signing.delete(id); statusCache.delete(id);
     const st = await authStatus(id);
@@ -111,6 +114,7 @@ export async function usage() {
   const out = await Promise.all(ids.map(async id => [id, (await authStatus(id)).loggedIn ? await planUsage(id) : null]));
   return Object.fromEntries(out);
 }
+export async function planOf(id) { const st = await authStatus(id); return { signedIn: !!st.loggedIn, limits: st.loggedIn ? (await planUsage(id)) || [] : [], out: isOut(id) }; }
 export async function plan() {
   const id = currentId(), key = keyMeta().find(k => k.id === id);
   if (key) return { kind: 'key', limits: [] };
@@ -140,6 +144,17 @@ function copySessions(fromDir, toDir, agentId) {
   return n;
 }
 
+export function carrySession(agentId, sessionId, from, to) {
+  if (!sessionId || from === to || !usable(from)) return;
+  const src = path.join(dirOf(from) || DEFAULT_DIR, 'projects'), dst = path.join(dirOf(to) || DEFAULT_DIR, 'projects');
+  const home = fs.existsSync(src) && fs.readdirSync(src).find(d => BOT_DIRS.test(d) && d.endsWith(projectKey(agentId)));
+  if (!home) return;
+  for (const part of [`${sessionId}.jsonl`, sessionId]) {
+    const file = path.join(src, home, part);
+    if (fs.existsSync(file)) fs.cpSync(file, path.join(dst, home, part), { recursive: true });
+  }
+}
+
 export async function select(id) {
   if (id !== 'default' && !own().includes(id) && !isKey(id)) throw new Error('Unknown account');
   if (isKey(id) ? !readKey(id) : !(await authStatus(id)).loggedIn) throw new Error(isKey(id) ? 'That key is missing from the Keychain' : 'That account is not signed in');
@@ -164,6 +179,21 @@ export async function remove(id) {
   fs.rmSync(dirOf(id), { recursive: true, force: true });
   statusCache.delete(id); if (db.accountLabels) delete db.accountLabels[id]; save();
 }
+function keepKey(k, label) {
+  const id = rid('key_');
+  KS.write(KEYCHAIN, id, k);
+  keyCache.delete(id);
+  fs.mkdirSync(dirOf(id), { recursive: true });
+  keyMeta().push({ id, label: String(label || '').trim().slice(0, 40) || null, last4: k.slice(-4), addedAt: now() }); save();
+  return id;
+}
+export const accountForKey = k => keyMeta().find(m => readKey(m.id) === k)?.id || keepKey(k);
+export const usesKey = (agentId, k) => { const id = accountFor(agentId); return !!k && isKey(id) && readKey(id) === k; };
+export function swapKey(from, to) {
+  for (const m of keyMeta()) if (from && from !== to && readKey(m.id) === from) { KS.write(KEYCHAIN, m.id, to); keyCache.delete(m.id); m.last4 = to.slice(-4); }
+  save();
+}
+export function dropKey(k) { for (const m of [...keyMeta()]) if (k && readKey(m.id) === k && m.id !== currentId()) remove(m.id); }
 export async function addKey(key, label) {
   const k = String(key || '').trim();
   if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k)) throw new Error('That does not look like an Anthropic API key. It starts with sk-ant-.');
@@ -171,12 +201,7 @@ export async function addKey(key, label) {
   const r = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': k, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
   if (!r) throw new Error('Could not reach Anthropic to check the key. Try again.');
   if (r.status === 401 || r.status === 403) throw new Error('Anthropic did not accept that key.');
-  const id = rid('key_');
-  KS.write(KEYCHAIN, id, k);
-  keyCache.delete(id);
-  fs.mkdirSync(dirOf(id), { recursive: true });
-  keyMeta().push({ id, label: String(label || '').trim().slice(0, 40) || null, last4: k.slice(-4), addedAt: now() }); save();
-  return id;
+  return keepKey(k, label);
 }
 export async function setBot(agentId, id) {
   const a = db.agents[agentId]; if (!a) throw new Error('No such bot');
@@ -198,10 +223,11 @@ export async function choices() {
 }
 export function rename(id, label) { (db.accountLabels ??= {})[id] = String(label || '').slice(0, 40); save(); }
 
-const LIMIT = /(hit|reached)[^.\n]*\blimit\b[^\n]*|credit balance is too low[^\n]*/i;
+const LIMIT_REPLY = /^(you['’]ve (hit|reached)\b.*\blimit|claude( ai)? (usage )?limit reached|[\w-]+ limit reached|credit balance is too low)/i;
+const LIMIT = /(hit|reached)[^.\n]*\blimit\b[^\n]*|[^.\n]*\blimit reached\b[^\n]*|credit balance is too low[^\n]*/i;
 export function noteResult(text, ok, id = currentId()) {
   const lim = (db.accountLimits ??= {});
-  const m = typeof text === 'string' && text.match(LIMIT);
+  const m = typeof text === 'string' && (!ok || LIMIT_REPLY.test(text.trim())) && text.match(LIMIT);
   if (m) { lim[id] = { message: m[0].trim().slice(0, 240), at: now() }; save(); return lim[id]; }
   if (ok && lim[id]) { delete lim[id]; save(); }
   return null;

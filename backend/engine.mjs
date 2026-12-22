@@ -30,7 +30,10 @@ import * as AT from './attention.mjs';
 import * as HV from './handover.mjs';
 import * as MAC from './mac.mjs';
 import * as BG from './background.mjs';
+import * as NOTES from './notes.mjs';
 import * as AS from './aside.mjs';
+import * as BM from './models.mjs';
+import * as J from './jobs.mjs';
 
 import { WORK } from './skills.mjs';
 // Bundled browser tool, run with Brok's own Node (the background service has no node/npx on PATH).
@@ -72,6 +75,7 @@ function systemPrompt(agent, fresh = false) {
     MEM.confirmed().length ? 'Things you remember about the user:\n' + MEM.confirmed().map(m => '- ' + m.text).join('\n') : '',
     IN.feedbackNote(agent.id),
     agent.reachRules ? `The user's own rules for messages you start yourself (notify_user, routine reports, scheduled finds; not replies to them). Follow them over your own judgement:\n${agent.reachRules}` : '',
+    NOTES.promptNote(),
     BG.promptNote(agent),
   ].filter(Boolean).join('\n\n');
 }
@@ -99,7 +103,7 @@ function toolSummary(n, i = {}) {
 
 export const runningIds = () => [...running.keys()];
 BX.setBusy(runningIds);
-export function interrupt(agentId) { MAC.stop(agentId); running.get(agentId)?.child?.kill('SIGINT'); }
+export function interrupt(agentId) { if (!running.get(agentId)?.waking) J.stopping(agentId); MAC.stop(agentId); running.get(agentId)?.child?.kill('SIGINT'); }
 CTL.wire(agentId => {
   if (agentId === db.settings.mainAgentId && !CTL.pausedIds().includes(agentId)) return;
   for (let i = waitingBots.length - 1; i >= 0; i--) if (waitingBots[i].agentId === agentId) { const [w] = waitingBots.splice(i, 1); for (const f of w.done) try { f(false); } catch {} }
@@ -176,14 +180,16 @@ function finish(agentId, state, ok, said) {
   running.delete(agentId); T.setLive(agentId, false); MCPT.routineRuns.delete(agentId);
   if (!state.queue.length && !waitingBots.some(w => w.agentId === agentId)) clearWaiting(agentId);
   if (ok) IN.recovered(agentId);
+  if (!state.quiet && !state.tid) J.turnEnd(agentId, ok && !state.failed, said);
   for (const f of state.done) try { f(ok, said); } catch {}
   if (state.queue.length) runTurn(agentId, state.queue.join('\n\n'), state.later);
   else if (!state.quiet && ok && HV.isDue(db.agents[agentId]) && startHandover(agentId)) return;
   else nextWaiting();
 }
 
-const usesApi = agentId => C.mode() === 'api' || (db.settings.mainAgentId === agentId && C.apiReady());
-export const canHandOver = agentId => !!db.agents[agentId]?.sessionId && !usesApi(agentId);
+const LOCAL_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep,WebFetch';
+const onPlan = agentId => { const c = BM.choiceOf(agentId); return C.mode() !== 'api' && (c.via === 'plan' || (c.provider === 'anthropic' && db.settings.mainAgentId !== agentId)); };
+export const canHandOver = agentId => !!db.agents[agentId]?.sessionId && onPlan(agentId);
 export function startHandover(agentId) {
   const agent = db.agents[agentId];
   if (!canHandOver(agentId) || running.has(agentId) || running.size >= C.maxParallel() || CTL.blocked(agentId)) return false;
@@ -198,7 +204,11 @@ export function startHandover(agentId) {
     HV.complete(agent, note, recent);
     T.append(agentId, { kind: 'notice', text: `${agent.name} saved its habits and notes, and carried on in a lighter session.` });
   };
-  Promise.resolve().then(() => startClaude(agentId, agent, HV.PROMPT, { queue: hold.queue, done: [onDone], later: hold.later, tid, quiet: true }, null, false));
+  const state = { queue: hold.queue, done: [onDone], later: hold.later, tid, quiet: true };
+  BM.resolve(agentId).then(brain => {
+    if (brain.lane !== 'claude') { delete db.transcripts[tid]; running.set(agentId, state); state.done = []; return finish(agentId, state, false); }
+    startClaude(agentId, agent, HV.PROMPT, state, null, false, brain);
+  }, () => { running.set(agentId, state); finish(agentId, state, false); });
   return true;
 }
 const NOTES_MAX = 5;
@@ -258,42 +268,58 @@ async function stallAlert(agentId, tx, info) {
 }
 
 let lastLimitAlert = 0;
-function limitAlert(agentId) {
-  const acct = AC.accountFor(agentId), lim = (db.accountLimits ?? {})[acct]; if (!lim) return;
-  T.append(agentId, { kind: 'notice', text: `Out of Claude usage on this account: ${lim.message} Switch account in Brok setup to keep going.` });
+function limitAlert(agentId, acct) {
+  const lim = (db.accountLimits ?? {})[acct]; if (!lim) return;
+  T.append(agentId, { kind: 'notice', text: `Out of Claude usage on this account: ${lim.message} Switch account or model in Settings to keep going.` });
   IN.add({ botId: agentId, section: 'errors', title: 'Out of Claude usage', message: lim.message, key: `limit:${acct}` });
   if (now() - lastLimitAlert < 30 * 60_000) return;
   lastLimitAlert = now();
-  MCPT.pushAlert(agentId, db.agents[agentId]?.name || 'Brok', '', 'My Claude account is out of usage for now, so I had to stop. You can switch account in Brok setup.');
+  MCPT.pushAlert(agentId, db.agents[agentId]?.name || 'Brok', '', 'My Claude account is out of usage for now, so I had to stop. You can switch account or model in Settings.');
 }
 
 function runTurn(agentId, text, done = [], fresh = false, tid = null) {
   A.setTask(agentId, text);
   const agent = db.agents[agentId]; if (!agent) { for (const f of done) try { f(false); } catch {} return nextWaiting(); }
   const stop = CTL.blocked(agentId);
-  if (stop) { CTL.refuse(agentId, tid, stop); T.setLive(agentId, false); for (const f of done) try { f(false); } catch {} return nextWaiting(); }
+  if (stop) { CTL.refuse(agentId, tid, stop); J.refused(agentId, text, stop.kind); T.setLive(agentId, false); for (const f of done) try { f(false); } catch {} return nextWaiting(); }
   // hold the slot while the Bot's computer wakes up
-  const hold = { child: { kill() {} }, queue: [], done, later: [] }; running.set(agentId, hold); T.setLive(agentId, true);
-  if (fresh) MCPT.routineRuns.add(agentId);
+  const hold = { waking: true, child: { kill() {} }, queue: [], done, later: [] }; running.set(agentId, hold); T.setLive(agentId, true);
+  if (fresh) MCPT.routineRuns.add(agentId); else J.turnStart(agentId, text);
   const boxP = (db.settings.mainAgentId === agentId || text.startsWith(REFLECT)) ? Promise.resolve(null) : BX.ensure(agentId).catch(() => null);
   const focusP = !fresh && db.settings.mainAgentId === agentId && /^\[voice\]/.test(text) ? FOCUS.voiceNote().catch(() => '') : Promise.resolve('');
-  Promise.all([boxP, focusP]).then(([box, focus]) => {
+  const brainP = BM.resolve(agentId, { routine: fresh }).catch(e => ({ error: e.message }));
+  Promise.all([boxP, focusP, brainP]).then(([box, focus, brain]) => {
     running.delete(agentId);
     if (focus) text = focus + text;
     if (!fresh && db.settings.mainAgentId === agentId) { const note = MAC.cardNote(); if (note) text = note + text; }
     const state = fresh ? { queue: hold.queue, done, later: hold.later, tid }
       : { queue: [], done: [...done, ...hold.later], later: [] };
-    const merged = fresh ? text : HV.withRecent(agent, withRoutineNotes(agent, [text, ...hold.queue].join('\n\n')));
-    if (usesApi(agentId)) return runApiTurn(agentId, agent, merged, state, box, fresh);
-    startClaude(agentId, agent, merged, state, box, fresh);
+    if (brain.error) { T.append(tid || agentId, { kind: 'notice', text: 'The Bot hit an error: ' + brain.error }); running.set(agentId, state); failAlert(agentId); return finish(agentId, state, false); }
+    state.asked = [text, ...hold.queue].join('\n\n');
+    if (brain.standIn) sayStandIn(agentId, tid, brain);
+    const merged = fresh ? text : BM.catchUp(agent, brain.lane, HV.withRecent(agent, withRoutineNotes(agent, state.asked)));
+    if (brain.kind === 'api') return runApiTurn(agentId, agent, merged, state, box, fresh, brain);
+    startClaude(agentId, agent, merged, state, box, fresh, brain);
   });
 }
 
+const standInTold = new Map();
+function sayStandIn(agentId, tid, brain) {
+  if (now() - (standInTold.get(agentId) || 0) < 3600_000) return;
+  standInTold.set(agentId, now());
+  T.append(tid || agentId, { kind: 'notice', text: `The Claude plan has run out for now, so ${db.agents[agentId].name} is carrying on with ${brain.name} ${brain.where}.` });
+}
+
 const SECRET_DENY = () => {
-  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'day')}/**`, '~/.claude*/.credentials.json', '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
+  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'claude-local')}/**`, `/${path.join(P.DATA, 'day')}/**`, `/${path.join(P.DATA, 'meetings')}/**`, `/${path.join(P.DATA, 'meeting-audio')}/**`, '~/.claude*/.credentials.json', '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
   return [...files.flatMap(f => [`Read(${f})`, `Edit(${f})`]), ...['security find-generic-password', 'security find-internet-password', 'security dump-keychain', 'security export', 'secret-tool lookup', 'printenv'].map(c => `Bash(${c}:*)`)];
 };
-function startClaude(agentId, agent, text, state, box, fresh) {
+function afresh(asked, rows) {
+  const did = rows.filter(r => r.body.status === 'completed').map(r => `- ${r.body.name}: ${String(r.body.summary || '').slice(0, 160)}`).slice(-40);
+  if (!did.length) return asked;
+  return `[Brok system] Your last model ran out in the middle of this job, so you carry on with it now. These steps are already finished. Do not repeat them, above all anything that was sent, posted, bought or deleted:\n${did.join('\n')}\nCheck where things stand, then finish what is left. The job, which still needs doing even if you see it above:\n\n${asked}`;
+}
+function startClaude(agentId, agent, text, state, box, fresh, brain) {
   const tx = state.tid || agentId;
   const cwd = path.join(WORK, agentId); fs.mkdirSync(cwd, { recursive: true });
   const args = ['-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
@@ -302,22 +328,23 @@ function startClaude(agentId, agent, text, state, box, fresh) {
       ...(box?.cdp ? { browser: { command: process.execPath, args: [PLAYWRIGHT_MCP, '--cdp-endpoint', `http://127.0.0.1:${box.cdp}`], env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}), ...PL.forBot(agentId) } })];
   args.push('--settings', JSON.stringify({ permissions: { deny: SECRET_DENY() } }));
   if (PL.blockedTools(agentId).length) args.push('--disallowedTools', ...PL.blockedTools(agentId));
-  if (C.get().useChrome) args.push('--chrome');
-  if (agent.sessionId && !fresh) args.push('--resume', agent.sessionId);
-  if (db.settings.mainAgentId === agent.id) args.push('--model', process.env.BROK_MANAGER_MODEL || 'sonnet');
-  else if (MODELS.includes(agent.model || C.get().botModel)) args.push('--model', agent.model || C.get().botModel);
-  const picked = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'opus';
-  if (FALLBACK[picked]) args.push('--fallback-model', FALLBACK[picked]);
+  if (brain.account && !fresh) { AC.carrySession(agentId, agent.sessionId, agent.sessionHome || brain.account, brain.account); agent.sessionHome = brain.account; }
+  const local = brain.lane === 'local', session = local ? agent.localSession : agent.sessionId;
+  if (local) args.push('--strict-mcp-config', '--tools', LOCAL_TOOLS);
+  else if (C.get().useChrome) args.push('--chrome');
+  if (session && !fresh) args.push('--resume', session);
+  args.push('--model', brain.model);
+  if (FALLBACK[brain.model]) args.push('--fallback-model', FALLBACK[brain.model]);
   const bin = C.claudeBin();
-  if (!bin) { T.append(tx, { kind: 'notice', text: 'No agent found. Install Claude Code (or add an Anthropic API key) in Brok setup.' }); failAlert(agentId); running.set(agentId, state); return finish(agentId, state, false); }
-  const child = spawn(bin, args, { cwd, env: { ...process.env, PATH: PL.toolPath(), CLAUDECODE: '', MCP_TOOL_TIMEOUT: '86400000', ...AC.envFor(agentId), ...SEC.load(agentId) }, stdio: ['pipe', 'pipe', 'pipe'] });
+  if (!bin) { T.append(tx, { kind: 'notice', text: 'No agent found. Install Claude Code (or add an API key) in Settings.' }); failAlert(agentId); running.set(agentId, state); return finish(agentId, state, false); }
+  const child = spawn(bin, args, { cwd, env: { ...process.env, PATH: PL.toolPath(), CLAUDECODE: '', MCP_TOOL_TIMEOUT: '86400000', ...brain.env, ...SEC.load(agentId) }, stdio: ['pipe', 'pipe', 'pipe'] });
   let sent = 0, heard = 0, open = true;
   const write = t => { sent++; child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: t } }) + '\n'); };
   const closeInput = () => { if (open) { open = false; try { child.stdin.end(); } catch {} } };
   child.stdin.on('error', () => { open = false; });
   write(text);
   state.child = child; running.set(agentId, state);
-  state.steer = state.quiet || fresh ? null : t => { if (!open) return false; write(t); return true; };
+  state.steer = state.quiet || fresh ? null : t => { if (!open) return false; write(t); state.asked += '\n\n' + t; return true; };
   T.setLive(agentId, true);
 
   let cur = null;            // streaming assistant message row
@@ -338,7 +365,7 @@ function startClaude(agentId, agent, text, state, box, fresh) {
   const onEvent = ev => {
     if (ev.type === 'user' && ev.isReplay) { heard++; lastAct = now(); clearWaiting(agentId); return; }
     lastAct = now(); stallTold = false;
-    if (ev.type === 'system' && ev.subtype === 'init' && ev.session_id && !fresh) { agent.sessionId = ev.session_id; save(); }
+    if (ev.type === 'system' && ev.subtype === 'init' && ev.session_id && !fresh) { agent[local ? 'localSession' : 'sessionId'] = ev.session_id; save(); }
     if (ev.type === 'stream_event') {
       const e = ev.event;
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') {
@@ -348,11 +375,12 @@ function startClaude(agentId, agent, text, state, box, fresh) {
       if (e.type === 'content_block_stop') finishText();
     }
     if (ev.type === 'assistant') {
-      if (!fresh && !ev.parent_tool_use_id && ev.message?.usage) agent.contextTokens = HV.contextOf(ev.message.usage) || agent.contextTokens;
+      if (!fresh && !local && !ev.parent_tool_use_id && ev.message?.usage) agent.contextTokens = HV.contextOf(ev.message.usage) || agent.contextTokens;
       for (const c of ev.message?.content ?? []) if (c.type === 'tool_use' && !tools.has(c.id)) {
         finishText();
         tools.set(c.id, T.append(tx, { kind: 'tool-call', name: toolName(c.name), summary: toolSummary(c.name, c.input), toolCallId: c.id, status: 'pending', detail: toolDetail(c.name, c.input) }));
         BR.step(agentId, toolName(c.name), toolSummary(c.name, c.input), c.input?.command);
+        if (!ev.parent_tool_use_id && !fresh) J.planTool(agentId, c.name, c.input);
       }
     }
     if (ev.type === 'user') {
@@ -367,34 +395,40 @@ function startClaude(agentId, agent, text, state, box, fresh) {
   };
   child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) try { onEvent(JSON.parse(line)); } catch {} } });
   let err = ''; child.stderr.on('data', d => { err += d; });
+  child.on('error', e => { err += `\nClaude Code could not start (${e.code || e.message})`; });
   child.on('close', code => {
     clearInterval(watch); open = false; state.steer = null;
     finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId);
     for (const row of tools.values()) if (row.body.status === 'pending') T.update(tx, row, { status: code ? 'failed' : 'completed', doneMs: Date.now() });
     if (code && code !== 130 && err.trim()) { T.append(tx, { kind: 'notice', text: 'Claude Code exited: ' + err.trim().split('\n').slice(-1)[0] }); if (!state.quiet) failAlert(agentId); }
     const ok = !code || code === 130;
-    if (result && AC.noteResult(result.result, ok && !result.is_error, AC.accountFor(agentId))) limitAlert(agentId);
-    if (result) { const u = results.reduce((a, r) => { for (const [k, v] of Object.entries(r.usage || {})) if (typeof v === 'number') a[k] = (a[k] || 0) + v; return a; }, {}); U.record({ agentId, source, account: AC.accountFor(agentId), costUsd: fresh ? result.total_cost_usd || 0 : U.priceUsd(model, u), input: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, output: u.output_tokens || 0, ms: now() - started, ok }); }
+    if (!fresh) BM.markLane(agent, brain.lane);
+    const ranOut = result && brain.account && AC.noteResult(result.result, ok && !result.is_error, brain.account);
+    const goOn = ranOut && brain.via === 'plan' && !state.quiet && BM.covered(agentId, { routine: fresh });
+    if (ranOut && !goOn) limitAlert(agentId, brain.account);
+    state.failed = !!(ranOut || result?.is_error);
+    if (result) { const u = results.reduce((a, r) => { for (const [k, v] of Object.entries(r.usage || {})) if (typeof v === 'number') a[k] = (a[k] || 0) + v; return a; }, {}); U.record({ agentId, source, account: brain.account || 'local', via: brain.via, costUsd: local ? 0 : fresh ? result.total_cost_usd || 0 : U.priceUsd(model, u), input: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, output: u.output_tokens || 0, ms: now() - started, ok }); }
+    if (goOn) { running.delete(agentId); return runTurn(agentId, afresh([state.asked, ...state.queue].join('\n\n'), [...tools.values()]), [...state.done, ...state.later], fresh, state.tid); }
     finish(agentId, state, state.quiet ? ok && !!result && !result.is_error : ok, said);
   });
 }
 
 // ---- API-key mode turn ------------------------------------------------------------------------------------------
-function runApiTurn(agentId, agent, text, state, box, fresh) {
+function runApiTurn(agentId, agent, text, state, box, fresh, brain) {
   const tx = state.tid || agentId;
   clearWaiting(agentId);
   const cwd = path.join(WORK, agentId); fs.mkdirSync(cwd, { recursive: true });
   const ac = new AbortController();
   state.child = { kill: () => ac.abort() }; running.set(agentId, state);
   T.setLive(agentId, true);
-  const history = fresh ? [] : (db.apiHistory ??= {})[agentId] ??= [];
+  const history = fresh ? [] : (db.apiHistory ??= {})[brain.lane === 'api:open' ? agentId + ':open' : agentId] ??= [];
   let cur = null;
   let said = '';
   const finishText = () => { if (cur) { if (cur.body.content.trim()) said = cur.body.content.trim(); T.update(tx, cur, { isStreaming: false }); cur = null; } };
   const use = { agentId, source: U.sourceOf(text, fresh), costUsd: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, started = now();
   const onUsage = (model, u) => { use.costUsd += U.priceUsd(model, u); use.input += u.input_tokens || 0; use.cacheRead += u.cache_read_input_tokens || 0; use.cacheWrite += u.cache_creation_input_tokens || 0; use.output += u.output_tokens || 0; };
   API.turn(text, {
-    onUsage,
+    onUsage, brain: brain.brain,
     system: systemPrompt(agent, fresh).replace('mcp__brok__*', 'brok_*') + (box?.cdp ? '\n\nYou have your own Linux computer the user can watch; run commands in it with Bash: ' + BX.shellPrefix(agentId) + " '<command>'" : ''), history, cwd, env: { ...SEC.load(agentId) }, signal: ac.signal,
     brokTools: MCPT.toolSpecs(), callBrok: (name, args) => MCPT.callTool(agentId, name, args),
     approve: (tool, input) => A.decide(agentId, tool, input),
@@ -408,7 +442,8 @@ function runApiTurn(agentId, agent, text, state, box, fresh) {
       // keep history bounded, cutting only at user turns so tool calls stay paired
       while (history.length > 80) { const i = history.findIndex((m, k) => k > 0 && m.role === 'user' && typeof m.content === 'string'); if (i <= 0) break; history.splice(0, i); }
       save();
-      if (use.input || use.output) U.record({ ...use, account: 'api', ms: now() - started, ok });
+      if (!fresh) BM.markLane(agent, brain.lane);
+      if (use.input || use.output) U.record({ ...use, account: 'api', via: brain.via, provider: brain.provider, ms: now() - started, ok });
       finish(agentId, state, ok, said);
     });
 }

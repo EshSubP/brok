@@ -13,7 +13,10 @@ import { db } from './store.mjs';
 
 const IMAGE = process.env.BROK_BOX_IMAGE || 'brok-box:1';
 const LIBRARY = process.env.BROK_LIBRARY || path.join(os.homedir(), 'Brok/library');
-const DOCKER = ['/usr/local/bin/docker', '/opt/homebrew/bin/docker'].find(f => fs.existsSync(f)) || 'docker';
+const SPOTS = ['/usr/local/bin/docker', '/opt/homebrew/bin/docker', '/usr/bin/docker', path.join(P.HOME, '.docker/bin/docker'), '/Applications/Docker.app/Contents/Resources/bin/docker'];
+const binary = () => SPOTS.find(f => fs.existsSync(f)) || 'docker';
+export const installed = () => binary() !== 'docker';
+const dockerEnv = () => ({ ...process.env, PATH: [path.dirname(binary()), '/Applications/Docker.app/Contents/Resources/bin', process.env.PATH || '/usr/bin:/bin'].join(':') });
 const lastUse = new Map();
 const GB = 1024 ** 3;
 let isBusy = () => [];
@@ -39,22 +42,27 @@ export function budget() {
   };
 }
 const name = agentId => 'brok-box-' + String(agentId).replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
-const docker = (args, timeout = 60_000) => new Promise(res => execFile(DOCKER, args, { timeout }, (e, out, err) => res({ ok: !e, out: String(out).trim(), err: String(err) })));
+const docker = (args, timeout = 60_000) => new Promise(res => execFile(binary(), args, { timeout, env: dockerEnv() }, (e, out, err) => res({ ok: !e, out: String(out).trim(), err: String(err) })));
 
 let avail = { at: 0, ok: false };
 // Docker Desktop's image store sometimes can't inspect a short name it lists, so ask `image ls`.
 async function hasImage(timeout) { const r = await docker(['image', 'ls', '-q', IMAGE], timeout); return r.ok && r.out.length > 0; }
 
 async function dockerUp(timeout = 5000) { const r = await docker(['info', '--format', '{{.ServerVersion}}'], timeout); return r.ok && r.out.length > 0; }
-let dockerStart = null;
+let dockerStart = null, gaveUp = 0;
+const RETRY_MS = 10 * 60_000;
 // Start Docker Desktop if its daemon is down (e.g. after a reboot), so Bots can wake their computers unattended.
+// Without Docker, or just after it failed to start, answer at once so the Bot works without a computer.
 async function ensureDocker() {
-  if (C.get().boxes === false) return false;
-  if (await dockerUp(5000)) return true;
+  if (C.get().boxes === false || !installed()) return false;
+  if (await dockerUp(5000)) { gaveUp = 0; return true; }
+  if (!P.MAC || Date.now() - gaveUp < RETRY_MS) return false;
   if (!dockerStart) {
     dockerStart = (async () => {
-      if (P.MAC) execFile('/usr/bin/open', ['-ga', 'Docker'], () => {});
-      for (let i = 0; i < 45; i++) { await new Promise(r => setTimeout(r, 2000)); if (await dockerUp(4000)) { avail = { at: 0, ok: false }; return true; } }
+      let missing = false;
+      execFile('/usr/bin/open', ['-ga', 'Docker'], e => { missing = !!e; });
+      for (let i = 0; i < 45 && !missing; i++) { await new Promise(r => setTimeout(r, 2000)); if (await dockerUp(4000)) { avail = { at: 0, ok: false }; gaveUp = 0; return true; } }
+      gaveUp = Date.now();
       return false;
     })().finally(() => { dockerStart = null; });
   }
@@ -145,7 +153,7 @@ export async function status(agentId, wake) {
   const p = await ports(n);
   return p.novnc ? { state: 'running', vncUrl: vncUrl(p.novnc) } : null;
 }
-export const shellPrefix = agentId => `${DOCKER} exec ${name(agentId)} bash -lc`;
+export const shellPrefix = agentId => `${binary()} exec ${name(agentId)} bash -lc`;
 
 // Sleep idle computers: remove the container (login and files live in the named volume), so the next
 // wake is a fresh container with a clean /tmp and no stale X/Chromium locks.
@@ -169,15 +177,17 @@ let build = { state: 'idle', log: '' };
 export async function info() {
   const d = await docker(['info', '--format', '{{.ServerVersion}}'], 8_000);
   const img = { ok: d.ok && await hasImage(8_000) };
-  return { dockerInstalled: fs.existsSync(DOCKER) || DOCKER === 'docker', dockerRunning: d.ok, imageReady: img.ok, enabled: C.get().boxes !== false, build: build.state, budget: budget() };
+  return { dockerInstalled: installed(), dockerRunning: d.ok, imageReady: img.ok, enabled: C.get().boxes !== false, build: build.state, budget: budget() };
 }
+export const up = () => dockerUp(4000);
+export const building = () => build.state === 'building';
 export function buildImage() {
   if (build.state === 'building') return build;
   build = { state: 'building', log: '' };
   const dir = fileURLToPath(new URL('./box/', import.meta.url));
-  const ch = execFile(DOCKER, ['build', '-t', IMAGE, dir], { timeout: 30 * 60_000 }, e => { build.state = e ? 'failed' : 'done'; avail.at = 0; });
+  const ch = execFile(binary(), ['build', '-t', IMAGE, dir], { timeout: 30 * 60_000, env: dockerEnv(), maxBuffer: 1 << 26 }, e => { build.state = e ? 'failed' : 'done'; avail.at = 0; });
   ch.stdout?.on('data', d => build.log = (build.log + d).slice(-4000)); ch.stderr?.on('data', d => build.log = (build.log + d).slice(-4000));
   return build;
 }
 
-available.reset = () => { avail.at = 0; };
+available.reset = () => { avail.at = 0; gaveUp = 0; };

@@ -3,7 +3,7 @@ import { WebSocketServer } from 'ws';
 import * as C from './config.mjs';
 import * as G from './guard.mjs';
 
-const API = 'https://api.deepgram.com';
+const API = process.env.BROK_DEEPGRAM_API || 'https://api.deepgram.com';
 const LIVE = 'wss://api.deepgram.com/v1/listen';
 export const DEFAULT_VOICE = 'flux-cole-en';
 export const RATE = 24000;
@@ -14,6 +14,7 @@ export const enabled = () => !!key();
 
 async function call(pathname, init = {}, k) {
   const r = await fetch(API + pathname, { ...init, headers: { authorization: 'Token ' + (k ?? key()), ...(init.headers || {}) } });
+  if (r.status === 401 || r.status === 403) throw new Error('Deepgram did not accept this key. Check it in Settings, Accounts and keys.');
   if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error(`Deepgram ${r.status}: ${t.slice(0, 200)}`); }
   return r;
 }
@@ -75,6 +76,20 @@ export async function transcribe(buf, mimeType, language) {
   const r = await call(`/v1/listen?${q}`, { method: 'POST', headers: { 'content-type': (mimeType || 'audio/wav').split(';')[0] }, body: buf });
   const j = await r.json();
   return String(j.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '').replace(/\s+/g, ' ').trim();
+}
+
+export function bySpeaker(words) {
+  const runs = [];
+  for (const w of words) {
+    const sp = w.speaker ?? 0, last = runs.at(-1), text = w.punctuated_word || w.word;
+    if (last?.sp === sp) { last.text += ' ' + text; last.end = w.end; } else runs.push({ sp, at: w.start, end: w.end, text });
+  }
+  return runs;
+}
+export async function hearRaw(buf, rate) {
+  const q = new URLSearchParams({ model: 'nova-3', language: 'en', smart_format: 'true', diarize: 'true', encoding: 'linear16', sample_rate: String(rate), channels: '1' });
+  const r = await call(`/v1/listen?${q}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: buf, signal: AbortSignal.timeout(180_000) });
+  return bySpeaker((await r.json()).results?.channels?.[0]?.alternatives?.[0]?.words ?? []);
 }
 
 function liveUrl(keyterms) {

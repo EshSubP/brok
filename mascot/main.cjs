@@ -6,6 +6,7 @@ const AM = require('./applemail.cjs');
 const AN = require('./applenotes.cjs');
 const AW = require('./appwindow.cjs');
 const createHands = require('./hands.cjs');
+const createCalls = require('./calls.cjs');
 const createAnywhere = require('./anywhere.cjs');
 const { spawn, execFile } = require('node:child_process');
 const path = require('node:path');
@@ -185,7 +186,7 @@ function saveSnippet(name, text) {
 function openDictionary() {
   if (!fs.existsSync(DICT_FILE)) {
     fs.mkdirSync(path.dirname(DICT_FILE), { recursive: true });
-    fs.writeFileSync(DICT_FILE, JSON.stringify({ words: ['Brok', 'Scout', 'Sage', 'Pilot'], snippets: { 'my sign off': 'Best regards' } }, null, 2));
+    fs.writeFileSync(DICT_FILE, JSON.stringify({ words: ['Brok'], snippets: { 'my sign off': 'Best regards' } }, null, 2));
   }
   spawn('open', ['-t', DICT_FILE], { stdio: 'ignore' }).on('error', () => {});
 }
@@ -504,6 +505,20 @@ async function dayTick() {
     fetch(`${BASE}/brok/day/samples`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ samples }) }).catch(() => { if (day.buf.length < 1800) day.buf.unshift(...samples); });
   }
 }
+function takePrefs(p) {
+  for (const k of ['polish', 'sounds', 'rightClick', 'dayTracking']) if (typeof p[k] === 'boolean') prefs[k] = p[k];
+  Object.assign(prefs.styles, p.styles);
+  savePrefs(); sendSounds(); refreshTray();
+}
+const tellCall = (c) => fetch(`${BASE}/brok/app/meet-call`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) }).catch(() => {});
+function allowCallSound() {
+  const { session } = require('electron');
+  session.defaultSession.setDisplayMediaRequestHandler((request, done) => {
+    if (!alive(win) || request.frame !== win.webContents.mainFrame) return done(null);
+    done({ video: request.frame, audio: 'loopback' });
+  });
+}
+ipcMain.handle('open-call', (e) => (alive(win) && e.sender === win.webContents ? win.webContents.executeJavaScript('MeetRec.openCall()', true).catch((err) => { insLog('call sound: ' + err.message); return false; }) : false));
 const sendSounds = () => { if (alive(win)) win.webContents.send('sounds', prefs.sounds !== false); };
 function showCard(c) {
   if (!alive(win)) return;
@@ -617,7 +632,25 @@ function startScreenServer() {
       else if (PANES[kind]) spawn('/usr/bin/open', [`x-apple.systempreferences:com.apple.preference.security?${PANES[kind]}`], { detached: true, stdio: 'ignore' }).unref();
       res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true}');
     }
+    if (url.pathname === '/prefs' && req.method === 'POST') {
+      let raw = ''; for await (const c of req) raw += c;
+      try { takePrefs(JSON.parse(raw)); } catch {}
+      res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true}');
+    }
     if (url.pathname === '/grab' && req.method === 'POST') { const r = await grabArea().catch((e) => ({ error: e.message })); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(r)); }
+    if (url.pathname === '/tour' && req.method === 'POST') {
+      const on = url.searchParams.get('on') === '1';
+      let at = {};
+      if (alive(win)) {
+        win.webContents.send('tour', on);
+        if (on) {
+          await new Promise((r) => setTimeout(r, 700));
+          const b = win.getBounds(), n = await win.webContents.executeJavaScript('(() => { const r = document.getElementById("notch").getBoundingClientRect(); return [r.left + r.width / 2, r.bottom]; })()').catch(() => null);
+          if (n) at = { x: b.x + n[0], y: b.y + n[1] };
+        }
+      }
+      res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(at));
+    }
     if (url.pathname === '/pick' && req.method === 'POST') { const r = await pickThing().catch((e) => ({ error: e.message })); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(r)); }
     if (url.pathname === '/focus') {
       const snap = await focusSnapshot({ text: url.searchParams.get('text') === '1', maxChars: Math.min(200000, Number(url.searchParams.get('max')) || 60000), pid: Number(url.searchParams.get('pid')) || 0 }).catch((e) => ({ error: e.message }));
@@ -819,6 +852,8 @@ app.whenReady().then(() => {
     openAtLogin();
   }
   createWindow();
+  if (isMac) allowCallSound();
+  if (isMac && brokkit) createCalls({ kitLater, tell: tellCall });
   setupTray();
   AW.start().then(up => { if (up && process.argv.includes('--login')) AW.openMain(); });
   try { globalShortcut.register('Control+Command+O', () => AW.openMain()); } catch {}

@@ -9,6 +9,7 @@ import * as AC from './accounts.mjs';
 import * as SI from './speakin.mjs';
 import * as MAC from './mac.mjs';
 import * as DAY from './day.mjs';
+import { notchState as meetState } from './meetops.mjs';
 import { stepWord } from './stepkind.mjs';
 
 const since = new Map();
@@ -45,6 +46,6 @@ export function state() {
   return {
     now: t, main: db.settings.mainAgentId, bots: Object.values(db.agents).filter(a => a.kind !== 2).map(face),
     working, ready, unread: IN.unread(), pending: [...AT.listPending(), ...MEM.pendingItems()],
-    plan: { percent: plan.percent, out: plan.out }, next: nextRoutine(), language: SI.current(), mac: MAC.progress(), day: dayState(),
+    plan: { percent: plan.percent, out: plan.out }, next: nextRoutine(), language: SI.current(), mac: MAC.progress(), day: dayState(), meet: meetState(),
   };
 }

@@ -8,7 +8,7 @@ import * as P from './platform.mjs';
 const PRICES = [
   [/fable-5-2|mythos-5-2/, 8, 40, 0.2],
   [/fable|mythos/, 10, 50, 1],
-  [/opus-5-5/, 4, 20, 0.2],
+  [/opus-5-[56]/, 4, 20, 0.2],
   [/opus-(5|4)/, 5, 25, 0.5],
   [/sonnet-5/, 2, 10, 0.1],
   [/sonnet/, 3, 15, 0.3],
@@ -62,6 +62,7 @@ let alert = () => {};
 export const onSpike = fn => { alert = fn; };
 const SPIKE_MIN_USD = 5, SPIKE_FACTOR = 3;
 function checkSpike(agentId) {
+  if (C.get().spikeOff) return;
   const today = dayKey(now());
   const per = new Map();
   for (const r of db.usage) if (r.agentId === agentId) { const d = dayKey(r.at); if (d >= today - 7 * DAY) per.set(d, (per.get(d) || 0) + r.costUsd); }

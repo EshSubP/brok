@@ -12,6 +12,10 @@ import * as AT from './attention.mjs';
 import * as IN from './inbox.mjs';
 import * as P from './platform.mjs';
 import * as CTL from './control.mjs';
+import { OPS as SETTINGS } from './settingsops.mjs';
+import * as MEET from './meetops.mjs';
+import { OPS as WELCOME } from './welcome.mjs';
+import { audioFile } from './meetings.mjs';
 
 const big = (k, v) => typeof v === 'bigint' ? Number(v) : v;
 const send = (res, o, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o ?? {}, big)); };
@@ -52,6 +56,12 @@ function serveFile(req, res, p) {
   F.stream(req, res, abs, { 'cache-control': 'private, max-age=3600' });
 }
 
+function serveMeeting(req, res, id) {
+  const f = /^meet_\w+$/.test(id || '') && audioFile(id);
+  if (!f) { res.writeHead(404); return res.end(); }
+  F.stream(req, res, f, { 'cache-control': 'no-store' });
+}
+
 function events(req, res) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
   const out = (ev, data) => res.write(`event: ${ev}\ndata: ${JSON.stringify(data, big)}\n\n`);
@@ -61,6 +71,7 @@ function events(req, res) {
     T.onLive(agentId => out('live', { agentId, running: T.isLive(agentId), handoff: HO.current(agentId) })),
     T.onRoster(agentId => out('roster', { agentId, agent: db.agents[agentId] ? agentOut(db.agents[agentId]) : null })),
     T.onStateChanged((agentId, families) => out('state', { agentId, families })),
+    MEET.onChange(() => out('meeting', MEET.liveNews())),
   ];
   const hb = setInterval(() => out('ping', { needs: AT.listPending().length, unread: IN.unread() }), 15000);
   req.on('close', () => { offs.forEach(f => f()); clearInterval(hb); });
@@ -85,7 +96,10 @@ function search(dir, name, depth) {
   return null;
 }
 
+const ASSETS = new Set(['app.js', 'welcome.js', 'welcome.css', 'faces.js', 'voice.js', 'dictate.js', 'attach.js', 'speaker.js', 'ctxmenu.js', 'rightclick.js', 'trouble.js', 'kit.js', 'kit.css', 'logos.js', 'settings.js', 'settingsthinking.js', 'settingsusage.js', 'settingsrest.js', 'settings.css', 'meeting.js', 'meetrec.js', 'meeting.css', 'tasks.js', 'tasks.css']);
+
 const OPS = {
+  ...SETTINGS, ...MEET.OPS, ...WELCOME,
   'background': async x => ({ items: (await import('./background.mjs')).list(String(x.agentId || '')) }),
   'background-add': async x => ({ items: (await import('./background.mjs')).add(String(x.agentId || ''), { text: x.text, path: x.path, name: x.name }) }),
   'background-remove': async x => ({ items: (await import('./background.mjs')).remove(String(x.agentId || ''), String(x.id || '')) }),
@@ -96,6 +110,19 @@ const OPS = {
   point: async () => { const { mascotPost } = await import('./mascotlink.mjs'); const r = await mascotPost('/pick', {}, { timeoutMs: 60_000 }).catch(() => null); if (!r) return { error: 'The notch app is not running.' }; return r.json(); },
   send: x => call('BotService/SendUserMessage', { agentId: x.agentId, text: String(x.text || ''), messageId: x.messageId || crypto.randomUUID(), sentAtMs: now(),
     attachmentPaths: (x.attachments || []).map(a => a.path), attachmentNames: (x.attachments || []).map(a => a.name), sendPage: x.taskId ? 1 : 0, taskId: x.taskId || '' }),
+  retry: async x => {
+    const E = await import('./engine.mjs'), id = String(x.agentId || '');
+    if (!db.agents[id] || E.runningIds().includes(id)) return { error: 'It is already working' };
+    const asked = [];
+    for (const r of [...(db.transcripts[id] ?? [])].reverse()) {
+      const b = r.body || r;
+      if (b.kind === 'message' && b.role === 'user' && !b.fromAgent) asked.unshift(b.content);
+      else if (asked.length && b.kind !== 'notice' && b.kind !== 'user-attachment') break;
+    }
+    if (!asked.length) return { error: 'There is nothing to try again' };
+    E.sendUserMessage(id, `[Brok system] Your last attempt stopped because of a technical error. The user pressed Try again. Carry on with what they asked, without repeating steps that already finished. If a later message changes an earlier one, follow the later one. What they asked:\n\n${asked.join('\n\n').slice(-8000)}`);
+    return { ok: true };
+  },
   interrupt: x => call('BotService/InterruptAgentRun', { agentId: x.agentId }),
   'stop-step': async x => (await import('./engine.mjs')).stopStep(String(x.agentId || '')),
   'live': async x => (await import('./engine.mjs')).liveReading(String(x.agentId || '')),
@@ -156,11 +183,18 @@ const OPS = {
     return { tasks, routines };
   },
   model: async x => {
-    const C = await import('./config.mjs'); const E = await import('./engine.mjs'); const a = db.agents[x.agentId];
+    const BM = await import('./models.mjs'); const a = db.agents[x.agentId];
     if (!a) throw new Error('No such Bot');
-    if (x.model !== undefined) { if (x.model && !E.MODELS.includes(x.model)) throw new Error('Unknown model'); a.model = x.model || undefined; (await import('./store.mjs')).save(); }
-    return { model: a.model || '', fallback: C.get().botModel || 'opus', models: E.MODELS, main: a.id === db.settings.mainAgentId, apiModel: C.get().apiModel || '' };
+    if (x.model) await BM.choose(a.id, { ...BM.quick(a.id), model: x.model });
+    return { brain: BM.describe(BM.choiceOf(a.id)), names: BM.NAMES, quick: BM.quickModel(a.id), main: a.id === db.settings.mainAgentId };
   },
+  board: async () => {
+    const R = await import('./routines.mjs'), J = await import('./jobs.mjs'), list = Object.values(db.routines || {}), week = now() + 7 * 864e5;
+    const soon = list.filter(r => r.isEnabled && db.agents[r.agentId]).map(r => ({ id: r.id, name: r.name, agentId: r.agentId, at: R.nextRun(r.schedule) || 0, morning: r.schedule === R.MORNING })).filter(r => r.morning || (r.at && r.at < week)).sort((a, b) => (a.at || week) - (b.at || week)).slice(0, 5);
+    return { ...J.board({ routines: list, takeover: id => HO.current(id) }), soon };
+  },
+  'task-hand': async x => (await import('./jobs.mjs')).hand(String(x.agentId || ''), x.text),
+  'task-move': async x => (await import('./jobs.mjs')).move(String(x.do || ''), x),
   'task-done': x => call('BotService/MarkAgentTaskDone', { agentId: x.agentId, taskId: x.taskId }),
   routines: x => call('BotService/ListAgentRoutines', { agentId: x.agentId }),
   'routine-toggle': x => call('BotService/SetAgentRoutineEnabled', { automationId: x.id, isEnabled: !!x.on }),
@@ -175,17 +209,12 @@ const OPS = {
 export async function route(req, res, p, input, isPost) {
   try {
     if (p === '/brok/app') return page(res, './app.html', 'text/html; charset=utf-8');
-    if (p === '/brok/app.js') return page(res, './app.js', 'text/javascript; charset=utf-8');
-    if (p === '/brok/faces.js') return page(res, './faces.js', 'text/javascript; charset=utf-8');
-    if (p === '/brok/voice.js') return page(res, './voice.js', 'text/javascript; charset=utf-8');
-    if (p === '/brok/speaker.js') return page(res, './speaker.js', 'text/javascript; charset=utf-8');
-    if (p === '/brok/ctxmenu.js') return page(res, './ctxmenu.js', 'text/javascript; charset=utf-8');
-    if (p === '/brok/rightclick.js') return page(res, './rightclick.js', 'text/javascript; charset=utf-8');
-    if (p === '/brok/attach.js') return page(res, './attach.js', 'text/javascript; charset=utf-8');
-    if (p === '/brok/dictate.js') return page(res, './dictate.js', 'text/javascript; charset=utf-8');
+    if (ASSETS.has(p.slice(6))) return page(res, './' + p.slice(6), p.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8');
     const u = new URL(req.url, 'http://x');
+    if (p === '/brok/app/notch-picture') return page(res, './notch.webp', 'image/webp');
     if (p === '/brok/app/state') return send(res, state());
     if (p === '/brok/app/events') return events(req, res);
+    if (p === '/brok/app/meeting-audio') return serveMeeting(req, res, new URL(req.url, 'http://x').searchParams.get('id'));
     if (p === '/brok/app/file') return serveFile(req, res, u.searchParams.get('path'));
     if (p === '/brok/app/rows') {
       const id = u.searchParams.get('agent'), before = Number(u.searchParams.get('before') || 0), limit = Math.min(400, Number(u.searchParams.get('limit') || 120));

@@ -93,7 +93,7 @@ async function refreshCalendar(force = false) {
     const r = await mascotPost('/pim', { op: 'events', args: { from, to } }, { timeoutMs: 30_000 });
     const out = await r.json();
     if (out?.error) throw new Error(out.error);
-    cal.events = (Array.isArray(out) ? out : []).filter((e) => !e.allDay && e.end > e.start).map((e) => ({ title: String(e.title || 'Meeting').slice(0, 80), start: +e.start, end: +e.end }));
+    cal.events = (Array.isArray(out) ? out : []).filter((e) => !e.allDay && e.end > e.start).map((e) => ({ title: String(e.title || 'Meeting').slice(0, 80), start: +e.start, end: +e.end, who: (e.attendees || []).slice(0, 12), where: String(e.location || e.url || '').slice(0, 200) }));
     cal.day = day; cal.at = Date.now(); cal.error = '';
   } catch (e) { cal.error = e.message || 'Calendar not available'; cal.at = Date.now(); }
   finally { cal.busy = false; }
@@ -107,6 +107,11 @@ function nextMeeting() {
   if (!cfg().calendar) return null;
   const t = Date.now(), e = cal.events.filter((x) => x.start > t && x.start - t <= SOON_MIN * 60_000).sort((a, b) => a.start - b.start)[0];
   return e ? { title: e.title, start: e.start } : null;
+}
+export function upcoming(startingNow = false) {
+  if (!cfg().calendar) return null;
+  const t = Date.now(), e = cal.events.filter((x) => x.end > t && (!startingNow || (x.start - t < SOON_MIN * 60_000 && t - x.start < SOON_MIN * 60_000))).sort((a, b) => a.start - b.start)[0];
+  return e ? { ...e } : null;
 }
 export function addSamples(list) {
   const c = cfg();

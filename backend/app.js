@@ -47,18 +47,31 @@ const isLive = id => S.live.includes(id);
 
 const blob = a => svgFor(a, S.main);
 let faceN = 0;
+const faceKey = (a, dot) => esc([a?.id, a?.avatarUrl, a?.shape, a?.faceColor, a?.avatarColor, a?.color, dot].join('|') + (a?.members || []).map(id => faceKey(byId(id), '')).join());
 function face(a, cls = '', dot = '') {
   const d = dot ? `<span class="dot ${dot}"></span>` : '';
   if (a?.avatarUrl) return `<div class="face ${cls}"><img src="${esc(a.avatarUrl)}" alt="">${d}</div>`;
   if (a?.room) {
     const m = (a.members || []).map(byId).filter(Boolean).slice(0, 2);
-    return `<div class="face ${cls}"><svg viewBox="0 0 40 40">${m.length ? m.map((b, i) => `<g transform="translate(${i ? 15 : 0} ${i ? 14 : 4}) scale(.62)">${blob(b, 'r' + faceN++ + i).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g>`).join('') : `<circle cx="20" cy="20" r="15" fill="#2a2a2a"/>`}</svg>${d}</div>`;
+    return `<div class="face ${cls}" data-own="${faceKey(a, dot)}"><svg viewBox="0 0 40 40">${m.length ? m.map((b, i) => `<g transform="translate(${i ? 15 : 0} ${i ? 14 : 4}) scale(.62)">${blob(b, 'r' + faceN++ + i).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g>`).join('') : `<circle cx="20" cy="20" r="15" fill="#2a2a2a"/>`}</svg>${d}</div>`;
   }
-  return `<div class="face ${cls}" data-fk="${esc(a?.id || '')}">${blob(a, faceN++)}${d}</div>`;
+  return `<div class="face ${cls}" data-own="${faceKey(a, dot)}" data-fk="${esc(a?.id || '')}">${blob(a, faceN++)}${d}</div>`;
 }
 
-BrokFaces.animate({ key: box => box.dataset.fk + (box.closest('aside') ? ':s' : box.closest('.topbar') ? ':t' : ':m'), working: box => !!(box.querySelector('.dot.work') || (box.closest('.ident') && isLive(cur))) });
-const toast = t => { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2800); };
+BrokFaces.animate({ asleep: () => !document.hasFocus(), key: box => box.dataset.fk + (box.closest('aside') ? ':s' : box.closest('.topbar') ? ':t' : ':m') + (box.dataset.at || ''), working: box => !!(box.dataset.busy || box.querySelector('.dot.work') || (box.closest('.ident') && isLive(cur))) });
+const toast = t => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2800); };
+const GLIDE = 'cubic-bezier(.2,0,0,1)', EASE = 'cubic-bezier(.23,1,.32,1)';
+function enter(el, rise = 6) {
+  if (!el) return;
+  el.enter?.cancel();
+  el.enter = el.animate([{ opacity: 0, transform: Kit.calm() || !rise ? 'none' : `translateY(${rise}px)` }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE });
+}
+function enterFrame() {
+  const p = $('page'), f = p.querySelector('iframe'); if (!f) return;
+  f.style.opacity = 0;
+  const show = () => { if (f.style.opacity === '') return; f.style.opacity = ''; enter(f); };
+  f.addEventListener('load', show, { once: true }); setTimeout(show, 1200);
+}
 const when = t => { const d = new Date(t), now = new Date(), y = new Date(now - 864e5); const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (d.toDateString() === now.toDateString()) return 'Today ' + time; if (d.toDateString() === y.toDateString()) return 'Yesterday ' + time;
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + time; };
@@ -260,10 +273,35 @@ function renderRow(r) {
     return '';
   }
   if (b.kind === 'notice' && b.stall && isLive(cur) && r.id === lastStall()) return `<div class="notice">${esc(b.text || '')}<div class="acts stallacts"><button class="btn" data-act="stall-ask">What's happening?</button><button class="btn" data-act="stop-step">Stop this step</button><button class="btn red" data-act="stop-job">Stop the job</button></div></div>`;
+  if (b.kind === 'notice' && Trouble.is(b.text)) return troubleRow(r, a);
   if (b.kind === 'notice' || b.text) return `<div class="notice">${esc(b.text || '')}</div>`;
   return '';
 }
 
+const troubleSeen = new Set();
+function troubleRow(r, a) {
+  const after = order.slice(order.indexOf(r.id) + 1);
+  const latest = !isLive(cur) && after.every(k => rows.get(k)?.b.kind === 'notice' && !Trouble.is(rows.get(k).b.text));
+  const fresh = Date.now() - (r.b.timestampMs || 0) < 4000 && !troubleSeen.has(r.id);
+  if (fresh) setTimeout(() => troubleSeen.add(r.id), 1200);
+  const canRetry = !a?.room && order.slice(0, order.indexOf(r.id)).some(k => { const b = rows.get(k)?.b; return b?.kind === 'message' && b.role === 'user' && !b.fromAgent; });
+  return Trouble.html(r.b.text, { name: a?.name || 'The Bot', face: a ? face(a, 's32') : '', latest, fresh, canRetry });
+}
+async function troubleAct(t) {
+  const what = t.dataset.trouble;
+  if (what === 'more') return Trouble.more(t);
+  if (what === 'copy') { await navigator.clipboard.writeText(t.dataset.raw); return toast('Details copied'); }
+  if (what === 'retry') {
+    t.disabled = true; t.lastElementChild.textContent = 'Trying again…';
+    const e = await api('retry', { agentId: cur }).then(x => x.error, x => x.message);
+    if (e) { t.disabled = false; t.lastElementChild.textContent = 'Try again'; toast(e); }
+    return;
+  }
+  const go = t.dataset.go;
+  if (go === 'model') return $('modelBtn').offsetParent ? modelMenu($('modelBtn')) : openSettings('models');
+  if (go === 'fresh') { if (confirm('Start a new conversation? The Bot keeps its personality, habits, memories and skills, but this chat is cleared.')) { await api('fresh', { agentId: cur }); openAgent(cur); } return; }
+  return openSettings(go === 'accounts' ? 'keys' : 'models');
+}
 const lastStall = () => { for (let i = order.length - 1; i >= 0; i--) if (rows.get(order[i])?.b.stall) return order[i]; return null; };
 const sinceText = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`; };
 setInterval(() => document.querySelectorAll('#rows [data-since]').forEach(el => { el.textContent = sinceText(Number(el.dataset.since)); }), 1000);
@@ -449,7 +487,7 @@ $('findq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.prevent
 let raf = 0;
 const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderChat(); }); };
 function renderChat() {
-  if (view !== 'chat') return;
+  if (view !== 'chat' || loading) return;
   const chat = $('chat'), stick = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 140;
   const a = byId(cur);
   if (!order.length) {
@@ -493,10 +531,10 @@ function renderTop() {
   tb.classList.toggle('drag', view === 'chat');
   if (view !== 'chat' || !a) { tb.innerHTML = ''; tr.innerHTML = ''; return; }
   const live = isLive(cur);
-  tb.innerHTML = `<button class="ident" id="identBtn">${face(a)}<span>${esc(a.name)}</span>${live ? '<span class="working"><i></i>Working</span>' : ''}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>`
-    + (a.id === S.main ? `<button class="pill" data-page="brain">${ICON.brain.replace('<svg', '<svg width="15" height="15"')}Brain</button>` : '');
+  Kit.paint(tb, `<button class="ident" id="identBtn">${face(a)}<span>${esc(a.name)}</span>${live ? '<span class="working"><i></i>Working</span>' : ''}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>`
+    + (a.id === S.main ? `<button class="pill" data-page="brain">${ICON.brain.replace('<svg', '<svg width="15" height="15"')}Brain</button>` : ''));
   const r = (k, icon, t) => `<button class="round${sideMode === k ? ' on' : ''}" data-side="${k}" title="${t}">${icon}</button>`;
-  tr.innerHTML = (a.room ? '' : r('computer', ICON.screen, a.name + "'s computer")) + r('info', ICON.info, 'About ' + a.name);
+  Kit.paint(tr, (a.room ? '' : r('computer', ICON.screen, a.name + "'s computer")) + r('info', ICON.info, 'About ' + a.name));
 }
 
 const dictating = () => !!window.Dictate?.active();
@@ -508,28 +546,41 @@ function renderComposer() {
   send.title = stops ? 'Stop' : 'Send';
   send.disabled = !stops && !has;
   const mb = $('modelBtn');
-  if (model && !a?.room) { mb.hidden = false; const label = model.main ? (model.apiModel ? model.apiModel.replace(/^claude-/, '').replace(/-\d.*$/, '').replace(/^\w/, c => c.toUpperCase()) : 'Fast') : (model.model || model.fallback); mb.innerHTML = `${esc(label.charAt(0).toUpperCase() + label.slice(1))}${model.main ? '' : ICON.chev}`; }
+  if (model?.brain && !a?.room) { mb.hidden = false; mb.innerHTML = `<span class="em">${esc(model.brain.name)}</span>${ICON.chev}`; mb.setAttribute('aria-label', `Model: ${model.brain.name}. Change it`); }
   else mb.hidden = true;
 }
 
+function paintList(html) {
+  const box = $('listIn'), rowsOf = () => [...box.querySelectorAll('[data-agent][data-k]')], was = new Map(rowsOf().map(el => [el, el.offsetTop]));
+  Kit.paint(box, html);
+  for (const el of rowsOf()) {
+    const moved = was.has(el) ? was.get(el) - el.offsetTop : 0;
+    if (moved && !Kit.calm()) el.animate([{ transform: `translateY(${moved}px)` }, { transform: 'none' }], { duration: 300, easing: GLIDE });
+  }
+  const on = box.querySelector('.item.on'), pill = $('listPill'), first = !pill.classList.contains('show');
+  pill.classList.toggle('show', !!on); if (!on) return;
+  if (first) pill.style.transition = 'none';
+  pill.style.transform = `translateY(${on.offsetTop}px)`; pill.style.height = on.offsetHeight + 'px';
+  if (first) { pill.offsetWidth; pill.style.transition = ''; }
+}
 function renderList() {
   const q = query.toLowerCase();
   const item = a => {
     const dot = isLive(a.id) ? 'work' : S.handoffs[a.id] ? 'need' : unseen.has(a.id) ? 'new' : '';
     const sub = isLive(a.id) ? 'Working…' : drafts[a.id] ? 'Draft: ' + drafts[a.id].slice(0, 30) : '';
-    return `<div class="item${a.id === cur && view === 'chat' ? ' on' : ''}" data-agent="${a.id}">${face(a, '', dot)}<div class="nm"><b>${esc(a.name)}</b>${sub ? `<small${isLive(a.id) ? ' class="busy"' : ''}>${esc(sub)}</small>` : ''}</div></div>`;
+    return `<div class="item${a.id === cur && view === 'chat' ? ' on' : ''}" data-k="${a.id}" data-agent="${a.id}">${face(a, '', dot)}<div class="nm"><b>${esc(a.name)}</b>${sub ? `<small${isLive(a.id) ? ' class="busy"' : ''}>${esc(sub)}</small>` : ''}</div></div>`;
   };
-  const nav = (k, icon, label, extra = '') => `<div class="item nav${view === k ? ' on' : ''}" data-page="${k}"><span class="ic">${icon}</span><div class="nm">${label}</div>${extra}</div>`;
+  const nav = (k, icon, label, extra = '') => `<div class="item nav${view === k ? ' on' : ''}" data-k="${k}" data-page="${k}"><span class="ic">${icon}</span><div class="nm">${label}</div>${extra}</div>`;
   if (searchHits) {
-    $('list').innerHTML = `<div class="results">${searchHits.length ? searchHits.map(h => { const a = byId(h.agentId); return `<div class="item" data-agent="${h.agentId}" style="align-items:flex-start">${face(a)}<div class="nm"><b>${esc(a?.name || 'Bot')}</b><small style="white-space:normal">${esc(h.snippet).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), m => `<mark>${m}</mark>`)}</small></div></div>`; }).join('') : '<div class="notice">No matches</div>'}</div>`;
+    paintList(`<div class="results">${searchHits.length ? searchHits.map(h => { const a = byId(h.agentId); return `<div class="item" data-agent="${h.agentId}" style="align-items:flex-start">${face(a)}<div class="nm"><b>${esc(a?.name || 'Bot')}</b><small style="white-space:normal">${esc(h.snippet).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), m => `<mark>${m}</mark>`)}</small></div></div>`; }).join('') : '<div class="notice">No matches</div>'}</div>`);
     return;
   }
   const n = S.needs + S.unread;
   const bots = S.agents.slice().sort((x, y) => (y.last || 0) - (x.last || 0));
-  $('list').innerHTML = nav('tasks', ICON.tasks, 'Tasks') + nav('routines', ICON.clock, 'Routines') + nav('inbox', ICON.inbox, 'Inbox', n ? `<span class="count">${n}</span>` : '')
-    + nav('meeting', ICON.meet, 'Meeting notes', MEET.on ? '<span class="face" style="width:auto;height:auto"><span class="dot work" style="position:static;display:block"></span></span>' : '')
+  paintList(nav('tasks', ICON.tasks, 'Tasks', BrokTasks.badge()) + nav('routines', ICON.clock, 'Routines') + nav('inbox', ICON.inbox, 'Inbox', n ? `<span class="count">${n}</span>` : '')
+    + nav('meeting', ICON.meet, 'Meeting notes', BrokMeet.badge())
     + nav('day', ICON.day, 'Your day')
-    + '<div class="gap"></div>' + bots.map(item).join('');
+    + '<div class="gap" data-k="gap"></div>' + bots.map(item).join(''));
   $('meBtn').textContent = (S.name || 'Me').charAt(0).toUpperCase();
 }
 
@@ -539,18 +590,24 @@ const saveDraft = () => { if (!cur) return; const v = $('input').value; if (v.tr
 function showChat() { $('page').className = ''; $('page').innerHTML = ''; $('chatWrap').style.display = 'flex'; }
 function showPage(cls = '') { if (dictating()) Dictate.leave(); saveDraft(); closeSide(); $('chatWrap').style.display = 'none'; $('page').className = 'show ' + cls; renderList(); renderTop(); }
 
+let loading = null;
 async function openAgent(id) {
   stopReading();
   if (!byId(id)) id = S.main;
   if (dictating()) Dictate.leave();
-  saveDraft(); view = 'chat'; cur = id; unseen.delete(id); rows = new Map(); order = []; openTools = new Set(); picked = {}; model = null;
+  const moved = view !== 'chat' || cur !== id;
+  if (view !== 'chat') $('rows').innerHTML = '';
+  saveDraft(); view = 'chat'; cur = id; loading = id; unseen.delete(id); rows = new Map(); order = []; openTools = new Set(); picked = {}; model = null;
   showChat(); localStorage.setItem('brokCur', id);
   $('input').value = drafts[id] || ''; grow();
-  renderList(); renderTop(); renderComposer(); $('rows').innerHTML = '';
-  const [j, m] = await Promise.all([get(`/brok/app/rows?agent=${encodeURIComponent(id)}&limit=150`), byId(id)?.room ? null : api('model', { agentId: id }).catch(() => null)]);
+  renderList(); renderTop(); renderComposer();
+  if (moved) enter($('topbar').querySelector('.ident'), 0);
+  const slow = setTimeout(() => { if (cur === id) $('rows').innerHTML = ''; }, 150);
+  const [j, m] = await Promise.all([get(`/brok/app/rows?agent=${encodeURIComponent(id)}&limit=150`), byId(id)?.room ? null : api('model', { agentId: id }).catch(() => null)]).finally(() => { clearTimeout(slow); if (loading === id) loading = null; });
   if (cur !== id) return;
   model = m; more = j.more; for (const r of j.rows) { rows.set(r.id, r); order.push(r.id); }
   renderChat(); renderComposer(); $('chat').scrollTop = $('chat').scrollHeight;
+  if (moved) enter($('rows'));
   if (sideMode === 'computer') closeSide(); else if (sideMode) openSide(sideMode);
   $('input').focus();
 }
@@ -584,8 +641,9 @@ function connect() {
     renderList(); if (agentId === cur) { renderTop(); renderComposer(); schedule(); } if (agentId === TO.id) drawTakeover();
   });
   es.addEventListener('roster', () => refresh());
-  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if ((view === 'tasks' || view === 'routines') && families.some(f => /task|automation/i.test(f))) openPage(view); });
-  es.addEventListener('ping', e => { const d = JSON.parse(e.data); S.needs = d.needs; S.unread = d.unread; renderList(); });
+  es.addEventListener('meeting', e => BrokMeet.news(JSON.parse(e.data)));
+  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if (families.some(f => /task|automation/i.test(f))) { BrokTasks.news(); if (view === 'routines') openPage(view); } });
+  es.addEventListener('ping', e => { const d = JSON.parse(e.data); if (S.needs !== d.needs) BrokTasks.news(); S.needs = d.needs; S.unread = d.unread; renderList(); });
   es.addEventListener('hello', () => { if (connect.seen) { refresh(); if (view === 'chat' && cur) openAgent(cur); } connect.seen = true; });
 }
 
@@ -626,6 +684,7 @@ function popMenu(anchor, html, align = 'left') {
   const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
   let x = align === 'right' ? r.right - w : align === 'center' ? r.left + r.width / 2 - w / 2 : r.left;
   let y = r.bottom + 6; if (y + h > innerHeight - 8) y = r.top - h - 6;
+  m.style.transformOrigin = `${{ left: '14px', center: '50%', right: 'calc(100% - 14px)' }[align]} ${y < r.top ? '100%' : '0'}`;
   m.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; m.style.top = Math.max(8, y) + 'px';
 }
 const closeMenu = () => $('menu').classList.remove('show');
@@ -633,11 +692,14 @@ function identMenu(anchor) {
   const a = byId(cur);
   popMenu(anchor, `${a.room ? '' : `<button data-side="computer">${ICON.screen}Open computer</button>`}<button data-page="tasks">${ICON.tasks}Tasks</button>${a.room ? '' : `<button data-page="routines" data-for="${a.id}">${ICON.clock}Routines</button>`}<button data-side="info">${ICON.info}About ${esc(a.name)}</button><hr><button data-act="fresh">${ICON.fresh}New conversation</button>`, 'center');
 }
+const MODEL_HINT = { opus: 'smartest', sonnet: 'balanced', haiku: 'fastest, lightest' };
 function modelMenu(anchor) {
-  if (!model || model.main) return;
-  const opt = (v, label, sub) => `<button data-model="${v}" class="${(model.model || '') === v ? 'on' : ''}">${label}${sub ? `<span style="color:var(--t54);font-size:12px;margin-left:6px">${sub}</span>` : ''}</button>`;
-  popMenu(anchor, `<div class="lbl">Brain for ${esc(byId(cur).name)}</div>${opt('', 'Default', model.fallback)}${opt('opus', 'Opus', 'smartest')}${opt('sonnet', 'Sonnet', 'balanced')}${opt('haiku', 'Haiku', 'fastest, lightest')}`, 'right');
+  if (!model?.brain) return;
+  const opts = Object.entries(model.names).map(([v, name]) => `<button data-model="${v}" class="${model.quick === v ? 'on' : ''}">${esc(name)}<span class="hint">${MODEL_HINT[v]}</span></button>`).join('');
+  const other = model.quick ? '' : `<button class="on" data-set="models">${esc(model.brain.name)}<span class="hint">${esc(model.brain.where)}</span></button>`;
+  popMenu(anchor, `<div class="lbl">Model for ${esc(byId(cur).name)}</div>${other}${opts}<hr><button data-set="models">More models…</button>`, 'right');
 }
+async function modelChanged() { model = await api('model', { agentId: cur }).catch(() => model); renderComposer(); }
 
 const viewUrl = u => u + '&view_only=1';
 const TO = { id: null };
@@ -663,12 +725,12 @@ async function openTakeover(id = cur) {
 }
 async function endTakeover() {
   const id = TO.id, ho = S.handoffs[id];
-  clearInterval(TO.awake); TO.id = null; $('takeover').className = ''; $('toBody').innerHTML = '';
+  clearInterval(TO.awake); TO.id = null; $('takeover').className = ''; setTimeout(() => { if (!TO.id) $('toBody').innerHTML = ''; }, 200);
   if (ho) await api('handoff-end', { agentId: id, requestId: ho.requestId });
   if (sideMode === 'computer' && cur === id) { delete $('sideBody').dataset.for; openSide('computer'); }
 }
 
-function closeSide() { sideMode = null; $('side').className = ''; $('sideBody').innerHTML = ''; delete $('sideBody').dataset.for; renderTop(); }
+function closeSide() { sideMode = null; $('side').classList.remove('open'); delete $('sideBody').dataset.for; clearTimeout(closeSide.t); closeSide.t = setTimeout(() => { if (!sideMode) { $('side').className = ''; $('sideBody').innerHTML = ''; } }, 260); renderTop(); }
 const SIDE_TABS = [['info', 'Details'], ['background', 'Background'], ['library', 'Library'], ['computer', 'Computer']];
 function movePill(snap) {
   const bar = $('sideBody').querySelector('.t-tabs'); if (!bar) return;
@@ -718,7 +780,7 @@ async function openSide(mode) {
     <div class="field"><label>Face</label><div id="aboutPick"></div></div>`}
     <div style="display:flex;gap:8px;margin:4px 0 22px"><button class="btn pri" data-act="save-bot">Save</button>${a.id === S.main ? '' : `<button class="btn red" data-act="delete-bot">Delete</button>`}</div>
     ${skills.skills?.length ? `<div class="group"><div class="lbl">Skills</div>${skills.skills.map(s => `<div class="line skill"><div class="nm"><b>${esc(s.name)}</b><small>${esc(s.description)}</small><span class="sk-acts"><button class="mini path" data-path="${esc(s.path)}" title="Click to open, Command click to show in Finder">Open</button>${s.earlier ? `<button class="mini" data-act="skill-back" data-skill="${esc(s.id)}" data-when="${s.earlier}">Roll back</button>` : ''}</span></div></div>`).join('')}</div>` : ''}`;
-  aboutSel = { shape: SHAPES.includes(a.shape) ? a.shape : 'pebble', color: colorOf(a) || (a.id === S.main ? 'magenta' : 'blue') };
+  aboutSel = BrokFaces.lookOf(a, S.main);
   const ap = $('aboutPick'); if (ap) { ap.innerHTML = facePicker(aboutSel); ap.onclick = e => { const b = e.target.closest('[data-shape],[data-pick-color]'); if (!b) return; if (b.dataset.shape) aboutSel.shape = b.dataset.shape; else aboutSel.color = b.dataset.pickColor; ap.innerHTML = facePicker(aboutSel); }; }
 }
 
@@ -766,28 +828,52 @@ async function skillBack(btn) {
   catch (e) { toast(e.message); }
 }
 
+const IDEAS = [
+  [8, '8:00', 'every morning', 'Tell me what my day looks like', 'Every morning at 8, send me a short brief: what is in my calendar, anything important in my inbox, and what needs me today.'],
+  [9.5, '9:30', 'on weekdays', 'Bring me the news in my field', 'Every weekday at 9:30, look for news in my field and tell me the three things that matter, with links. Ask me first what my field is.'],
+  [13, 'Any time', 'when an email arrives', 'Draft a reply for me', 'When an email arrives that needs an answer, draft a reply for me to check. Never send it yourself.'],
+  [16, '16:00', 'every Friday', 'Look back at my week', 'Every Friday at 16:00, sum up my week: what got done, what is still open, and what to start with on Monday.'],
+  [18, '18:00', 'every day', 'Watch a page for changes', 'Every day at 18:00, check a web page for me and tell me only when something changed. Ask me first which page.'],
+];
+const dayAt = h => ((h - 6) / 15 * 100).toFixed(2) + '%';
+function dayIdeas() {
+  const main = byId(S.main) || { name: 'Brok' };
+  return `<div class="rday" aria-hidden="true"><div class="rtrack"><i></i>${IDEAS.map(([h], i) => `<b data-n="${i}" style="left:${dayAt(h)}"></b>`).join('')}<div class="rmove"><div class="rface">${face(main, 's36')}</div></div></div><div class="rhours"><span>6:00</span><span style="left:${dayAt(12)}">Midday</span><span>21:00</span></div></div>
+    <div class="rideas">${IDEAS.map(([, t, often, title, say], i) => `<button type="button" data-n="${i}" style="--n:${i}"><span class="rt">${t}<small>${often}</small></span><span class="rx"><b>${title}</b><small>${esc(say)}</small></span><span class="rgo">Set up</span></button>`).join('')}</div>
+    <button type="button" class="btn rown">Something else</button>`;
+}
+function wireIdeas(p, agentId) {
+  const box = p.querySelector('.rmove'), rows = [...p.querySelectorAll('.rideas button')], dots = [...p.querySelectorAll('.rtrack b')];
+  if (!box) return;
+  const at = n => { box.style.transform = `translateX(${dayAt(IDEAS[n][0])})`; dots.forEach((d, i) => d.classList.toggle('on', i === n)); };
+  const use = async text => { await openAgent(agentId); const i = $('input'); i.value = text; grow(); i.focus(); i.setSelectionRange(text.length, text.length); };
+  rows.forEach((b, n) => { b.onmouseenter = b.onfocus = () => at(n); b.onclick = () => use(IDEAS[n][4]); });
+  p.querySelector('.rown').onclick = () => use('Set up a routine for me: ');
+  const h = new Date().getHours(), next = IDEAS.findIndex(x => x[0] > h);
+  requestAnimationFrame(() => requestAnimationFrame(() => at(next < 0 ? 0 : next)));
+}
+
 async function openPage(k, opts = {}) {
-  view = k; const p = $('page');
-  if (k === 'day') { showPage('frame-page'); view = 'day'; p.innerHTML = `<iframe src="/brok/day-page${opts.view ? '?view=' + encodeURIComponent(opts.view) : ''}"></iframe>`; return; }
-  if (k === 'brain' || k === 'inbox') { showPage('frame-page'); p.innerHTML = `<iframe src="${k === 'brain' ? '/brok/brain-page' : '/brok/inbox-page' + (opts.item ? '?open=' + encodeURIComponent(opts.item) : '')}"></iframe>`; if (k === 'brain') view = 'brain'; return; }
+  const p = $('page'), moved = view !== k || !p.classList.contains('show');
+  view = k; if (moved) p.innerHTML = '';
+  if (k === 'day') { showPage('frame-page'); view = 'day'; p.innerHTML = `<iframe src="/brok/day-page${opts.view ? '?view=' + encodeURIComponent(opts.view) : ''}"></iframe>`; return enterFrame(); }
+  if (k === 'brain' || k === 'inbox') { showPage('frame-page'); p.innerHTML = `<iframe src="${k === 'brain' ? '/brok/brain-page' : '/brok/inbox-page' + (opts.item ? '?open=' + encodeURIComponent(opts.item) : '')}"></iframe>`; if (k === 'brain') view = 'brain'; return enterFrame(); }
   if (k === 'settings') return openSettings(opts.path);
+  if (k === 'tasks') return BrokTasks.open(opts);
+  if (k === 'meeting') { BrokMeet.open(opts); return moved && enter(p); }
   showPage();
-  if (k === 'meeting') return meetPage();
+  
   const j = await api('overview').catch(() => ({ tasks: [], routines: [] }));
   if (view !== k) return;
   const bot = id => byId(id) || { name: 'Bot' };
   const groups = (list, fn) => { const by = {}; for (const x of list) (by[x.agentId] ||= []).push(x); return Object.entries(by).map(([id, xs]) => `<div class="group"><div class="lbl" style="display:flex;align-items:center;gap:6px">${face(bot(id), 's24')}${esc(bot(id).name)}</div>${xs.map(fn).join('')}</div>`).join(''); };
-  if (k === 'tasks') {
-    const open = j.tasks.filter(t => t.status !== 'done'), done = j.tasks.filter(t => t.status === 'done');
-    p.innerHTML = `<div class="col"><div class="ph">Tasks</div><div class="psub">What your Bots are keeping track of. Ask any Bot to track something and it shows up here.</div>
-      ${open.length ? groups(open, t => `<div class="line"><div class="nm"><b>${esc(t.name)}</b>${t.unreadPreview || t.description ? `<small>${esc(t.unreadPreview || t.description)}</small>` : ''}</div><button class="btn" data-open-agent="${t.agentId}">Open chat</button><button class="btn" data-task-done="${esc(t.id)}" data-agent-id="${t.agentId}">Done</button></div>`) : '<div class="notice" style="text-align:left">No open tasks.</div>'}
-      ${done.length ? `<div class="group" style="margin-top:26px"><div class="lbl">Recently done</div>${done.map(t => `<div class="line" style="opacity:.6"><div class="nm"><b>${esc(t.name)}</b><small>${esc(bot(t.agentId).name)}</small></div></div>`).join('')}</div>` : ''}</div>`;
-  }
   if (k === 'routines') {
     const list = opts.agentId ? j.routines.filter(r => r.agentId === opts.agentId) : j.routines;
-    p.innerHTML = `<div class="col"><div class="ph">Routines</div><div class="psub">Jobs your Bots run by themselves: on a schedule, every morning, when an email arrives, or when a web link is called. Ask a Bot to set one up.</div>
-      ${list.length ? groups(list, r => `<div class="line"><div class="nm"><b>${esc(r.name)}</b><small>${esc(r.triggerDescription || '')}${r.lastRun ? ` · last run ${when(r.lastRun.finishedAt || r.lastRun.startedAt)}${r.lastRun.status === 'failed' ? ', failed' : ''}` : ''}</small></div><button class="btn" data-routine-run="${esc(r.automationId)}">Run now</button><button class="toggle${r.enabled ? ' on' : ''}" data-routine="${esc(r.automationId)}" data-on="${r.enabled ? 1 : 0}" title="${r.enabled ? 'On' : 'Off'}"></button></div>`) : '<div class="notice" style="text-align:left">No routines yet.</div>'}</div>`;
+    p.innerHTML = `<div class="col"><div class="ph">Routines</div><div class="psub">Jobs your Bots run by themselves: on a schedule, every morning, when an email arrives, or when a web link is called. ${list.length ? 'Ask a Bot to set one up.' : 'Pick one to start with, and change it as you like.'}</div>
+      ${list.length ? groups(list, r => `<div class="line"><div class="nm"><b>${esc(r.name)}</b><small>${esc(r.triggerDescription || '')}${r.lastRun ? ` · last run ${when(r.lastRun.finishedAt || r.lastRun.startedAt)}${r.lastRun.status === 'failed' ? ', failed' : ''}` : ''}</small></div><button class="btn" data-routine-run="${esc(r.automationId)}">Run now</button><button class="toggle${r.enabled ? ' on' : ''}" data-routine="${esc(r.automationId)}" data-on="${r.enabled ? 1 : 0}" title="${r.enabled ? 'On' : 'Off'}"></button></div>`) : dayIdeas()}</div>`;
+    if (!list.length) wireIdeas(p, opts.agentId || S.main);
   }
+  if (moved) enter(p);
 }
 
 const sicon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -805,49 +891,14 @@ const SICON = {
   lock: sicon('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   gauge: sicon('<path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 13 4-4"/>'),
 };
-const SETTINGS = [
-  ['General', 'general', 'gear'],
-  ['Brain', '/brok/setup', 'brain'],
-  ['Accounts', '/brok/setup?view=accounts', 'key'],
-  ['Bots', '/brok/bots-page', 'smile'],
-  ['Usage', '/brok/usage-page', 'gauge'],
-  ['Inbox', '/brok/inbox-page', 'check'],
-  ['Backup', '/brok/backup-page', 'shield'],
-  ['Plugins', '/brok/plugins-page', 'plug'],
-  ['Image and video', '/brok/media-page', 'image'],
-  ['Permissions', '/brok/permissions-page', 'lock'],
-];
 const PREF = { get: k => localStorage.getItem('brok.' + k), set: (k, v) => localStorage.setItem('brok.' + k, v) };
 const prefOn = (k, dflt) => PREF.get(k) === null ? dflt : PREF.get(k) === '1';
 function applyPrefs() { $('input').spellcheck = prefOn('spell', true); }
-async function generalPane() {
-  const acct = await api('account').catch(() => ({}));
-  const tog = (k, dflt, label, sub) => `<div class="srow"><div class="nm"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</div><button class="toggle${prefOn(k, dflt) ? ' on' : ''}" data-pref="${k}" data-dflt="${dflt ? 1 : 0}"></button></div>`;
-  return `<div class="spane"><h2>General</h2>
-    <div class="slbl">Account</div>
-    <div class="sbox"><div class="srow"><div class="ava">${esc((S.name || 'B').charAt(0).toUpperCase())}</div><div class="nm"><b>${esc(acct.name || 'Claude account')}</b><small>${acct.percent ? `${acct.percent}% of this period's usage used` : 'Your Bots think with this account'}${acct.out ? ', out of usage for now' : ''}</small></div><button class="btn" data-set="/brok/setup?view=accounts">Add account</button><button class="btn" data-set="/brok/setup?view=accounts">Switch</button></div></div>
-    <div class="slbl">Version</div>
-    <div class="sbox"><div class="srow"><div class="nm"><b>Brok ${esc(upd?.current || '')}</b><small id="verLine">${upd?.available ? `Version ${esc(upd.latest)} is ready to install` : upd?.checkedAt ? 'You have the latest version' : 'Checks for updates every few hours'}</small></div>${upd?.available ? '<button class="btn pri" data-act="update">Update</button>' : '<button class="btn" data-act="check-update">Check for updates</button>'}</div></div>
-    <div class="slbl">You</div>
-    <div class="sbox"><div class="srow"><div class="nm"><b>Your name</b><small>What your Bots call you</small></div><input class="sinput" id="gName" value="${esc(S.name)}" placeholder="Your first name" maxlength="40"></div><div class="srow"><div class="nm"><b>Let Brok get to know you</b><small>A short chat, one question at a time. Brok keeps what it learns as memories you can see and remove.</small></div><button class="btn" data-act="interview">Start</button></div></div>
-    <div class="slbl">Typing</div>
-    <div class="sbox">${tog('spell', true, 'Check Spelling While Typing')}${tog('cmdEnter', false, 'Send with ⌘↵', 'Press ⌘↵ to send your message. Enter starts a new line.')}</div>
-  </div>`;
-}
-async function openSettings(path) {
-  closeMenu();
-  path = path || 'general';
-  let m = $('modal');
-  if (!m.classList.contains('show') || !m.querySelector('.setdlg')) m = modal(`<div class="setdlg"><nav>${SETTINGS.map(([n, p, ic]) => `<button class="sitem" data-set="${p}">${SICON[ic]}<span>${n}</span></button>`).join('')}</nav><div class="sbody" id="sbody"></div><button class="round sclose" data-act="close" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`);
-  m.classList.add('dim');
-  m.querySelectorAll('.sitem').forEach(b => b.classList.toggle('on', b.dataset.set === path));
-  const body = $('sbody');
-  if (path === 'general') {
-    body.innerHTML = await generalPane();
-    const n = $('gName'); if (n) n.onchange = async () => { await api('profile', { firstName: n.value.trim() }).catch(e => toast(e.message)); await refresh(); };
-  } else body.innerHTML = `<iframe src="${path}"></iframe>`;
-}
-let acctCache = null, upd = null;
+function openSettings(page) { closeMenu(); BrokSettings.open(page || 'general'); }
+function openSetup() { modal(`<div class="setup"><iframe src="/brok/setup" title="Set up Brok"></iframe><button class="round sclose" data-act="close" aria-label="Close setup"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).classList.add('dim'); }
+let acctCache = null, upd = null, setupLeft = [];
+const leftText = () => `${setupLeft.length} left`;
+const loadLeft = () => api('welcome-left').then(x => { setupLeft = x.left || []; const r = $('leftRow'); if (r) { r.hidden = !setupLeft.length; r.querySelector('.pc').textContent = leftText(); } }).catch(() => {});
 const UPICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>';
 async function loadUpdate() {
   upd = await get('/brok/update').catch(() => upd);
@@ -867,16 +918,18 @@ function updateDialog() {
 const acctRow = a => `${SICON.gauge}<span class="em">${esc(a?.name || 'Claude account')}</span>${a?.percent ? `<span class="pc">${a.percent}% used</span>` : ''}`;
 function meMenu(anchor) {
   popMenu(anchor, `<div class="acctrow" id="acctRow">${acctRow(acctCache)}</div>
+    <button id="leftRow" data-act="finish-setup"${setupLeft.length ? '' : ' hidden'}>${SICON.check}Finish setting up<span class="pc">${leftText()}</span></button>
     <button data-act="mobile">${SICON.phone}Get Brok for mobile</button><button data-set="general">${SICON.gear}Settings</button><hr>
-    <button data-set="/brok/setup?view=accounts">${SICON.user}Add account</button>`, 'left');
+    <button data-set="keys">${SICON.user}Add account</button>`, 'left');
+  loadLeft();
   api('account').then(a => { acctCache = a; const r = $('acctRow'); if (r) r.innerHTML = acctRow(a); }).catch(() => {});
 }
 
-function modal(html) { const m = $('modal'); m.innerHTML = html; m.classList.add('show'); return m; }
-const closeModal = () => { $('modal').classList.remove('show', 'dim'); leaveLook(); };
+function modal(html) { const m = $('modal'); m.classList.remove('dim'); m.innerHTML = html; m.classList.add('show'); return m; }
+const closeModal = () => { BrokSettings.leave(); $('modal').classList.remove('show'); leaveLook(); };
 function facePicker(sel) {
-  return `<div class="shapes">${SHAPES.map(k => `<button type="button" class="sh-opt${sel.shape === k ? ' on' : ''}" data-shape="${k}">${blob({ id: 'pick', shape: k, color: sel.color }, 'p' + faceN++)}</button>`).join('')}</div>
-    <div class="colors">${Object.entries(COLORS).map(([k, v]) => `<button type="button" class="co-opt${sel.color === k ? ' on' : ''}" data-pick-color="${k}" style="background:${v}" title="${k}"></button>`).join('')}</div>`;
+  return `<div class="shapes">${SHAPES.map(k => `<button type="button" class="sh-opt${sel.shape === k ? ' on' : ''}" data-shape="${k}" aria-label="${k}" aria-pressed="${sel.shape === k}">${blob({ id: 'pick', shape: k, color: sel.color }, 'p' + faceN++)}</button>`).join('')}</div>
+    <div class="colors">${Object.entries(COLORS).map(([k, v]) => `<button type="button" class="co-opt${sel.color === k ? ' on' : ''}" data-pick-color="${k}" aria-pressed="${sel.color === k}" style="background:${v}" title="${k}"></button>`).join('')}</div>`;
 }
 function newBot() {
   const colors = Object.keys(COLORS).filter(c => !['white', 'gray'].includes(c));
@@ -895,6 +948,35 @@ function newBot() {
     try { const r = await api('bot-create', { name: name.value.trim(), color: sel.color, shape: sel.shape }); closeModal(); await refresh(); openAgent(r.agent.id); } catch (er) { toast(er.message); $('nbCreate').disabled = false; }
   };
 }
+function editLook(a) {
+  const others = S.agents.filter(b => !b.room && !b.avatarUrl && b.id !== a.id).map(b => ({ name: b.name, ...BrokFaces.lookOf(b, S.main) }));
+  const sel = BrokFaces.lookOf(a, S.main);
+  const names = list => list.length < 3 ? list.join(' and ') : `${list.slice(0, 2).join(', ')} and ${list.length - 2} more`;
+  const note = () => {
+    const same = others.filter(o => o.color === sel.color && o.shape === sel.shape).map(o => o.name), tint = others.filter(o => o.color === sel.color).map(o => o.name);
+    return same.length ? `${names(same)} ${same.length > 1 ? 'look' : 'looks'} exactly like this` : tint.length ? `${names(tint)} ${tint.length > 1 ? 'have' : 'has'} this colour too` : 'Nobody else has this colour';
+  };
+  const m = modal(`<form class="card newbot"><div class="nb-head"><b>Change how ${esc(a.name)} looks</b><button type="button" class="round" data-act="close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="nb-body"><div class="nb-preview"><div class="face" data-fk="look" style="width:110px;height:110px"></div></div><input class="nb-name" aria-label="Name" autocomplete="off" maxlength="40" value="${esc(a.name)}"><div class="nb-pick"></div><p class="nb-note" aria-live="polite"></p></div>
+    <div class="nb-foot"><button type="button" class="nb-link nb-dice">Surprise me</button><span style="flex:1"></span><button class="btn" type="button" data-act="close">Cancel</button><button class="btn pri" type="submit">Save</button></div></form>`);
+  const q = s => m.querySelector(s), name = q('.nb-name'), save = q('[type=submit]'), prev = q('.nb-preview .face');
+  const draw = pop => {
+    prev.innerHTML = blob({ id: 'look', ...sel }); Kit.paint(q('.nb-pick'), facePicker(sel)); q('.nb-note').textContent = note();
+    if (pop && !Kit.calm()) prev.animate([{ transform: 'scale(.86) rotate(-8deg)' }, { transform: 'scale(1.08) rotate(4deg)', offset: .45 }, { transform: 'none' }], { duration: 380, easing: EASE });
+  };
+  draw(); name.oninput = () => { save.disabled = !name.value.trim(); };
+  q('.nb-pick').onclick = e => { const b = e.target.closest('[data-shape],[data-pick-color]'); if (!b) return; if (b.dataset.shape) sel.shape = b.dataset.shape; else sel.color = b.dataset.pickColor; draw(true); };
+  q('.nb-dice').onclick = () => {
+    const free = (all, key) => { const left = all.filter(v => v !== sel[key] && !others.some(o => o[key] === v)); return left.length ? left : all.filter(v => v !== sel[key]); };
+    const any = list => list[Math.floor(Math.random() * list.length)];
+    Object.assign(sel, { shape: any(free(SHAPES, 'shape')), color: any(free(Object.keys(COLORS), 'color')) }); draw(true);
+  };
+  q('form').onsubmit = async e => {
+    e.preventDefault(); if (!name.value.trim() || save.disabled) return; save.disabled = true;
+    try { await api('bot-update', { id: a.id, name: name.value.trim(), ...sel }); closeModal(); await refresh(); if (sideMode === 'info' && cur === a.id) openSide('info'); toast(`${name.value.trim()} has a new look`); }
+    catch (er) { toast(er.message); save.disabled = false; }
+  };
+}
 function newRoom() {
   const bots = S.agents.filter(a => !a.room);
   const m = modal(`<form class="card"><h4>New group room</h4><p>A group chat where several Bots work on something together. Only the Bots a message fits will answer.</p>
@@ -907,54 +989,13 @@ function newRoom() {
   };
 }
 
-const MEET = { on: false, text: [], started: 0, rec: null, stream: null, timer: 0, busy: 0 };
-function meetPage() {
-  if (view !== 'meeting') return;
-  const mins = MEET.started ? Math.floor((Date.now() - MEET.started) / 60000) : 0;
-  $('page').innerHTML = `<div class="col"><div class="ph">Meeting notes</div><div class="psub">Brok listens through your microphone, writes everything down as it goes, and turns it into notes with a summary, decisions and action items when you stop. On a call, use your speakers rather than headphones so it hears everyone.</div>
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">${MEET.on ? `<button class="btn red" data-act="meet-stop">Stop and write notes</button><span style="color:var(--t54);font-size:13px">Listening · ${mins} min${MEET.busy ? ' · writing out' : ''}</span>` : `<button class="btn pri" data-act="meet-start">Start listening</button>${MEET.text.length ? '<button class="btn" data-act="meet-clear">Clear</button>' : ''}`}</div>
-    <div class="msg" style="max-width:none;white-space:pre-wrap;min-height:80px">${esc(MEET.text.join(' ')) || '<span style="color:var(--t54)">The transcript appears here.</span>'}</div></div>`;
-}
-function meetChunk() {
-  const mr = new MediaRecorder(MEET.stream), parts = [];
-  mr.ondataavailable = e => parts.push(e.data);
-  mr.onstop = async () => {
-    const b = new Blob(parts, { type: mr.mimeType }); if (b.size < 4000) { if (!MEET.on && !MEET.busy) meetFinish(); return; }
-    MEET.busy++; meetPage();
-    const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(b); });
-    try { const j = await api('transcribe', { audio: b64, mime: mr.mimeType }); if (j.text?.trim()) MEET.text.push(j.text.trim()); } catch (e) { toast('Could not write out part of the meeting: ' + e.message); }
-    MEET.busy--; meetPage();
-    if (!MEET.on && !MEET.busy) meetFinish();
-  };
-  mr.start(); MEET.rec = mr;
-}
-async function meetStart() {
-  try { MEET.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true } }); } catch { return toast('Brok needs microphone access for meeting notes'); }
-  Object.assign(MEET, { on: true, text: [], started: Date.now() }); meetChunk();
-  MEET.timer = setInterval(() => { MEET.rec?.stop(); meetChunk(); meetPage(); }, 45000);
-  meetPage(); renderList();
-}
-function meetStop() {
-  MEET.on = false; clearInterval(MEET.timer); MEET.rec?.stop(); MEET.stream?.getTracks().forEach(t => t.stop());
-  setTimeout(() => { if (!MEET.busy) meetFinish(); }, 1200);
-  meetPage(); renderList();
-}
-let meetSent = 0;
-async function meetFinish() {
-  if (!MEET.started || meetSent === MEET.started) return; meetSent = MEET.started;
-  const t = MEET.text.join(' ').trim(); if (!t) return toast('Nothing was heard, so there are no notes');
-  const at = new Date(MEET.started).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-  await api('send', { agentId: S.main, text: `Meeting notes please. Here is the transcript of a meeting from ${at} (about ${Math.max(1, Math.round((Date.now() - MEET.started) / 60000))} minutes, recorded through my microphone, so names may be missing). Write tidy notes: a short summary, decisions, action items with owners where you can tell, and open questions. Save them to my library with save_to_library titled "Meeting ${at}", then show me the notes here.\n\nTranscript:\n${t}` });
-  toast('Brok is writing your meeting notes'); openAgent(S.main);
-}
-
 addEventListener('message', e => {
   if (e.origin !== location.origin || !e.data?.brok) return;
   if (e.data.brok === 'open-agent' && byId(e.data.id)) openAgent(e.data.id);
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-quote],[data-find],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-task-done],[data-routine],[data-routine-run],[data-pref],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
+  const t = e.target.closest('[data-trouble],[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-quote],[data-find],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-routine],[data-routine-run],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
   if (!e.target.closest('#menu, #identBtn, #modelBtn, #attach')) closeMenu();
   if (!t) { if (e.target.id === 'modal') closeModal(); return; }
   if (t.closest('#menu')) closeMenu();
@@ -975,11 +1016,10 @@ document.addEventListener('click', async e => {
     if (t.dataset.quote) return quoteMsg(t.dataset.quote);
     if (t.dataset.find) return t.dataset.find === 'close' ? closeFind() : findStep(t.dataset.find === 'prev' ? -1 : 1);
     if (t.dataset.set) return openSettings(t.dataset.set);
-    if (t.dataset.pref) { const on = !t.classList.contains('on'); PREF.set(t.dataset.pref, on ? '1' : '0'); t.classList.toggle('on', on); applyPrefs(); return; }
-    if (t.dataset.model !== undefined) { model = await api('model', { agentId: cur, model: t.dataset.model }); renderComposer(); toast('Brain set for ' + byId(cur).name); return; }
+    if (t.dataset.trouble) return troubleAct(t);
+    if (t.dataset.model !== undefined) { model = await api('model', { agentId: cur, model: t.dataset.model }); renderComposer(); closeMenu(); toast(`${byId(cur).name} now thinks with ${model.brain.name}`); return; }
     if (t.matches('[data-tools] .sum, [data-tools] .sum *')) { const box = t.closest('[data-tools]'), id = box.dataset.tools; openTools.has(id) ? openTools.delete(id) : openTools.add(id); box.classList.toggle('open'); if (box.classList.contains('work')) renderChat(); return; }
     if (t.matches('[data-tool] .n')) { const id = t.parentElement.dataset.tool; shownTool.has(id) ? shownTool.delete(id) : shownTool.add(id); t.parentElement.classList.toggle('show'); if (t.closest('.work')) renderChat(); return; }
-    if (t.dataset.taskDone) { await api('task-done', { agentId: t.dataset.agentId, taskId: t.dataset.taskDone }); return openPage('tasks'); }
     if (t.dataset.routine) { await api('routine-toggle', { id: t.dataset.routine, on: t.dataset.on !== '1' }); return openPage('routines'); }
     if (t.dataset.routineRun) { await api('routine-run', { id: t.dataset.routineRun }); toast('Started'); return; }
         const act = t.dataset.act;
@@ -991,10 +1031,10 @@ document.addEventListener('click', async e => {
     if (act === 'bg-remove') { await api('background-remove', { agentId: cur, id: t.dataset.bg }).catch(e => toast(e.message)); return drawBackground(byId(cur)); }
     if (act === 'skill-back') return skillBack(t);
     if (act === 'point-at') return pointAt();
+    if (act === 'finish-setup') { closeMenu(); return BrokWelcome.open({ item: setupLeft[0] }); }
     if (act === 'interview') { closeModal(); await openAgent(S.main); $('input').value = INTERVIEW; grow(); return send(); }
     if (act === 'grab-area') { closeMenu(); try { const g = await api('grab', {}); if (g.error) return toast(g.error); if (g.path) { pending.push({ path: g.path, name: 'Part of the screen' }); drawChips(); renderComposer(); $('input').focus(); } } catch (er) { toast(er.message); } return; }
     if (act === 'update') { return updateDialog(); }
-    if (act === 'check-update') { t.disabled = true; t.textContent = 'Checking…'; upd = await post('/brok/update/check', {}).catch(() => upd); await loadUpdate(); return openSettings('general'); }
     if (act === 'mobile') { closeMenu(); return toast('Brok for your phone is coming soon'); }
     if (act === 'older') return older();
     if (act === 'stop-step') { t.disabled = true; const r = await api('stop-step', { agentId: cur }).catch(e => ({ error: e.message })); if (r.error) { t.disabled = false; toast(r.error); } return; }
@@ -1004,9 +1044,6 @@ document.addEventListener('click', async e => {
     if (act === 'computer' || act === 'takeover') return openTakeover(cur);
     if (act === 'takeover-end') return endTakeover();
     if (act === 'takeover-stop') { await api('interrupt', { agentId: TO.id }); return; }
-    if (act === 'meet-start') return meetStart();
-    if (act === 'meet-stop') return meetStop();
-    if (act === 'meet-clear') { MEET.text = []; MEET.started = 0; return meetPage(); }
     if (act === 'fresh') { if (confirm('Start a new conversation? The Bot keeps its personality, habits, memories and skills, but this chat is cleared.')) { await api('fresh', { agentId: cur }); openAgent(cur); } return; }
     if (act === 'approve') { t.disabled = true; try { await api('approve', { requestId: t.dataset.req, resolution: +t.dataset.res }); } catch (e) { t.disabled = false; throw e; } return; }
     if (act === 'answer') { await api('widget', { agentId: cur, entryId: row, value: t.dataset.val }); return; }
@@ -1043,7 +1080,7 @@ function endSearch() { $('sh').classList.remove('searching'); $('q').value = '';
 $('searchBtn').onclick = startSearch;
 $('newBtn').onclick = newBot;
 $('meBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : meMenu($('meBtn')); };
-$('connectBtn').onclick = () => openSettings('/brok/plugins-page');
+$('connectBtn').onclick = () => openSettings('plugins');
 $('send').onclick = send;
 $('attach').onclick = e => dictating() ? Dictate.cancel() : $('menu').classList.contains('show') ? closeMenu() : popMenu(e.currentTarget, `<button data-act="add-files">${ICON.file}Add files</button>${window.brokWindow ? `<button data-act="add-folder">${ICON.folder}Add a folder</button>` : ''}<button data-act="point-at">${ICON.point}Point at something</button><button data-act="grab-area">${ICON.area}Show part of the screen</button>`);
 $('modelBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : modelMenu($('modelBtn')); };
@@ -1071,14 +1108,16 @@ $('q').addEventListener('input', e => {
 });
 
 (async () => {
+  if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
   applyPrefs();
-  api('account').then(x => { acctCache = x; }).catch(() => {});
+  api('account').then(x => { acctCache = x; }).catch(() => {}); setTimeout(loadLeft, 1500);
   loadUpdate(); setInterval(loadUpdate, 30 * 60_000);
   $('updBtn').onclick = () => updateDialog();
   await refresh();
   const status = await get('/brok/status').catch(() => ({}));
-  connect();
-  if (status.needsSetup) { window.brokReady = true; return openSettings('/brok/setup'); }
+  connect(); BrokMeet.boot(); BrokTasks.news();
+  if (!status.setupDone) { await openAgent(S.main); window.brokReady = true; return BrokWelcome.open(); }
+  if (status.needsSetup) { window.brokReady = true; return openSetup(); }
   await openAgent(localStorage.getItem('brokCur') || S.main);
   window.brokReady = true;
 })();

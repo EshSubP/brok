@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { db, save, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
 import * as EM from './email.mjs';
-import * as AC from './accounts.mjs';
+import * as BM from './models.mjs';
 import * as IN from './inbox.mjs';
 import * as CTL from './control.mjs';
 import * as AT from './attention.mjs';
@@ -128,7 +128,7 @@ export function wake() {
   save();
   return n;
 }
-const outOfUsage = agentId => AC.isOut(AC.accountFor(agentId));
+const outOfUsage = agentId => !BM.covered(agentId, { routine: true });
 export function runNow(id, why = 'manual', extra = '') {
   const r = db.routines[id]; if (!r || !runTurn) return;
   if (why !== 'manual' && (outOfUsage(r.agentId) || CTL.blocked(r.agentId))) { r.lastCheck = now(); save(); return 'skipped'; }

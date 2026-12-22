@@ -3,9 +3,10 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as P from './platform.mjs';
 
-const FILE = path.join(P.DATA, 'keys.json');
-const mac = P.MAC;
-const linuxSecret = P.LINUX && P.has('secret-tool');
+const PLAIN = process.env.BROK_KEYS_FILE;
+const FILE = PLAIN || path.join(P.DATA, 'keys.json');
+const mac = P.MAC && !PLAIN;
+const linuxSecret = !PLAIN && P.LINUX && P.has('secret-tool');
 
 function fileAll() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } }
 function fileSave(o) { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(o), { mode: 0o600 }); fs.chmodSync(FILE, 0o600); }
@@ -20,8 +21,8 @@ export function read(service, account) {
 
 export function write(service, account, value) {
   const v = String(value || '');
-  if (/["\n\\]/.test(v) || /["\n\\]/.test(service) || /["\n\\\s]/.test(account)) throw new Error('That key has characters that cannot be stored.');
-  if (mac) spawnSync('/usr/bin/security', ['-i'], { input: `add-generic-password -U -s "${service}" -a ${account} -w "${v}"\n` });
+  if (/[\n\r]/.test(v) || /["\n\\]/.test(service) || /["\n\\\s]/.test(account)) throw new Error('That key has characters that cannot be stored.');
+  if (mac) spawnSync('/usr/bin/security', ['-i'], { input: `add-generic-password -U -s "${service}" -a ${account} -w "${v.replace(/["\\]/g, '\\$&')}"\n` });
   else if (linuxSecret) spawnSync('secret-tool', ['store', '--label', `${service} ${account}`, 'service', service, 'account', account], { input: v });
   else { const all = fileAll(); all[`${service}/${account}`] = v; fileSave(all); }
   if (read(service, account) !== v) throw new Error('Could not save the key.');

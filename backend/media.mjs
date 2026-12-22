@@ -16,13 +16,22 @@ export const PROVIDERS = {
 };
 const ORDER = { image: ['openai', 'google', 'fal', 'replicate'], video: ['google', 'openai', 'fal', 'replicate'] };
 
-const key = p => KS.read(SERVICE, p);
+const known = new Map();
+const key = p => { if (!known.has(p)) known.set(p, KS.read(SERVICE, p)); return known.get(p); };
+export const keyOf = key;
+export function storeKey(p, value) { if (value) KS.write(SERVICE, p, value); else KS.remove(SERVICE, p); known.set(p, value); }
 const cfg = () => C.get().media || {};
 const model = (p, kind) => cfg().models?.[`${p}.${kind}`] || PROVIDERS[p][kind];
 
 export function state() {
   return { image: cfg().image || 'auto', video: cfg().video || 'auto',
     providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, ...p, hasKey: !!key(id), imageModel: model(id, 'image'), videoModel: model(id, 'video') })) };
+}
+
+export const modelsOf = p => ({ image: model(p, 'image'), video: model(p, 'video') });
+export function current() {
+  const choose = kind => { const wish = cfg()[kind]; if (wish && wish !== 'auto') return wish; return ORDER[kind].find(key) || (kind === 'image' ? 'free' : ''); };
+  return { image: choose('image'), video: choose('video') };
 }
 
 export function setPrefs({ image, video, models }) {
@@ -42,16 +51,19 @@ const CHECK = {
 export async function setKey(provider, value) {
   if (!PROVIDERS[provider]) throw new Error('Unknown provider');
   const k = String(value || '').trim();
-  if (!k) { KS.remove(SERVICE, provider); return state(); }
-  if (CHECK[provider]) { const r = await CHECK[provider](k).catch(() => null); if (r && (r.status === 401 || r.status === 403)) throw new Error(`${PROVIDERS[provider].name} did not accept that key.`); }
-  KS.write(SERVICE, provider, k); return state();
+  if (k) await check(provider, k);
+  storeKey(provider, k); return state();
+}
+export async function check(provider, k) {
+  const r = await CHECK[provider]?.(k).catch(() => null);
+  if (r && (r.status === 401 || r.status === 403)) throw new Error(`${PROVIDERS[provider].name} did not accept that key.`);
 }
 
 function pick(kind, wanted) {
   if (wanted && wanted !== 'auto') {
     if (wanted === 'free' && kind === 'image') return 'free';
     if (!PROVIDERS[wanted]) throw new Error(`Unknown provider ${wanted}. Use ${Object.keys(PROVIDERS).join(', ')}.`);
-    if (!key(wanted)) throw new Error(`No ${PROVIDERS[wanted].name} key yet. Ask the user to add one in Settings, Image and video.`);
+    if (!key(wanted)) throw new Error(`No ${PROVIDERS[wanted].name} key yet. Ask the user to add one in Settings, Accounts and keys.`);
     return wanted;
   }
   const pref = cfg()[kind];
@@ -59,7 +71,7 @@ function pick(kind, wanted) {
   const p = ORDER[kind].find(key);
   if (p) return p;
   if (kind === 'image') return 'free';
-  throw new Error('Video needs a key from OpenAI, Google, fal or Replicate. Ask the user to add one in Settings, Image and video (or tell them where to get one), then try again.');
+  throw new Error('Video needs a key from OpenAI, Google, fal or Replicate. Ask the user to add one in Settings, Accounts and keys (or tell them where to get one), then try again.');
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -182,7 +194,7 @@ const VIDEO = {
 export async function image(x) {
   const prompt = String(x.prompt || '').trim(); if (!prompt) throw new Error('Describe the image first.');
   const p = pick('image', x.provider);
-  if (p === 'free' && x.reference) throw new Error('Editing an image needs a key from OpenAI, Google, fal or Replicate (Settings, Image and video).');
+  if (p === 'free' && x.reference) throw new Error('Editing an image needs a key from OpenAI, Google, fal or Replicate (Settings, Accounts and keys).');
   const r = await IMAGE[p]({ ...x, prompt }, shapeOf(x), p === 'free' ? '' : key(p));
   return { file: save(r.buf, r.ext, 'img'), provider: p === 'free' ? 'the free image service' : PROVIDERS[p].name };
 }

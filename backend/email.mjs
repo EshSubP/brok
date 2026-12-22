@@ -7,6 +7,7 @@ import { db, save, now } from './store.mjs';
 import * as FORM from './forms.mjs';
 import { mascotGet, mascotPost } from './mascotlink.mjs';
 import * as P from './platform.mjs';
+import * as KS from './keystore.mjs';
 
 const KEYCHAIN = 'Brok Mail';
 const INTERNET_ACCOUNTS = 'x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension';
@@ -121,13 +122,9 @@ async function serverCandidates(domain, given) {
   return [...srv.filter((s) => s.name && s.name !== '.').map((s) => [s.name, s.port]), [`imap.${domain}`, 993], [`mail.${domain}`, 993]];
 }
 
-const quote = (s) => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-function keySet(address, password) {
-  const r = spawnSync('security', ['-i'], { input: `add-generic-password -U -s ${quote(KEYCHAIN)} -a ${quote(address)} -w ${quote(password)}\n` });
-  if (r.status !== 0) throw new Error('Could not save the password to the Keychain.');
-}
-const keyGet = (address) => spawnSync('security', ['find-generic-password', '-s', KEYCHAIN, '-a', address, '-w']).stdout?.toString().trim() || '';
-const keyDelete = (address) => spawnSync('security', ['delete-generic-password', '-s', KEYCHAIN, '-a', address]);
+const keySet = (address, password) => KS.write(KEYCHAIN, address, password);
+const keyGet = (address) => KS.read(KEYCHAIN, address);
+const keyDelete = (address) => KS.remove(KEYCHAIN, address);
 
 async function withImap(acct, fn, password) {
   const client = new ImapFlow({
@@ -184,19 +181,38 @@ export async function connect(agentId, { address, via }) {
     fields,
   }, { onValues: (v) => { values = v; } });
   if (!values?.password) return `The user did not finish connecting ${address} ${answer}. If they could not make an app password, offer Apple Mail (connect_email with via "apple_mail").`;
-  const password = p.squash ? String(values.password).replace(/\s+/g, '') : String(values.password).trim();
-  const hosts = p.imap ? [p.imap] : await serverCandidates(address.split('@')[1], String(values.server || '').trim());
+  return join(address, p, values).catch((e) => `Not connected. ${e.message}`);
+}
+
+async function join(address, p, { password: given, server }) {
+  const password = p.squash ? String(given || '').replace(/\s+/g, '') : String(given || '').trim();
+  if (!password) throw new Error('Paste the password into the box first.');
+  const hosts = p.imap ? [p.imap] : await serverCandidates(address.split('@')[1], String(server || '').trim());
   for (const [host, port] of hosts) {
-    try {
-      const st = await withImap({ address, host, port }, (c) => c.status('INBOX', { messages: true, unseen: true }), password);
-      keySet(address, password);
-      remember({ address, provider: p.name, route: 'imap', host, port });
-      return `Connected ${address} (${p.name}). The password is in the macOS Keychain, never shown to any bot. Inbox: ${st.messages} emails, ${st.unseen} unread.`;
-    } catch (e) {
-      if (e.authenticationFailed || /auth|login|credentials/i.test(e.responseText || e.message)) return `Not connected. ${p.refused}`;
-    }
+    let st;
+    try { st = await withImap({ address, host, port }, (c) => c.status('INBOX', { messages: true, unseen: true }), password); }
+    catch (e) { if (e.authenticationFailed || /auth|login|credentials/i.test(e.responseText || e.message)) throw new Error(p.refused); continue; }
+    keySet(address, password);
+    remember({ address, provider: p.name, route: 'imap', host, port });
+    return `Connected ${address} (${p.name}). The password is in the macOS Keychain, never shown to any bot. Inbox: ${st.messages} emails, ${st.unseen} unread.`;
   }
-  return `Not connected: could not reach a mail server for ${address}. Ask the user for the incoming (IMAP) server name from their provider's help pages, or connect it through Apple Mail (via "apple_mail").`;
+  throw new Error(`Could not reach a mail server for ${address}. Ask the user for the incoming (IMAP) server name from their provider's help pages, or connect it through Apple Mail (via "apple_mail").`);
+}
+
+const GOOD_ADDRESS = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+export async function lookUp(given) {
+  const address = clean(given);
+  if (!GOOD_ADDRESS.test(address)) throw new Error('That does not look like an email address.');
+  const p = PROVIDERS[await detect(address)];
+  return { address, name: p.name, page: p.page || '', viaMail: p.route === 'mail', steps: (p.steps || []).map((s) => s.replace('the secure box', 'the box')) };
+}
+export async function throughMail(address) {
+  const p = PROVIDERS[await detect(address)];
+  return { connected: (await viaAppleMail(address, { ...p, mailKind: p.mailKind || p.name })).startsWith('Connected') };
+}
+export async function signIn(address, values) {
+  const p = PROVIDERS[await detect(address)];
+  return join(address, p, values).catch((e) => { throw new Error(e.message.startsWith('Could not reach') ? 'Brok could not reach the mail server for that address. Ask Brok in the chat to connect it, and it will help you find the right one.' : e.message.replace(/ ?\(call connect_email[^)]*\)/, '')); });
 }
 
 export function disconnect({ address }) {

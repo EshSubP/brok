@@ -8,7 +8,7 @@ const shell = document.getElementById('shell');
 const content = document.getElementById('content');
 
 let state = 'idle';
-let hovering = false;
+let hovering = false, tourUntil = 0, tourTimer = 0;
 let lastSeq = 0;
 const SPEECH_PEAK = 0.012, END_SILENCE_MS = 2000, QUICK_END_MS = 750, MAX_TURN_MS = 120_000;
 const TRAILING = /\b(and|or|but|so|then|because|um|uh|er|like|to|the|a|an|of|with|for|my|your|is|it's)[.?!]?$/i;
@@ -33,7 +33,7 @@ const CUES = {
 };
 function cue(name) {
   const notes = CUES[name];
-  if (!soundsOn || !notes || state === 'listening' || dictateMode || Date.now() - (lastCue[name] || 0) < 1500) return;
+  if (!soundsOn || !notes || (window.meetKit.isLive() && name !== 'listen') || state === 'listening' || dictateMode || Date.now() - (lastCue[name] || 0) < 1500) return;
   lastCue[name] = Date.now();
   try {
     cueCtx = cueCtx || new AudioContext();
@@ -53,6 +53,13 @@ function cue(name) {
   } catch {}
 }
 window.mascot.onCue(cue);
+window.mascot.onTour?.((on) => {
+  clearTimeout(tourTimer);
+  tourUntil = on ? Date.now() + 12000 : 0;
+  document.body.dataset.tour = on ? '1' : '0';
+  if (on) tourTimer = setTimeout(() => { tourUntil = 0; document.body.dataset.tour = '0'; render(); }, 12050);
+  render();
+});
 let speaking = false;
 let unreadCount = 0;
 let holdMode = false;
@@ -117,7 +124,10 @@ function viewName() {
   if (macWorking()) return macWaiting() ? 'ask' : hovering ? 'mac' : 'closed';
   if (state === 'listening' || state === 'speaking' || state === 'thinking') return 'talk';
   if (Date.now() < attnUntil && pendingItems.length) return 'ask';
-  if (nudgeShow && !dictateMode && (Date.now() < nudgeShow.until || (hovering && lastView === 'nudge'))) return 'nudge';
+  const meeting = !dictateMode && !(hovering && pendingItems.length) && window.meetKit.view(hovering, lastView);
+  if (meeting) return meeting;
+  if (nudgeShow && !dictateMode && !window.meetKit.isLive() && (Date.now() < nudgeShow.until || (hovering && lastView === 'nudge'))) return 'nudge';
+  if (!hovering && Date.now() < tourUntil) return 'open';
   if (hovering && weekOpen && WK) return 'week';
   if (hovering && pendingItems.length) return 'open';
   if (hovering && D.day && D.day.summaryReady && dayEndClosed !== D.day.date && daySum) return 'dayEnd';
@@ -195,6 +205,7 @@ window.mascot.onPickHint?.((on) => { pickHint = !!on; render(); });
 function vClosed() {
   if (pickHint) return { w: CAM + 2 * 150, h: 34, r: 14, html: `<div class="ears wide">${faceHtml(brokBot(), 21, 'ear hop')}<span class="ear" style="gap:6px;font-size:11px;color:#c9c9d0">${dot('#FF4FA3')}Point, then tap Control</span></div>` };
   if (D.mac) return vMacLine();
+  if (window.meetKit.line() && !(flash && Date.now() < flash.until)) return window.meetKit.closed(CAM, pendingItems.length ? `<span class="ear" style="gap:6px;font-size:11px;color:#FFB224">${dot('#FFB224')}Needs you</span>` : '');
   const w = D.working, p = pendingItems.length, fl = flash && Date.now() < flash.until;
   if (!w.length && !p && !fl) {
     const n = D.next;
@@ -251,7 +262,7 @@ function vTalk() {
   const finished = body.dataset.done === '1';
   const label = finished ? 'Done' : state === 'listening' ? (dictation ? (commandMode ? 'Command' : 'Dictating') : 'Listening') : state === 'thinking' ? (polish ? 'Polishing' : dictation ? 'Typing' : 'Thinking') : alerting ? 'Brok' : 'Brok';
   const hint = state === 'listening' ? (holdMode ? (dictation ? (D.language && !commandMode ? `Let go to type it in ${esc(D.language)}` : 'Let go to type it') : 'Let go when you are done') : 'Click to stop · Brok answers out loud')
-    : state === 'speaking' && convo ? 'Just talk to cut in · click to end' : state === 'speaking' ? 'Click to stop' : '';
+    : state === 'speaking' && barge?.stop ? `Just talk to cut in · click to ${convo ? 'end' : 'stop'}` : state === 'speaking' ? 'Click to stop' : '';
   const right = finished ? `<span class="ear">${check('#2FD27A', '#000', 16)}</span>` : state === 'thinking' ? `<svg class="ear" width="16" height="16" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" stroke="#2a2a2e" stroke-width="2.5" fill="none"/><circle class="spin" cx="9" cy="9" r="7" stroke="#ff7fbf" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-dasharray="14 30"/></svg>`
     : `<span class="eq ear"><span></span><span></span><span></span><span></span><span></span></span>`;
   return { w: dictation ? 560 : 680, r: 34, sh: .55, html: `
@@ -381,7 +392,7 @@ function sharePanel(w, h) {
 function render() {
   const v = viewName();
   if (v !== 'ask' && v !== 'open') curItem = null;
-  const o = { closed: vClosed, ask: vAsk, done: vDone, talk: vTalk, open: vOpen, bot: vBot, tr: vTr, mac: vMac, card: vCard, nudge: () => window.dayKit.nudge(nudgeShow.n), week: () => window.dayKit.week(WK), dayEnd: () => window.dayKit.summary(D.day, daySum, new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })) }[v]();
+  const o = { closed: vClosed, ask: vAsk, done: vDone, talk: vTalk, open: vOpen, bot: vBot, tr: vTr, mac: vMac, card: vCard, meet: () => window.meetKit.live(), meetAsk: () => window.meetKit.ask(faceHtml(brokBot(), 34, 'hop')), meetDone: () => window.meetKit.done(faceHtml(brokBot(), 34, 'hop')), nudge: () => window.dayKit.nudge(nudgeShow.n), week: () => window.dayKit.week(WK), dayEnd: () => window.dayKit.summary(D.day, daySum, new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })) }[v]();
   body.dataset.view = v;
   body.dataset.pending = pendingItems.length ? '1' : '0';
   if (v !== lastView) {
@@ -397,6 +408,7 @@ function render() {
   }
   if (o.html !== before) window.workKit.settle(content, content.classList.contains('fresh'));
   if (v === 'talk') paintWords();
+  window.meetKit.fill(content);
   const h = o.h || Math.ceil(content.scrollHeight);
   notch.style.width = o.w + 'px';
   notch.style.height = h + 'px';
@@ -451,14 +463,23 @@ function startTalk() {
   if (readingOut) return stopReadingOut();
   holdMode = false;
   if (convo) return endConvo(true);
-  if (speaking) return;
+  if (speaking || state === 'speaking') return void hush();
   if (state === 'listening') stopListening();
   else if (!busyRecording && !finishing) { convo = true; followUp = false; cue('listen'); setTimeout(() => { if (convo) startListening(); }, 120); }
 }
+let pressStopped = false;
+notch.addEventListener('pointerdown', (e) => {
+  pressStopped = false;
+  if (e.button || e.ctrlKey || !(state === 'speaking' || (lastView === 'done' && curAudio)) || e.target.closest('[data-act]')) return;
+  pressStopped = true;
+  if (lastView === 'done') stopAudio(); else startTalk();
+});
 notch.addEventListener('click', (e) => {
+  if (pressStopped) { pressStopped = false; return; }
   const el = e.target.closest('[data-act]');
   if (el) return act(el.dataset.act, el.dataset, e);
-  if (lastView === 'bot' || lastView === 'done' || lastView === 'card') return;
+  if (['bot', 'done', 'card', 'meetAsk', 'meetDone'].includes(lastView)) return;
+  if (window.meetKit.isLive() && !D.mac && ['closed', 'meet'].includes(lastView)) return openApp({ page: 'meeting' });
   startTalk();
 });
 const inboxSend = (route, body) => fetch(`${BASE}/brok/inbox/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
@@ -497,6 +518,7 @@ async function act(a, d, e) {
   const it = pendingItems[Number(d.i) || 0];
   if (a === 'talk') return startTalk();
   if (a.startsWith('day-')) return dayAct(a, d);
+  if (a.startsWith('meet-')) return window.meetKit.act(a, { base: BASE, open: openApp, render, soon: refreshPending, tell: say3 });
   if (a === 'card-open') { cardW = Math.max(520, Math.round(parseFloat(notch.style.width) || 520)); window.stage.reopen(); return render(); }
   if (a === 'mac-stop') return stopMac();
   if (a === 'tr-on') { trUntil = Date.now() + 15000; return window.mascot.setTranslate(true); }
@@ -534,7 +556,20 @@ function maybeListenAgain() {
   startListening();
 }
 
-function stopAudio() { if (curAudio) { try { curAudio.stop(); } catch {} } }
+let silence = 0, releases = 0;
+async function hush() {
+  muted = true;
+  dropSpeech();
+  stopAudio();
+  for (let i = 0; i < 30 && (speaking || state === 'speaking'); i++) await wait(10);
+}
+async function cutInThen(start) {
+  const held = releases;
+  if (convo && speaking) { convo = false; followUp = false; awaitingReply = false; gotReply = false; clearTimeout(replyTimer); }
+  if (speaking || state === 'speaking') await hush();
+  if (held === releases) start();
+}
+function stopAudio() { silence++; if (curAudio) { try { curAudio.stop(); } catch {} } }
 
 async function startBargeWatch() {
   const token = {}; barge = token;
@@ -638,6 +673,7 @@ async function startListening() {
 }
 
 function endHold() {
+  releases++;
   clearTimeout(holdSafety);
   if (!busyRecording || !holdMode) return;
   if (streamer || (mediaRecorder && mediaRecorder.state === 'recording')) stopListening();
@@ -849,6 +885,7 @@ let laneOn = false;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function laneReady(it) {
   if (busyRecording || state === 'listening') return false;
+  if (window.meetKit.isLive() && it.polite && it.kind !== 'pop') return false;
   return !it.polite || !!D.mac || (!convo && !awaitingReply && state === 'idle' && !speakQueue.length);
 }
 function onLane(job, o = {}) {
@@ -938,7 +975,7 @@ async function drainBody() {
   if (speaking || !speakQueue.length) return;
   speaking = true;
   bargedIn = false;
-  if (convo) startBargeWatch();
+  startBargeWatch();
   while (speakQueue.length && !bargedIn) {
     const item = speakQueue.shift();
     setState('speaking');
@@ -947,8 +984,8 @@ async function drainBody() {
   }
   speaking = false;
   stopBargeWatch();
-  if (bargedIn && convo) {
-    bargedIn = false; muted = true; dropSpeech(); awaitingReply = false; gotReply = false;
+  if (bargedIn) {
+    bargedIn = false; convo = true; holdMode = false; muted = true; dropSpeech(); awaitingReply = false; gotReply = false;
     followUp = false;
     return startListening();
   }
@@ -980,8 +1017,9 @@ function warmSpeech() { speaker().then((S) => S.warm()).catch(() => {}); }
 function prepSpeech(text) { return speaker().then((S) => S.prepare(text)).catch(() => null); }
 function dropSpeech() { for (const it of speakQueue.splice(0)) it.audio.then((s) => s && s.abort()); }
 async function playSpeech(prepared) {
-  const s = await prepared;
+  const turn = silence, s = await prepared;
   if (!s) return;
+  if (turn !== silence) return s.abort();
   const v = ensureViz();
   if (v.ctx.state !== 'running') v.ctx.resume().catch(() => {});
   v.analyser.connect(v.ctx.destination);
@@ -1025,16 +1063,16 @@ window.mascot.onReadOut((text) => {
   }, { first: true });
 });
 function stopReadingOut() { readingOut = false; stopAudio(); }
-window.mascot.onPttStart(() => { if (!speaking && !busyRecording && !finishing) { holdMode = true; startListening(); } });
+window.mascot.onPttStart(() => cutInThen(() => { if (!busyRecording && !finishing) { holdMode = true; startListening(); } }));
 window.mascot.onPttStop(endHold);
 function startDictation(o) {
-  if (speaking || busyRecording) return;
+  if (busyRecording) return;
   if (finishing) { queuedStart = o; return; }
   dictateMode = true; commandMode = false; lead = o.lead || ''; relaxed = !!o.relaxed; target = o.target || 0; holdMode = true;
   startListening();
 }
-window.mascot.onDictateStart(startDictation);
-window.mascot.onCommandStart(() => { if (!speaking && !busyRecording && !finishing) { dictateMode = true; commandMode = true; lead = ''; holdMode = true; startListening(); } });
+window.mascot.onDictateStart((o) => cutInThen(() => startDictation(o)));
+window.mascot.onCommandStart(() => cutInThen(() => { if (!busyRecording && !finishing) { dictateMode = true; commandMode = true; lead = ''; holdMode = true; startListening(); } }));
 window.mascot.onDictateStop(() => { queuedStart = null; endHold(); });
 window.mascot.onDictateToggle(() => {
   if (speaking) return;
@@ -1129,7 +1167,7 @@ async function popNow(item) {
   attnUntil = Date.now() + 9000;
   render();
   setTimeout(render, 9100);
-  if (item.kind === 'memory') return;
+  if (item.kind === 'memory' || window.meetKit.isLive()) return;
   const spoken = cleanForSpeech(item.said || assistantLine(item)).slice(0, 260);
   popping = item.id;
   cue('needs');
@@ -1158,6 +1196,8 @@ async function refreshPending() {
     if (!D.mac && macJob && !macStopped) cue('done');
     macJob = D.mac ? D.mac.id : 0;
     if (D.mac && D.mac.waiting) j.pending.sort((a, b) => (b.botId === D.mac.botId) - (a.botId === D.mac.botId));
+    if (window.meetKit.take(j.meet)) cue(j.meet.mode === 'ask' ? 'needs' : 'done');
+    window.MeetRec?.sync(window.meetKit.now(), 'notch', () => window.mascot.openCall());
     if (j.main) BROK = j.main;
     unreadCount = Number(j.unread) || 0;
     takePending(j.pending || []);
@@ -1182,15 +1222,16 @@ function dayTick() {
   if (n && !nudgeSeen.has(n.id)) { nudgeSeen.add(n.id); nudgeShow = { n, until: Date.now() + 9000 }; cue('needs'); }
   if (day.summaryReady && daySumFor !== day.date) { daySumFor = day.date; fetch(`${BASE}/brok/day/summary`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) }).then((r) => r.json()).then((s) => { daySum = s; render(); }).catch(() => { daySumFor = ''; }); }
 }
-function pendingLoop() { refreshPending().finally(() => setTimeout(pendingLoop, D.mac || convo ? 450 : 1500)); }
+function pendingLoop() { refreshPending().finally(() => setTimeout(pendingLoop, D.mac || convo ? 450 : window.meetKit.line() ? 900 : 1500)); }
 
-function loadMenu(tries = 0) {
+function loadShared(name, tries = 0) {
   const s = document.createElement('script');
-  s.src = `${BASE}/brok/ctxmenu.js`;
-  s.onerror = () => { s.remove(); if (tries < 60) setTimeout(() => loadMenu(tries + 1), 3000); };
+  s.src = `${BASE}/brok/${name}`;
+  s.onerror = () => { s.remove(); if (tries < 60) setTimeout(() => loadShared(name, tries + 1), 3000); };
   document.head.appendChild(s);
 }
-loadMenu();
+loadShared('ctxmenu.js');
+loadShared('meetrec.js');
 function loadFaces(tries = 0) {
   const s = document.createElement('script');
   s.src = `${BASE}/brok/faces.js`;

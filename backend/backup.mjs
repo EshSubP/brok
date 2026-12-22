@@ -16,7 +16,7 @@ const DAY = 24 * 60 * 60_000;
 const KEYCHAIN = 'Brok Backup';
 
 function targets() {
-  const rel = [`${APP}/brok-db.json`, `${APP}/config.json`, `${APP}/dictation.json`, `${APP}/bots`, `${APP}/uploads`, 'Brok/library'];
+  const rel = [`${APP}/brok-db.json`, `${APP}/config.json`, `${APP}/dictation.json`, `${APP}/bots`, `${APP}/uploads`, `${APP}/meetings`, 'Brok/library'];
   const acc = path.join(HOME, APP, 'claude-accounts');
   if (fs.existsSync(acc)) for (const a of fs.readdirSync(acc)) {
     const p = path.join(acc, a, 'projects');
@@ -107,7 +107,7 @@ export async function restore({ file, pass, auto }) {
 }
 
 function walkTop(root) {
-  const want = new Set(['brok-db.json', 'config.json', 'dictation.json', 'bots', 'uploads', 'library']);
+  const want = new Set(['brok-db.json', 'config.json', 'dictation.json', 'bots', 'uploads', 'meetings', 'library']);
   const hits = [];
   const walk = (rel, depth) => {
     for (const d of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {

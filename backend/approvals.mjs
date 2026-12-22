@@ -92,6 +92,7 @@ Reply with JSON only: {"verdict":"allow|ask","reason":"one short sentence","said
       { env: { ...process.env, CLAUDECODE: '', ...C.agentEnv() }, stdio: ['ignore', 'pipe', 'ignore'] });
     let out = ''; child.stdout.on('data', d => out += d);
     const timer = setTimeout(() => child.kill(), 45000);
+    child.on('error', () => {});
     child.on('close', () => {
       clearTimeout(timer);
       try { const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); resolve({ verdict: j.verdict === 'allow' ? 'allow' : 'ask', reason: j.reason, said: j.said }); }
@@ -107,12 +108,14 @@ import fs from 'node:fs';
 import * as P from './platform.mjs';
 const dlog = (...a) => fs.appendFileSync(new URL('./calls.log', import.meta.url), new Date().toISOString() + ' APPROVE ' + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ').slice(0, 400) + '\n');
 const SECRET_FILES = new Set(['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', '.credentials.json', 'keychain.pass', 'logins.enc']);
+const PRIVATE_DIRS = ['claude-accounts', 'claude-local', 'meetings', 'meeting-audio', 'day'];
 const SECRET_TEXT = [
   /\b(brok-db\.json|keys\.json|team\.key|mascot\.token|keychain\.pass|logins\.enc)\b/i,
   /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA)[\\'"}]*\/config\.json|\.\.\/\.\.\/config\.json/i,
   /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA)[\\'"\/}]*(\s|&&|;)[\s\S]*(^|[\s'"=])config\.json/i,
   /\bclaude-accounts\b|\.claude[\w.-]*\/\.credentials\.json/i,
   /\bsecurity\s+(find-(generic|internet|certificate)-password|dump-keychain|export|unlock-keychain)\b|\bsecret-tool\s+(lookup|search)\b|\/Keychains\/|login\.keychain/i,
+  /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA|\.\.\/\.\.)[\\'"}]*\/(meetings|meeting-audio|day|claude-local)\b|\bmeeting-audio\b|\bmeet_[a-z0-9]{8,}\.(json|m4a|wav|pcm)/i,
   /\.ssh\/id_[a-z0-9]+(?!\.pub)\b|\.aws\/credentials|\.netrc\b|\.git-credentials\b|\.config\/gh\/hosts\.yml/i,
   /\b(Login Data|Local State)\b|\bCookies\b.*(Chrome|Chromium|Brave|Arc|Edge)/i,
   /\bprintenv\b|(^|[\s;&|"])env\s*($|[|;&>"])|\bexport\s+-p\b|\bset\s*\|\s*grep|\/proc\/[^"\s]*\/environ|\$\{?(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_API_KEY)\b/i,
@@ -125,7 +128,7 @@ export function touchesSecret(agentId, tool, input) {
     const abs = path.resolve(path.join(P.DATA, 'bots', agentId), v.replace(/^~(?=\/|$)/, home));
     let real = abs; try { real = fs.realpathSync(abs); } catch {}
     for (const f of [abs, real]) {
-      if ((path.dirname(f) === P.DATA && SECRET_FILES.has(path.basename(f))) || f.startsWith(path.join(P.DATA, 'claude-accounts')) || path.basename(f) === '.credentials.json') return true;
+      if ((path.dirname(f) === P.DATA && SECRET_FILES.has(path.basename(f))) || PRIVATE_DIRS.some(d => f === path.join(P.DATA, d) || f.startsWith(path.join(P.DATA, d) + path.sep)) || path.basename(f) === '.credentials.json') return true;
       if (SECRET_TEXT.slice(3).some(re => re.test(f))) return true;
     }
   }

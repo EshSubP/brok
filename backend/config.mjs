@@ -7,7 +7,7 @@ import * as P from './platform.mjs';
 import * as KS from './keystore.mjs';
 
 const FILE = process.env.BROK_CONFIG || path.join(P.DATA, 'config.json');
-const SECRETS = ['apiKey', 'deepgramKey'];
+const SECRETS = ['apiKey', 'deepgramKey', 'serverKey'];
 const VAULT = 'Brok Settings';
 let cfg = {};
 try { cfg = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}
