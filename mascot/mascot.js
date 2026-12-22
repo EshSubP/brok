@@ -96,7 +96,8 @@ const elapsed = (from) => { const s = Math.max(0, Math.round((Date.now() - from)
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 2880 ? 'yesterday' : `${Math.round(m / 1440)} days ago`; };
 const clock = (t) => { const d = new Date(t), today = new Date().toDateString() === d.toDateString(); return today ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
 
-function setState(s) { if ((s === 'thinking' || s === 'listening') && s !== state && !dictateMode) warmSpeech(); if ((s === 'listening') !== (state === 'listening')) window.mascot.setPointing(s === 'listening' && !dictateMode); state = s; body.dataset.state = s; if (s !== 'listening' && s !== 'speaking') setAmp(0); render(); }
+let thinkingSince = 0;
+function setState(s) { if (s === 'thinking' && state !== 'thinking') thinkingSince = Date.now(); if ((s === 'thinking' || s === 'listening') && s !== state && !dictateMode) warmSpeech(); if ((s === 'listening') !== (state === 'listening')) window.mascot.setPointing(s === 'listening' && !dictateMode); state = s; body.dataset.state = s; if (s !== 'listening' && s !== 'speaking') setAmp(0); render(); }
 const wordsOf = (t) => String(t || '').trim().split(/\s+/).filter(Boolean);
 function setStatus(t) { statusText = t || ''; if (state !== 'thinking') liveWords = null; if (state === 'speaking') { speakWords = statusText.split(/\s+/).filter(Boolean); speakAt = -1; } render(); }
 function setLiveStatus(text, partial = '') { liveWords = wordsOf(text); softFrom = liveWords.length - wordsOf(partial).length; changedFrom = null; render(); }
@@ -289,14 +290,20 @@ function paintWords() {
   box.classList.toggle('over', top > 2 && box.scrollHeight > box.clientHeight + 2);
 }
 
-function workRows(d) {
-  if (!D.working.length) return '';
-  return `<div class="in" style="--d:${d};display:flex;flex-direction:column;gap:2px"><div class="cap">Working</div>${D.working.map((w) => `
+function workRows(d, list = D.working) {
+  if (!list.length) return '';
+  return `<div class="in" style="--d:${d};display:flex;flex-direction:column;gap:2px"><div class="cap">${list === D.working ? 'Working' : 'Also working'}</div>${list.map((w) => `
     <button class="row" style="height:48px" data-act="bot" data-id="${esc(w.id)}">
       ${faceHtml(w, 26, 'bob')}
       <span class="rt"><b>${esc(w.name)}</b><span class="shim">${esc(w.step)}</span></span>
       <span class="num" style="flex:none;font-size:11px;color:#8d8d96">${elapsed(w.startedAt)}</span>
     </button>`).join('')}</div>`;
+}
+const workFace = (w) => (size, cls) => faceHtml(w, size, cls);
+const matesOf = (w) => { const named = (b) => (new RegExp(`\\b${b.name.replace(/[^\w ]/g, '.')}\\b`, 'i').test(w.step) ? 0 : 1); return D.bots.filter((b) => b.id !== w.id).sort((a, b) => named(a) - named(b)).slice(0, 3).map(workFace); };
+function workHero(d) {
+  const [first, ...rest] = D.working;
+  return window.workKit.hero(first, { d, colour: colorOf(first), face: workFace(first), mates: matesOf(first), elapsed: elapsed(first.startedAt), done: rest.length ? 0 : 2 }) + workRows(d + 1, rest);
 }
 function pendCard(d) {
   if (!pendingItems.length) return '';
@@ -343,10 +350,10 @@ function vOpen() {
     return { w: 540, r: 32, sh: .55, html: `${head}<div class="body" style="padding:12px 18px 18px;display:flex;flex-direction:column;gap:14px">
       ${title}${planRow(3)}${talkbar(4)}</div>` };
   }
-  return { w: 800, r: 32, sh: .55, html: `${head}<div class="body" style="padding:10px 16px 16px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px">
-    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">${pendCard(0)}${workRows(1)}</div>
-    <div style="display:flex;flex-direction:column;gap:14px;min-width:0">${readyRows(2) || `<div class="in" style="--d:2;font-size:13px;color:#8d8d96;padding-top:4px">Nothing new to read yet.</div>`}
-      <div style="margin-top:auto;display:flex;flex-direction:column;gap:10px">${planRow(3)}${talkbar(4)}</div></div>
+  return { w: 800, r: 32, sh: .55, html: `${head}<div class="body" style="padding:10px 16px 16px;display:flex;flex-direction:column;gap:16px"><div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px">
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">${pendingItems.length ? pendCard(0) + workRows(1) : workHero(0)}</div>
+    <div style="display:flex;flex-direction:column;gap:14px;min-width:0">${readyRows(2) || `<div class="in" style="--d:2;font-size:13px;color:#8d8d96;padding-top:4px">Nothing new to read yet.</div>`}${planRow(3)}</div></div>
+    ${talkbar(4)}
   </div>` };
 }
 
@@ -358,6 +365,7 @@ function vBot() {
       <span class="ear" style="gap:10px;font-weight:500;color:#9a9aa3"><span class="num">${elapsed(w.startedAt)}</span><button class="btn stop" data-act="stop" data-id="${esc(w.id)}">Stop</button></span></div>
     <div class="body" style="padding:10px 20px 18px;display:flex;flex-direction:column;gap:12px">
       <div class="in" style="--d:0;font-size:24px;line-height:1.1;font-weight:600;letter-spacing:-.022em">${esc(w.name)} is <span class="sf" style="font-size:28px;color:${c}">${esc(w.word)}</span></div>
+      <div class="in" style="--d:1">${window.workKit.scene(w.kind, workFace(w), c, matesOf(w))}</div>
       <div class="in" style="--d:1;display:flex;flex-direction:column;gap:7px">${steps.map((s, i) => stepRow(s, i === steps.length - 1, c)).join('')}</div>
       <div class="in" style="--d:2;display:flex;gap:8px;margin-top:4px"><button class="btn pri" data-act="chat" data-id="${esc(w.id)}">Open chat</button><button class="btn" data-act="watch" data-id="${esc(w.id)}">Watch its screen</button></div>
     </div>` };
@@ -381,11 +389,13 @@ function render() {
     freshTimer = setTimeout(() => content.classList.remove('fresh'), 800);
   }
   content.style.width = o.w + 'px';
+  const before = lastHtml;
   if (o.html !== lastHtml) {
     const spoken = v === 'talk' && content.querySelector('.words');
     lastHtml = o.html; content.innerHTML = o.html;
     if (spoken) { for (const w of spoken.children) w.classList.remove('new'); spoken.classList.remove('in'); content.querySelector('.words').replaceWith(spoken); }
   }
+  if (o.html !== before) window.workKit.settle(content, content.classList.contains('fresh'));
   if (v === 'talk') paintWords();
   const h = o.h || Math.ceil(content.scrollHeight);
   notch.style.width = o.w + 'px';
@@ -411,12 +421,12 @@ function bufToB64(buf) {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
-function cleanForSpeech(t) {
+function cleanForSpeech(t, most = 800) {
   return String(t || '')
     .replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_#>]/g, '')
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}\u{2300}-\u{23FF}]/gu, '')
-    .replace(/^\s*[-•]\s*/gm, '').replace(/\s+/g, ' ').trim().slice(0, 800);
+    .replace(/^\s*[-•]\s*/gm, '').replace(/\s+/g, ' ').trim().slice(0, most);
 }
 
 
@@ -424,7 +434,9 @@ let overPanel = false;
 document.addEventListener('mousemove', (e) => {
   const r = notch.getBoundingClientRect();
   const M = 4;
-  const over = e.clientX >= r.left - M && e.clientX <= r.right + M && e.clientY <= r.bottom + M;
+  const menu = window.CtxMenu?.rect(), near = !!menu && e.clientX >= menu.left - 28 && e.clientX <= menu.right + 28 && e.clientY >= menu.top - 40 && e.clientY <= menu.bottom + 28;
+  const over = near || (e.clientX >= r.left - M && e.clientX <= r.right + M && e.clientY <= r.bottom + M);
+  if (menu && !over) window.CtxMenu.close();
   const cx = r.left + r.width / 2, cy = r.top + 16;
   document.documentElement.style.setProperty('--ex', (Math.max(-1, Math.min(1, (e.clientX - cx) / 260)) * 2.2).toFixed(2) + 'px');
   document.documentElement.style.setProperty('--ey', (Math.max(-1, Math.min(1, (e.clientY - cy) / 200)) * 1.8).toFixed(2) + 'px');
@@ -436,6 +448,7 @@ document.addEventListener('mousemove', (e) => {
 });
 function stopMac() { macStopped = true; fetch(`${BASE}/brok/mac/stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {}); D.mac = null; flash = { text: 'Stopped', until: Date.now() + 3000 }; render(); }
 function startTalk() {
+  if (readingOut) return stopReadingOut();
   holdMode = false;
   if (convo) return endConvo(true);
   if (speaking) return;
@@ -448,9 +461,39 @@ notch.addEventListener('click', (e) => {
   if (lastView === 'bot' || lastView === 'done' || lastView === 'card') return;
   startTalk();
 });
+const inboxSend = (route, body) => fetch(`${BASE}/brok/inbox/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+const say3 = (text) => { flash = { text, until: Date.now() + 3000 }; render(); };
+function notchMenu(t) {
+  const el = t.closest('[data-act]'), id = el?.dataset.id, job = D.working.find((w) => w.id === id) || (lastView === 'bot' && D.working.find((w) => w.id === botView)), item = el?.dataset.act === 'ready' && D.ready.find((r) => r.id === id);
+  if (job) return { title: `${job.name} is ${job.word}`, items: [
+    lastView === 'bot' ? null : { label: 'See every step', icon: 'search', run: () => { botView = job.id; render(); } },
+    { label: 'Watch its screen', icon: 'screen', run: () => openApp({ takeover: job.id }) },
+    { label: job.id === D.main ? 'Tell it something' : 'Open the chat', icon: job.id === D.main ? 'mic' : 'chat', run: () => (job.id === D.main ? startTalk() : openApp({ bot: job.id })) },
+    { label: 'Stop the job', icon: 'stop', risky: true, run: () => act('stop', { id: job.id }) },
+  ] };
+  if (item) return { title: item.title, items: [
+    { label: 'Open', icon: 'open', run: () => act('ready', { id }) },
+    { label: `Open ${item.botName}’s chat`, icon: 'chat', run: () => openApp({ bot: item.botId }) },
+    { label: 'More like this', icon: 'thumb', run: async () => { await inboxSend('feedback', { id, verdict: 'more' }); say3('More like this'); } },
+    { label: 'Mark as read', icon: 'tick', run: async () => { await inboxSend('read', { id }); say3('Marked as read'); } },
+  ] };
+  if (lastView === 'talk' || lastView === 'ask') return null;
+  return { title: 'Brok', items: [
+    { label: 'Talk to Brok', icon: 'mic', hint: '⌃ space', run: startTalk },
+    { label: 'Type to Brok', icon: 'edit', run: () => window.mascot.typeTo() },
+    { label: 'Open Brok', icon: 'open', hint: '⌃⌘O', run: () => openApp() },
+    { label: 'Your day', icon: 'clock', run: () => openApp({ page: 'day' }) },
+    { label: TR.on ? 'Stop translating' : 'Translate the chat', icon: 'lang', run: () => act(TR.on ? 'tr-off' : 'tr-on', {}) },
+  ] };
+}
+notch.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const menu = window.CtxMenu && notchMenu(e.target); if (!menu) return;
+  window.CtxMenu.open({ x: e.clientX, y: e.clientY, ...menu });
+});
 const openApp = (t) => { window.mascot.openApp(t || null); hovering = false; botView = null; render(); };
 async function act(a, d, e) {
-  e.stopPropagation();
+  e?.stopPropagation();
   const it = pendingItems[Number(d.i) || 0];
   if (a === 'talk') return startTalk();
   if (a.startsWith('day-')) return dayAct(a, d);
@@ -857,6 +900,7 @@ async function pollTranscript() {
     rows.sort((a, b) => (a.seq || 0) - (b.seq || 0));
     if (!lastSeq && rows.length) lastSeq = rows[rows.length - 1].seq || 0;
     let streaming = false;
+    if (state === 'thinking' && !dictateMode && !body.dataset.polish && !busyRecording && !speaking && (rows.some((r) => (r.seq || 0) > lastSeq && (r.kind === 'tool-call' || r.kind === 'notice')) || Date.now() - thinkingSince > 90_000)) { setState('idle'); setStatus(''); }
     for (const r of rows) {
       if ((r.seq || 0) <= lastSeq || r.kind !== 'message' || r.role !== 'assistant') continue;
       const text = r.content || '', done = spokenUpTo.get(r.id) || 0;
@@ -961,14 +1005,26 @@ window.mascot.onPttToggle(() => {
   else if (!busyRecording) startListening();
 });
 window.mascot.onTalk(() => (D.mac && !D.mac.stopped && !convo && state !== 'listening' ? stopMac() : startTalk()));
-function sendTyped(text) {
+function sendTyped(text, shown) {
   if (!text) return;
   if (convo) endConvo(true);
-  setStatus('“' + text + '”');
+  setStatus('“' + (shown || text) + '”');
   post('BotService/SendUserMessage', { agentId: BROK, text, messageId: 'm_' + Date.now(), sentAtMs: Date.now() }).catch(() => {});
   setState('thinking'); setStatus('Thinking…');
 }
 window.mascot.onTyped(sendTyped);
+let readingOut = false;
+window.mascot.onReadOut((text) => {
+  if (!text.trim()) return;
+  if (readingOut) stopReadingOut();
+  const audio = prepSpeech(cleanForSpeech(text, 8000));
+  onLane(async () => {
+    readingOut = true; alerting = true; setState('speaking'); setStatus('Reading aloud. Click to stop.');
+    await playSpeech(audio);
+    readingOut = false; alerting = false; setState('idle'); setStatus('');
+  }, { first: true });
+});
+function stopReadingOut() { readingOut = false; stopAudio(); }
 window.mascot.onPttStart(() => { if (!speaking && !busyRecording && !finishing) { holdMode = true; startListening(); } });
 window.mascot.onPttStop(endHold);
 function startDictation(o) {
@@ -1128,6 +1184,13 @@ function dayTick() {
 }
 function pendingLoop() { refreshPending().finally(() => setTimeout(pendingLoop, D.mac || convo ? 450 : 1500)); }
 
+function loadMenu(tries = 0) {
+  const s = document.createElement('script');
+  s.src = `${BASE}/brok/ctxmenu.js`;
+  s.onerror = () => { s.remove(); if (tries < 60) setTimeout(() => loadMenu(tries + 1), 3000); };
+  document.head.appendChild(s);
+}
+loadMenu();
 function loadFaces(tries = 0) {
   const s = document.createElement('script');
   s.src = `${BASE}/brok/faces.js`;

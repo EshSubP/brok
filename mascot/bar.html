@@ -8,6 +8,9 @@ form { position: absolute; inset: 10px 14px 18px; display: flex; align-items: ce
 .dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #ff7fbf; box-shadow: 0 0 10px #ff7fbf99; }
 input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: #f5f5f5; font: inherit; caret-color: #ff7fbf; }
 input::placeholder { color: #f5f5f566; }
+.about { flex: none; max-width: 210px; padding: 5px 10px; border-radius: 10px; background: #2a1520; color: #ffb8dc; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.about[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) { .about { animation: about .3s cubic-bezier(.34,1.4,.5,1); } @keyframes about { from { opacity: 0; transform: translateX(-10px) scale(.92); } } }
 kbd { flex: none; font: 500 11px/1 -apple-system, system-ui, sans-serif; color: #f5f5f580; background: #ffffff0f; border-radius: 6px; padding: 5px 7px; }
 button { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; display: grid; place-items: center; background: #f5f5f5; color: #0c0c0d; cursor: pointer; transition: transform 160ms cubic-bezier(.23,1,.32,1), opacity 160ms; }
 button:active { transform: scale(.94); }
@@ -17,6 +20,7 @@ button svg { width: 16px; height: 16px; }
 <body>
 <form id="f" autocomplete="off">
   <span class="dot" aria-hidden="true"></span>
+  <span class="about" id="about" hidden></span>
   <input id="q" placeholder="Ask Brok, or tell it what to do on your Mac" aria-label="Message to Brok" spellcheck="false">
   <kbd>esc</kbd>
   <button id="go" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
@@ -27,6 +31,11 @@ const sync = () => { go.disabled = !q.value.trim(); };
 q.addEventListener('input', sync);
 document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); const t = q.value.trim(); if (!t) return; q.value = ''; sync(); window.bar.send(t); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { q.value = ''; sync(); window.bar.close(); } });
-window.bar.onOpen(() => { q.focus(); q.select(); });
+const idle = q.placeholder, about = document.getElementById('about');
+window.bar.onOpen((a) => {
+  about.hidden = !a; about.textContent = a ? (a.here ? a.app : `“${a.text}”`) : ''; about.title = about.textContent;
+  q.placeholder = !a ? idle : a.here ? 'What do you want to know about it?' : 'What should Brok do with it?';
+  q.focus(); q.select();
+});
 </script>
 </body></html>

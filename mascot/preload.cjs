@@ -36,7 +36,10 @@ contextBridge.exposeInMainWorld('mascot', {
   onSounds: (fn) => ipcRenderer.on('sounds', (_e, on) => fn(!!on)),
   drawMarks: (m) => ipcRenderer.send('draw-marks', m),
   onCue: (fn) => ipcRenderer.on('cue', (_e, name) => fn(String(name || ''))),
-  onTyped: (fn) => ipcRenderer.on('typed', (_e, t) => fn(String(t || ''))),
+  onTyped: (fn) => ipcRenderer.on('typed', (_e, t, shown) => fn(String(t || ''), shown ? String(shown) : '')),
+  onReadOut: (fn) => ipcRenderer.on('read-out', (_e, t) => fn(String(t || ''))),
+  onSelection: (fn) => ipcRenderer.on('selection', (_e, b) => fn(b)),
+  typeTo: () => ipcRenderer.send('open-bar'),
   setPanel: (r) => ipcRenderer.send('panel', r),
   quit: () => ipcRenderer.send('quit'),
 });

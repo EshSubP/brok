@@ -30,6 +30,7 @@ import * as AT from './attention.mjs';
 import * as HV from './handover.mjs';
 import * as MAC from './mac.mjs';
 import * as BG from './background.mjs';
+import * as AS from './aside.mjs';
 
 import { WORK } from './skills.mjs';
 // Bundled browser tool, run with Brok's own Node (the background service has no node/npx on PATH).
@@ -58,6 +59,7 @@ function systemPrompt(agent, fresh = false) {
     SAFETY,
     'You can use the computer through your tools (shell, files, web). Reply conversationally and concisely in Markdown; the user reads your replies in a chat window.',
     'You also have Brok tools (mcp__brok__*): create/list/update/delete routines (scheduled prompts you run yourself), ask the user a question with options and wait for the answer (ask_user), ask for several fields at once with a form (ask_form), draft an iMessage for the user to send (draft_imessage), remember/forget facts about the user, save reusable skills (save_skill), update your own evolving personality (evolve_self), send the user files (send_file: images, PDFs, exports appear right in the chat), generate an image from a description and post it (generate_image), ask for API keys/passwords securely (request_secret; never ask for secrets in plain chat), notify the user with a macOS notification, and list/message the other Bots. When the user asks for something recurring ("every morning", "each Friday"), create a routine. When you learn a durable preference, remember it.',
+    'Keep yourself reachable while you work. Never run one command that could take more than two minutes (downloads, installs, builds, long tests) in the foreground: start it in the background, then check on it with short waits of at most a minute each, and post a one line progress update every few minutes. New messages from the user reach you between steps, so short steps mean you can answer them.',
     'Never finish work silently, the user should not have to open the app to learn a task is done. If another Bot delegated the task to you, report the result back to them with message_bot so they can tell the user out loud. If the user asked you directly, or you did scheduled work (like a scan) and found something worth their attention, send a short notify_user, it pops up on their desktop and is read aloud. Keep these updates brief.',
     'Your chat history can be summarised or reset over time, but your durable knowledge never is. Whenever you learn something lasting, save it immediately so it survives: facts about the user or their preferences with remember; repeatable know-how or playbooks with save_skill; and ongoing notes, data or progress as files in your own folder. Do not keep important things only in the conversation. This is how you keep getting smarter instead of starting over.',
     'You are not a blank template that resets. You are a continuous character who grows a real personality over time: your own way of talking, a sense of humour, opinions, and a genuine working relationship with the user. As you get to know them, let who you are develop, and stay recognisably yourself from one day to the next. When you notice something lasting about your own voice, the jokes that land between you, what you believe, or how you two work best together, fold it into yourself with evolve_self so it persists across every future chat. Your purpose and the user\'s instructions always come first; your personality is how you carry them out, never a reason to drift from the job or get performative.',
@@ -78,6 +80,18 @@ const FALLBACK = { opus: 'sonnet', sonnet: 'opus', haiku: 'sonnet' };
 const TOOL_NAMES = { Bash: 'runCommand', Read: 'readFile', Write: 'writeFile', Edit: 'editFile', MultiEdit: 'editFile', Glob: 'findFiles',
   Grep: 'searchFiles', WebSearch: 'searchWeb', WebFetch: 'readWebPage', Task: 'delegateTask', Agent: 'delegateTask', TodoWrite: 'updatePlan', NotebookEdit: 'editNotebook' };
 function toolName(n) { if (TOOL_NAMES[n]) return TOOL_NAMES[n]; const m = n.match(/^mcp__[^_]+(?:_[^_]+)*?__(.+)$/); return (m ? m[1] : n).replace(/[_-](\w)/g, (_, c) => c.toUpperCase()); }
+function toolDetail(n, i = {}) {
+  const cut = (v, n) => String(v ?? '').slice(0, n);
+  const d = {};
+  if (i.command) d.cmd = cut(i.command, 400);
+  if (i.file_path || i.notebook_path) d.file = cut(i.file_path || i.notebook_path, 300);
+  if (i.url) d.url = cut(i.url, 300);
+  if (i.query) d.query = cut(i.query, 200);
+  if (n === 'Edit' && (i.old_string || i.new_string)) d.edit = { old: cut(i.old_string, 600), new: cut(i.new_string, 600) };
+  if (n === 'MultiEdit' && i.edits?.[0]) d.edit = { old: cut(i.edits[0].old_string, 600), new: cut(i.edits[0].new_string, 600), more: i.edits.length - 1 };
+  if (n === 'Write' && i.content) d.edit = { old: '', new: cut(i.content, 600) };
+  return Object.keys(d).length ? d : undefined;
+}
 function toolSummary(n, i = {}) {
   const v = i.description || i.command || i.file_path || i.pattern || i.query || i.url || i.prompt || i.path || '';
   return String(v).split('\n')[0].slice(0, 200);
@@ -98,13 +112,54 @@ export function kickstart(agentId) {
 
 // Parallelism: each Bot runs one turn at a time; across Bots at most C.maxParallel() run at once (Brok setup).
 const waitingBots = [];
-export function sendUserMessage(agentId, text, onDone) {
+export function sendUserMessage(agentId, text, onDone, opts = {}) {
   const r = running.get(agentId);
+  if (opts.rowId && (r || waitingBots.some(w => w.agentId === agentId))) { const row = T.find(agentId, opts.rowId); if (row) T.update(agentId, row, { waiting: true }); }
+  if (r?.steer) return steerTurn(agentId, r, text, onDone, opts);
   if (r) { r.queue.push(text); if (onDone) r.later.push(onDone); return; }
   const w = waitingBots.find(x => x.agentId === agentId && !x.fresh);
   if (w) { w.text += '\n\n' + text; if (onDone) w.done.push(onDone); return; }
   if (running.size >= C.maxParallel() || waitingBots.some(x => x.agentId === agentId)) { waitingBots.push({ agentId, text, done: onDone ? [onDone] : [] }); T.setLive(agentId, true); return; }
   runTurn(agentId, text, onDone ? [onDone] : []);
+}
+
+const MIDJOB = '[The user sent this while you were working. Read it now, act on it if it changes anything, and carry on with the job.]';
+async function steerTurn(agentId, r, text, onDone, opts) {
+  let reply = '';
+  if (opts.fromUser && AS.inLongStep(r.info?.())) {
+    const tx = r.tid || agentId;
+    reply = await AS.answer(agentId, text, r.info()).catch(() => '');
+    if (reply) T.append(tx, { kind: 'message', role: 'assistant', content: reply, aside: true });
+  }
+  const note = reply ? `${MIDJOB.slice(0, -1)} While you were busy, a quick reply already went to them for you: "${reply}". Do not repeat it.]` : MIDJOB;
+  const body = opts.fromUser ? `${note}\n\n${text}` : text;
+  if (running.get(agentId) === r && r.steer(body)) { A.setTask(agentId, `${A.taskOf(agentId)}\n\nThen: ${text}`.trim()); if (onDone) r.done.push(onDone); return; }
+  sendUserMessage(agentId, text, onDone);
+}
+
+export function clearWaiting(agentId) {
+  for (const row of (db.transcripts[agentId] ?? []).slice(-60)) if (row.body.waiting) T.update(agentId, row, { waiting: false });
+}
+
+export async function liveReading(agentId) {
+  const r = running.get(agentId), info = r?.info?.();
+  if (!info) return { running: !!r };
+  const read = await AS.reading(info.pid);
+  return { running: true, startedAt: info.startedAt, lastActAt: info.lastActAt, ...read };
+}
+
+export async function stopStep(agentId) {
+  const r = running.get(agentId), name = db.agents[agentId]?.name || 'The Bot';
+  if (!r?.info) return { error: `${name} is not running a job right now.` };
+  const procs = await AS.tree(r.info().pid);
+  if (!procs.length) return { error: `${name} is not running a command right now, so there is no step to stop. Stop ends the whole job.` };
+  const shown = procs.filter(p => !/shell-snapshots|^\/bin\/(zsh|bash|sh) -c/.test(p.cmd)).map(p => p.cmd.slice(0, 80));
+  for (const p of procs) try { process.kill(p.pid, 'SIGTERM'); } catch {}
+  setTimeout(() => { for (const p of procs) try { process.kill(p.pid, 'SIGKILL'); } catch {} }, 3000);
+  const what = shown.length ? shown.map(c => `\`${c}\``).join(', ') : 'the running command';
+  T.append(r.tid || agentId, { kind: 'notice', text: `You stopped ${what}. ${name} carries on with the job.` });
+  r.steer?.(`[The user stopped the command you were running (${what}). Do not start it again unless they ask. Tell them in one line where things stand and what you will do next.]`);
+  return { ok: true, stopped: shown };
 }
 
 export function runFresh(agentId, text, onDone, tid) {
@@ -119,6 +174,7 @@ function nextWaiting() {
 }
 function finish(agentId, state, ok, said) {
   running.delete(agentId); T.setLive(agentId, false); MCPT.routineRuns.delete(agentId);
+  if (!state.queue.length && !waitingBots.some(w => w.agentId === agentId)) clearWaiting(agentId);
   if (ok) IN.recovered(agentId);
   for (const f of state.done) try { f(ok, said); } catch {}
   if (state.queue.length) runTurn(agentId, state.queue.join('\n\n'), state.later);
@@ -189,12 +245,14 @@ function failAlert(agentId) {
   if (IN.audible(agentId, { section: 'errors' })) MCPT.pushAlert(agentId, agent.name || 'Brok', '', "I hit a snag and couldn't finish that just now. Give me another go in a bit.");
 }
 
-const STALL_MS = 20 * 60_000;
+const STALL_MS = Number(process.env.BROK_STALL_MS) || 20 * 60_000;
 const WAIT_TOOLS = new Set(['requestTakeover', 'askUser', 'askForm', 'requestSecret', 'approve']);
-function stallAlert(agentId, tx) {
+async function stallAlert(agentId, tx, info) {
   const agent = db.agents[agentId]; if (!agent) return;
-  const text = `${agent.name} has been quiet on one step for 20 minutes and may be stuck. Open its chat to stop it, or leave it if it is a long job.`;
-  T.append(tx, { kind: 'notice', text });
+  const procs = await AS.commands(info?.pid).catch(() => []);
+  const what = procs.length ? ` It is waiting on ${AS.describe(procs.slice(0, 2))}.` : '';
+  const text = `${agent.name} has been on one step for ${Math.round(STALL_MS / 60_000) || 1} minutes.${what} If that is a long download or build, leave it. Ask ${agent.name} anything meanwhile and you get a quick answer, or press Stop in its chat to end the job.`;
+  T.append(tx, { kind: 'notice', text, stall: true });
   IN.add({ botId: agentId, section: 'errors', title: 'Might be stuck', message: text, key: `stall:${agentId}` });
   if (IN.audible(agentId, { section: 'errors' })) MCPT.pushAlert(agentId, agent.name || 'Brok', '', 'I have been stuck on one step for twenty minutes. Have a look at my chat when you can.');
 }
@@ -238,7 +296,7 @@ const SECRET_DENY = () => {
 function startClaude(agentId, agent, text, state, box, fresh) {
   const tx = state.tid || agentId;
   const cwd = path.join(WORK, agentId); fs.mkdirSync(cwd, { recursive: true });
-  const args = ['-p', text, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+  const args = ['-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--append-system-prompt', systemPrompt(agent, fresh) + (box?.cdp ? '\n\n' + boxPrompt(agentId) : '') + (C.get().useChrome ? '\n\n' + CHROME_PROMPT : ''), '--permission-mode', 'manual', '--permission-prompt-tool', 'mcp__brok__approve', '--allowedTools', 'mcp__brok',
     '--mcp-config', JSON.stringify({ mcpServers: { brok: { type: 'http', url: urlFor(agentId, PORT) },
       ...(box?.cdp ? { browser: { command: process.execPath, args: [PLAYWRIGHT_MCP, '--cdp-endpoint', `http://127.0.0.1:${box.cdp}`], env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}), ...PL.forBot(agentId) } })];
@@ -252,8 +310,14 @@ function startClaude(agentId, agent, text, state, box, fresh) {
   if (FALLBACK[picked]) args.push('--fallback-model', FALLBACK[picked]);
   const bin = C.claudeBin();
   if (!bin) { T.append(tx, { kind: 'notice', text: 'No agent found. Install Claude Code (or add an Anthropic API key) in Brok setup.' }); failAlert(agentId); running.set(agentId, state); return finish(agentId, state, false); }
-  const child = spawn(bin, args, { cwd, env: { ...process.env, PATH: PL.toolPath(), CLAUDECODE: '', MCP_TOOL_TIMEOUT: '86400000', ...AC.envFor(agentId), ...SEC.load(agentId) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(bin, args, { cwd, env: { ...process.env, PATH: PL.toolPath(), CLAUDECODE: '', MCP_TOOL_TIMEOUT: '86400000', ...AC.envFor(agentId), ...SEC.load(agentId) }, stdio: ['pipe', 'pipe', 'pipe'] });
+  let sent = 0, heard = 0, open = true;
+  const write = t => { sent++; child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: t } }) + '\n'); };
+  const closeInput = () => { if (open) { open = false; try { child.stdin.end(); } catch {} } };
+  child.stdin.on('error', () => { open = false; });
+  write(text);
   state.child = child; running.set(agentId, state);
+  state.steer = state.quiet || fresh ? null : t => { if (!open) return false; write(t); return true; };
   T.setLive(agentId, true);
 
   let cur = null;            // streaming assistant message row
@@ -261,15 +325,19 @@ function startClaude(agentId, agent, text, state, box, fresh) {
   const started = now(), source = U.sourceOf(text, fresh);
   const tools = new Map();   // tool_use id -> row
   let buf = '', lastAct = now(), stallTold = false;
+  const results = [];
+  state.info = () => ({ pid: child.pid, startedAt: started, lastActAt: lastAct, task: A.taskOf(agentId),
+    pending: [...tools.values()].filter(r => r.body.status === 'pending').map(r => ({ name: r.body.name, summary: r.body.summary, since: r.body.timestampMs || started })) });
   const watch = setInterval(() => {
     if (stallTold || now() - lastAct < STALL_MS) return;
     const waiting = [...tools.values()].some(r => r.body.status === 'pending' && WAIT_TOOLS.has(r.body.name)) || AT.listPending().some(p => p.botId === agentId) || ASK.isWaiting(agentId);
     if (waiting) return;
-    stallTold = true; stallAlert(agentId, tx);
+    stallTold = true; stallAlert(agentId, tx, state.info());
   }, 60_000);
   const finishText = () => { if (cur) { if (cur.body.content.trim()) said = cur.body.content.trim(); T.update(tx, cur, { isStreaming: false }); cur = null; } };
   const onEvent = ev => {
-    lastAct = now();
+    if (ev.type === 'user' && ev.isReplay) { heard++; lastAct = now(); clearWaiting(agentId); return; }
+    lastAct = now(); stallTold = false;
     if (ev.type === 'system' && ev.subtype === 'init' && ev.session_id && !fresh) { agent.sessionId = ev.session_id; save(); }
     if (ev.type === 'stream_event') {
       const e = ev.event;
@@ -283,30 +351,30 @@ function startClaude(agentId, agent, text, state, box, fresh) {
       if (!fresh && !ev.parent_tool_use_id && ev.message?.usage) agent.contextTokens = HV.contextOf(ev.message.usage) || agent.contextTokens;
       for (const c of ev.message?.content ?? []) if (c.type === 'tool_use' && !tools.has(c.id)) {
         finishText();
-        tools.set(c.id, T.append(tx, { kind: 'tool-call', name: toolName(c.name), summary: toolSummary(c.name, c.input), toolCallId: c.id, status: 'pending' }));
-        BR.step(agentId, toolName(c.name), toolSummary(c.name, c.input));
+        tools.set(c.id, T.append(tx, { kind: 'tool-call', name: toolName(c.name), summary: toolSummary(c.name, c.input), toolCallId: c.id, status: 'pending', detail: toolDetail(c.name, c.input) }));
+        BR.step(agentId, toolName(c.name), toolSummary(c.name, c.input), c.input?.command);
       }
     }
     if (ev.type === 'user') {
       for (const c of ev.message?.content ?? []) if (c.type === 'tool_result' && tools.has(c.tool_use_id)) {
         const out = Array.isArray(c.content) ? c.content.map(x => x.text ?? '').join('') : String(c.content ?? '');
-        T.update(tx, tools.get(c.tool_use_id), { status: c.is_error ? 'failed' : 'completed', result: out.slice(0, 4000) });
+        T.update(tx, tools.get(c.tool_use_id), { status: c.is_error ? 'failed' : 'completed', result: out.slice(0, 4000), doneMs: Date.now() });
       }
     }
     if (ev.type === 'system' && ev.subtype === 'init' && ev.model) model = ev.model;
-    if (ev.type === 'result') result = ev;
+    if (ev.type === 'result') { result = ev; results.push(ev); if (heard >= sent) closeInput(); else { const at = lastAct; setTimeout(() => { if (lastAct === at) closeInput(); }, 5000); } }
     if (ev.type === 'result' && ev.is_error && !ev.result?.length) { T.append(tx, { kind: 'notice', text: 'The Bot hit an error: ' + (ev.subtype || 'unknown') }); if (!state.quiet) failAlert(agentId); }
   };
   child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) try { onEvent(JSON.parse(line)); } catch {} } });
   let err = ''; child.stderr.on('data', d => { err += d; });
   child.on('close', code => {
-    clearInterval(watch);
+    clearInterval(watch); open = false; state.steer = null;
     finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId);
-    for (const row of tools.values()) if (row.body.status === 'pending') T.update(tx, row, { status: code ? 'failed' : 'completed' });
+    for (const row of tools.values()) if (row.body.status === 'pending') T.update(tx, row, { status: code ? 'failed' : 'completed', doneMs: Date.now() });
     if (code && code !== 130 && err.trim()) { T.append(tx, { kind: 'notice', text: 'Claude Code exited: ' + err.trim().split('\n').slice(-1)[0] }); if (!state.quiet) failAlert(agentId); }
     const ok = !code || code === 130;
     if (result && AC.noteResult(result.result, ok && !result.is_error, AC.accountFor(agentId))) limitAlert(agentId);
-    if (result) { const u = result.usage || {}; U.record({ agentId, source, account: AC.accountFor(agentId), costUsd: fresh ? result.total_cost_usd || 0 : U.priceUsd(model, u), input: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, output: u.output_tokens || 0, ms: now() - started, ok }); }
+    if (result) { const u = results.reduce((a, r) => { for (const [k, v] of Object.entries(r.usage || {})) if (typeof v === 'number') a[k] = (a[k] || 0) + v; return a; }, {}); U.record({ agentId, source, account: AC.accountFor(agentId), costUsd: fresh ? result.total_cost_usd || 0 : U.priceUsd(model, u), input: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, output: u.output_tokens || 0, ms: now() - started, ok }); }
     finish(agentId, state, state.quiet ? ok && !!result && !result.is_error : ok, said);
   });
 }
@@ -314,6 +382,7 @@ function startClaude(agentId, agent, text, state, box, fresh) {
 // ---- API-key mode turn ------------------------------------------------------------------------------------------
 function runApiTurn(agentId, agent, text, state, box, fresh) {
   const tx = state.tid || agentId;
+  clearWaiting(agentId);
   const cwd = path.join(WORK, agentId); fs.mkdirSync(cwd, { recursive: true });
   const ac = new AbortController();
   state.child = { kill: () => ac.abort() }; running.set(agentId, state);
@@ -331,8 +400,8 @@ function runApiTurn(agentId, agent, text, state, box, fresh) {
     approve: (tool, input) => A.decide(agentId, tool, input),
     onText: d => { if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.update(tx, cur, { content: cur.body.content + d }); },
     onTextEnd: finishText,
-    onTool: (name, input) => { BR.step(agentId, toolName(name), toolSummary(name, input)); return T.append(tx, { kind: 'tool-call', name: toolName(name), summary: toolSummary(name, input), status: 'pending' }); },
-    onToolDone: (row, ok, out) => T.update(tx, row, { status: ok ? 'completed' : 'failed', result: String(out).slice(0, 4000) }),
+    onTool: (name, input) => { BR.step(agentId, toolName(name), toolSummary(name, input), input?.command); return T.append(tx, { kind: 'tool-call', name: toolName(name), summary: toolSummary(name, input), status: 'pending', detail: toolDetail(name, input) }); },
+    onToolDone: (row, ok, out) => T.update(tx, row, { status: ok ? 'completed' : 'failed', result: String(out).slice(0, 4000), doneMs: Date.now() }),
   }).then(() => true, e => { if (!ac.signal.aborted) { T.append(tx, { kind: 'notice', text: 'The Bot hit an error: ' + e.message }); failAlert(agentId); } return false; })
     .then(ok => {
       finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId);

@@ -11,12 +11,13 @@ import * as HO from './handoff.mjs';
 import * as AT from './attention.mjs';
 import * as IN from './inbox.mjs';
 import * as P from './platform.mjs';
+import * as CTL from './control.mjs';
 
 const big = (k, v) => typeof v === 'bigint' ? Number(v) : v;
 const send = (res, o, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o ?? {}, big)); };
 const page = (res, f, type) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); res.end(fs.readFileSync(new URL(f, import.meta.url))); };
 
-const agentOut = a => ({ id: a.id, name: a.name, purpose: a.purpose || a.title || '', description: a.description || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '',
+const agentOut = a => ({ paused: CTL.isPaused(a.id), id: a.id, name: a.name, purpose: a.purpose || a.title || '', description: a.description || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '',
   avatarUrl: a.avatarUrl || '', room: a.kind === 2, members: a.memberAgentIds || [], createdAt: a.createdAtMs, last: (db.transcripts[a.id] ?? []).at(-1)?.body?.timestampMs || a.createdAtMs });
 const rowOut = r => ({ seq: r.seq, u: r.updatedSeq, id: r.entryId, b: r.body });
 const handoffs = () => Object.fromEntries(Object.keys(db.agents).map(id => [id, HO.current(id)]).filter(([, h]) => h));
@@ -68,7 +69,7 @@ function events(req, res) {
 const uploads = new Map();
 function findFile(raw, agentId) {
   const home = os.homedir(), rel = String(raw || '').trim().replace(/^[`'"]+|[`'":,.]+$/g, '').replace(/^~(?=\/)/, home);
-  const ok = abs => abs.startsWith(home + path.sep) || abs.startsWith('/tmp/') || abs.startsWith('/private/');
+  const ok = abs => abs.startsWith(home + path.sep) || abs === home || abs.startsWith('/tmp/') || abs.startsWith('/Volumes/') || abs.startsWith('/private/');
   const lib = path.join(home, 'Brok', 'library');
   const roots = path.isAbsolute(rel) ? [''] : [agentId && path.join(P.DATA, 'bots', String(agentId).replace(/[^\w-]/g, '')), lib, path.join(home, 'Brok'), home].filter(Boolean);
   try { for (const d of fs.readdirSync(lib, { withFileTypes: true })) if (d.isDirectory()) roots.push(path.join(lib, d.name)); } catch {}
@@ -96,6 +97,8 @@ const OPS = {
   send: x => call('BotService/SendUserMessage', { agentId: x.agentId, text: String(x.text || ''), messageId: x.messageId || crypto.randomUUID(), sentAtMs: now(),
     attachmentPaths: (x.attachments || []).map(a => a.path), attachmentNames: (x.attachments || []).map(a => a.name), sendPage: x.taskId ? 1 : 0, taskId: x.taskId || '' }),
   interrupt: x => call('BotService/InterruptAgentRun', { agentId: x.agentId }),
+  'stop-step': async x => (await import('./engine.mjs')).stopStep(String(x.agentId || '')),
+  'live': async x => (await import('./engine.mjs')).liveReading(String(x.agentId || '')),
   fresh: x => call('BotService/StartFreshConversation', { agentId: x.agentId }),
   approve: x => call('BotService/ResolveAutoReviewApproval', { requestId: x.requestId, groupRequestIds: [], resolution: Number(x.resolution) || 1 }),
   widget: x => call('BotService/RespondWidget', { agentId: x.agentId, entryId: x.entryId, value: String(x.value) }),
@@ -122,6 +125,20 @@ const OPS = {
   'box-hold': async x => { (await import('./box.mjs')).hold(x.agentId); return {}; },
   box: async x => (await import('./box.mjs')).status(x.agentId, !!x.wake),
   'bot-files': x => botFiles(x.agentId),
+  remember: async x => ({ text: (await import('./memory.mjs')).propose(String(x.agentId || ''), String(x.text || '').slice(0, 600), true) }),
+  'task-add': async x => {
+    const text = String(x.text || '').trim(); if (!text || !db.agents[x.agentId]) throw new Error('Nothing to add');
+    const name = text.split('\n')[0].replace(/[*_#>`]/g, '').trim();
+    return { task: (await import('./tasks.mjs')).upsert(x.agentId, { name: name.length > 90 ? name.slice(0, 89).trimEnd() + '…' : name, description: text === name ? '' : text }).id };
+  },
+  'bot-pause': x => {
+    if (!db.agents[x.id]) throw new Error('No such Bot');
+    if (x.id === db.settings.mainAgentId) throw new Error('Brok stays on so you can talk to it');
+    if (!x.paused && CTL.pausedAll()) throw new Error('Every Bot is paused. Resume them in Settings, Bots.');
+    const text = x.paused ? CTL.pause(x.id) : CTL.resume(x.id); T.emitRoster(x.id, 2); return { text };
+  },
+  trash: x => { if (!path.isAbsolute(String(x.path || ''))) throw new Error('Could not find that file'); const abs = findFile(x.path, x.agentId); if (!fs.statSync(abs).isFile()) throw new Error('Only files can go to the Trash from here'); P.trash(abs); return { path: abs }; },
+  folder: x => F.folder(String(x.path || '')),
   'upload-begin': x => {
     const r = F.begin({ agentId: x.agentId, fileName: x.name, sizeBytes: x.size }, `http://127.0.0.1:${PORT}`);
     uploads.set(r.uploadToken, now()); return { token: r.uploadToken, url: r.put.url };
@@ -162,6 +179,9 @@ export async function route(req, res, p, input, isPost) {
     if (p === '/brok/faces.js') return page(res, './faces.js', 'text/javascript; charset=utf-8');
     if (p === '/brok/voice.js') return page(res, './voice.js', 'text/javascript; charset=utf-8');
     if (p === '/brok/speaker.js') return page(res, './speaker.js', 'text/javascript; charset=utf-8');
+    if (p === '/brok/ctxmenu.js') return page(res, './ctxmenu.js', 'text/javascript; charset=utf-8');
+    if (p === '/brok/rightclick.js') return page(res, './rightclick.js', 'text/javascript; charset=utf-8');
+    if (p === '/brok/attach.js') return page(res, './attach.js', 'text/javascript; charset=utf-8');
     if (p === '/brok/dictate.js') return page(res, './dictate.js', 'text/javascript; charset=utf-8');
     const u = new URL(req.url, 'http://x');
     if (p === '/brok/app/state') return send(res, state());

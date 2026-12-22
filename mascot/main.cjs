@@ -6,6 +6,7 @@ const AM = require('./applemail.cjs');
 const AN = require('./applenotes.cjs');
 const AW = require('./appwindow.cjs');
 const createHands = require('./hands.cjs');
+const createAnywhere = require('./anywhere.cjs');
 const { spawn, execFile } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -169,6 +170,18 @@ function captureContext() {
   });
 }
 
+function saveSnippet(name, text) {
+  if (!name || !text) return false;
+  try {
+    let dict = { words: [], snippets: {} };
+    if (fs.existsSync(DICT_FILE)) dict = JSON.parse(fs.readFileSync(DICT_FILE, 'utf8'));
+    dict.snippets = { ...dict.snippets, [name]: text };
+    fs.mkdirSync(path.dirname(DICT_FILE), { recursive: true });
+    fs.writeFileSync(DICT_FILE, JSON.stringify(dict, null, 2));
+    return true;
+  } catch (e) { insLog('snippet not saved: ' + e.message); return false; }
+}
+
 function openDictionary() {
   if (!fs.existsSync(DICT_FILE)) {
     fs.mkdirSync(path.dirname(DICT_FILE), { recursive: true });
@@ -224,12 +237,12 @@ async function backend(route, payload, ms) {
 }
 
 async function copySelection() {
-  const prev = clipboard.readText(), mark = '\u2063brok' + Date.now();
+  const back = createHands.keepClipboard(), mark = '\u2063brok' + Date.now();
   clipboard.writeText(mark);
   try { keytap.pressCmdC(); } catch {}
   await wait(180);
   const got = clipboard.readText();
-  clipboard.writeText(prev);
+  back();
   return got === mark ? '' : got;
 }
 
@@ -326,7 +339,7 @@ function panelRect() {
   return { x: b.x + panel.x, y: b.y + panel.y, width: panel.width, height: panel.height };
 }
 const stages = new Map();
-const held = { pointer: null, marks: null };
+const held = { pointer: null, marks: null, selection: null };
 const alive = (w) => w && !w.isDestroyed();
 function stageFor(d) {
   if (!isMac || d.id === targetDisplay().id) return win;
@@ -380,6 +393,14 @@ function showMarks(m) {
   const b = w.getBounds(), local = (k) => ({ ...k, x: k.x - b.x, y: k.y - b.y });
   sendTo(w, 'marks', { ...m, add: m.add.map(local) });
   followScroll(w, (m.forMs || 30000) + 1000);
+}
+function showSelection(b) {
+  if (!b || !b.w) return sendTo(held.selection, 'selection', null);
+  const w = stageFor(screen.getDisplayNearestPoint({ x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) }));
+  if (!alive(w)) return;
+  moveTo('selection', w, 'selection', null);
+  const o = w.getBounds();
+  sendTo(w, 'selection', { ...b, x: b.x - o.x, y: b.y - o.y });
 }
 let scrollFollow = null;
 function followScroll(w, ms) {
@@ -713,6 +734,7 @@ function trayMenu() {
     { label: 'Command mode  (hold ⌃⌥)', enabled: false },
     { label: 'Translate the chat in front  (⌃⌘T)', type: 'checkbox', checked: tr.on, click: (i) => setTranslate(i.checked) },
     { label: 'Polish dictation with AI', type: 'checkbox', checked: prefs.polish, click: (i) => { prefs.polish = i.checked; savePrefs(); } },
+    { label: 'Right click anywhere with ⌘', type: 'checkbox', checked: prefs.rightClick !== false, click: (i) => { prefs.rightClick = i.checked; savePrefs(); } },
     { label: 'Track my day', type: 'checkbox', checked: prefs.dayTracking !== false, click: (i) => { prefs.dayTracking = i.checked; savePrefs(); } },
     { label: 'Sounds', type: 'checkbox', checked: prefs.sounds !== false, click: (i) => { prefs.sounds = i.checked; savePrefs(); sendSounds(); } },
     languageMenu(),
@@ -803,8 +825,12 @@ app.whenReady().then(() => {
   try { globalShortcut.register('Control+Command+T', () => setTranslate(!tr.on)); } catch {}
   const talk = () => win?.webContents.send('talk');
   try { if (!globalShortcut.register('Control+Space', talk)) globalShortcut.register('Control+Option+Space', talk); } catch {}
-  try { globalShortcut.register('Control+Shift+Space', openBar); } catch {}
+  try { globalShortcut.register('Control+Shift+Space', () => openBar()); } catch {}
   setTimeout(makeBar, 3000);
+  if (isMac && brokkit && keytap) createAnywhere({
+    kit, kitLater, keytap, base: BASE, log: insLog, enabled: () => prefs.rightClick !== false, language: () => dictationLanguage,
+    askAbout: (about) => openBar(about), say: (text) => sendTo(win, 'read-out', text), talk, translateChat: () => setTranslate(true), glow: showSelection, saveSnippet,
+  });
   startChordWatch();
   startScreenServer();
   trackFocus();
@@ -900,11 +926,13 @@ function makeBar() {
   bar.on('closed', () => { bar = null; });
   bar.loadFile(path.join(__dirname, 'bar.html'));
 }
-function openBar() {
+let barAbout = null;
+function openBar(about) {
   if (bar && bar.isVisible()) return closeBar();
+  barAbout = about?.app ? about : null;
   makeBar();
   bar.setBounds(barSpot());
-  const show = () => { bar.show(); bar.focus(); bar.webContents.focus(); bar.webContents.send('bar-open'); };
+  const show = () => { bar.show(); bar.focus(); bar.webContents.focus(); bar.webContents.send('bar-open', barAbout && { app: barAbout.app, here: !!barAbout.here, text: (barAbout.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }); };
   if (bar.webContents.isLoading()) bar.webContents.once('did-finish-load', show); else show();
 }
 function closeBar() {
@@ -912,7 +940,13 @@ function closeBar() {
   bar.hide();
 }
 ipcMain.on('bar-close', closeBar);
-ipcMain.on('bar-send', (_e, text) => { closeBar(); if (text) win?.webContents.send('typed', text); });
+ipcMain.on('open-bar', () => openBar());
+ipcMain.on('bar-send', (_e, text) => {
+  closeBar(); if (!text) return;
+  const a = barAbout; barAbout = null;
+  const about = !a ? text : a.here ? `${text}\n\n(This is about what is in front of me in ${a.app}. Use look_here.)` : `> Selected in ${a.app}: ${a.text.replace(/\s*\n\s*/g, ' ').trim()}\n\n${text}`;
+  win?.webContents.send('typed', about, text);
+});
 
 app.on('will-quit', () => { if (tr.on && tr.pid) { try { kit('lines', { pid: tr.pid, enhanced: false }); } catch {} } globalShortcut.unregisterAll(); tap?.kill(); });
 app.on('window-all-closed', () => {});

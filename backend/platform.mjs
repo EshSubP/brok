@@ -30,6 +30,10 @@ export function reveal(file) {
   open(fs.existsSync(file) && fs.statSync(file).isDirectory() ? file : path.dirname(file));
 }
 
+export function trash(file) {
+  const r = MAC ? spawnSync('/usr/bin/trash', [file]) : spawnSync('gio', ['trash', file]);
+  if (r.status !== 0) throw new Error('It could not be moved to the Trash');
+}
 export function notify(title, message) {
   const esc = s => String(s).replace(/["\\]/g, '\\$&').slice(0, 240);
   if (MAC) execFile('osascript', ['-e', `display notification "${esc(message)}" with title "${esc(title)}"`], () => {});
@@ -50,7 +54,7 @@ export function cpuName() {
   return os.cpus()[0]?.model || '';
 }
 
-export function imageSize(file) {
+export function imageSize(file, { headerOnly = false } = {}) {
   try {
     const fd = fs.openSync(file, 'r'), b = Buffer.alloc(256 * 1024), n = fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
     if (b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
@@ -70,7 +74,7 @@ export function imageSize(file) {
       }
     }
   } catch {}
-  if (MAC) try { const o = execFileSync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', file]).toString(); return { width: Number(o.match(/pixelWidth: (\d+)/)?.[1]), height: Number(o.match(/pixelHeight: (\d+)/)?.[1]) }; } catch {}
+  if (MAC && !headerOnly) try { const o = execFileSync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', file]).toString(); return { width: Number(o.match(/pixelWidth: (\d+)/)?.[1]), height: Number(o.match(/pixelHeight: (\d+)/)?.[1]) }; } catch {}
   return null;
 }
 

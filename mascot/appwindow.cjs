@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, session, nativeTheme } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, session, nativeTheme } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const net = require('node:net');
 const path = require('node:path');
@@ -83,13 +83,19 @@ function showDock() {
   for (const ms of [600, 2000]) setTimeout(() => { if (main && !main.isDestroyed() && !app.dock.isVisible()) app.dock.show(); }, ms);
 }
 
+ipcMain.handle('pick-folders', async (e) => {
+  if (!main || e.sender !== main.webContents) return [];
+  const picked = await dialog.showOpenDialog(main, { properties: ['openDirectory', 'multiSelections'], buttonLabel: 'Add' });
+  return picked.filePaths;
+});
+
 function openMain() {
   if (main && !main.isDestroyed()) { if (main.isMinimized()) main.restore(); showDock(); main.show(); main.focus(); return main; }
   nativeTheme.themeSource = 'dark';
   main = new BrowserWindow({
     width: 1280, height: 840, minWidth: 820, minHeight: 560, show: false, title: 'Brok',
     ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 } } : { autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png') }), backgroundColor: '#0f0f10',
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true },
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, preload: path.join(__dirname, 'windowpreload.cjs') },
   });
   main.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:|^mailto:/.test(url)) shell.openExternal(url);

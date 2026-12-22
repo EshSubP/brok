@@ -9,7 +9,7 @@ const arches = (process.argv[2] || 'x64,arm64').split(',');
 const stage = path.join(root, 'build-linux');
 fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(stage, { recursive: true });
 fs.copyFileSync(path.join(root, 'desktop/main.cjs'), path.join(stage, 'main.cjs'));
-fs.copyFileSync(path.join(root, 'mascot/appwindow.cjs'), path.join(stage, 'appwindow.cjs'));
+for (const f of ['appwindow.cjs', 'windowpreload.cjs']) fs.copyFileSync(path.join(root, 'mascot', f), path.join(stage, f));
 for (const f of ['icon.png', 'tray.png']) fs.copyFileSync(path.join(root, 'desktop', f), path.join(stage, f));
 fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ name: 'brok', version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version, productName: 'Brok', description: 'Your team of AI Bots', main: 'main.cjs' }, null, 2));
 

@@ -32,6 +32,26 @@ export function complete(token) {
   pending.delete(token);
   return { alias: p.file, fileName: p.name, sizeBytes: BigInt(fs.statSync(p.file).size), contentType: mime(p.file) };
 }
+const itemsIn = dir => fs.readdirSync(dir).filter(n => !n.startsWith('.')).length;
+export function folder(dir) {
+  if (!path.isAbsolute(dir) || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Could not find that folder');
+  try { return { path: dir, name: path.basename(dir) || dir, folder: true, items: itemsIn(dir) }; }
+  catch { throw new Error('Brok is not allowed to open that folder. Turn it on in System Settings, Privacy & Security, Files & Folders.'); }
+}
+export function describe(file) {
+  try {
+    const stat = fs.statSync(file);
+    if (stat.isDirectory()) return { folder: true, items: itemsIn(file) };
+    const { width, height } = (/^image\//.test(mime(file)) && P.imageSize(file, { headerOnly: true })) || {};
+    return { size: stat.size, ...(width ? { width, height } : {}) };
+  } catch { return {}; }
+}
+export function attachedNote(paths) {
+  const isFolder = p => !!fs.statSync(p, { throwIfNoEntry: false })?.isDirectory();
+  const folders = paths.filter(isFolder), files = paths.filter(p => !isFolder(p));
+  return (files.length ? '\n\nAttached files: ' + files.join(', ') : '')
+    + (folders.length ? "\n\nAttached folders (the user's real folders, not copies, so look inside them and be careful when changing anything):\n" + folders.join('\n') : '');
+}
 export function chunk({ agentId, uploadId, fileName, offset, totalSize, data }) {
   const dir = path.join(UPLOADS, agentId || 'shared', String(uploadId).slice(0, 12)); fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, path.basename(fileName || 'file'));

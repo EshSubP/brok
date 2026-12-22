@@ -106,6 +106,18 @@ const glowEl = Object.assign(document.createElement('div'), { id: 'glow' });
 glowEl.setAttribute('aria-hidden', 'true');
 document.body.append(glowEl);
 window.mascot.onGlow?.((on) => { glowEl.dataset.on = on ? '1' : '0'; });
+let picked = null;
+window.mascot.onSelection?.((b) => {
+  const old = picked; picked = null;
+  if (old) { old.classList.add('gone'); setTimeout(() => old.remove(), 260); }
+  if (!b) return;
+  const el = document.createElement('div');
+  el.className = 'pickglow' + (b.done ? ' done' : ''); el.setAttribute('aria-hidden', 'true');
+  el.style.cssText = `left:${b.x - 5}px;top:${b.y - 4}px;width:${b.w + 10}px;height:${b.h + 8}px`;
+  el.innerHTML = '<i></i>';
+  document.body.append(el);
+  if (b.done) setTimeout(() => el.remove(), 900); else picked = el;
+});
 window.mascot.onMarks((m) => {
   clearTimeout(marksTimer);
   if (!m || m.clear) { fadeMarks(); return; }

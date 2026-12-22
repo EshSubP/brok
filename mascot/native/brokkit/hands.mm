@@ -601,6 +601,70 @@ static id opActivate(NSDictionary *a) {
   return @{ @"ok": @([r activateWithOptions:NSApplicationActivateAllWindows]) };
 }
 
+#pragma mark right click anywhere
+
+static std::atomic<int> gRightSeq{0};
+static std::atomic<double> gRightX{0}, gRightY{0};
+static CFMachPortRef gRightTap = NULL;
+static CGEventRef onRight(CGEventTapProxy proxy, CGEventType type, CGEventRef e, void *info) {
+  static bool swallowing = false;
+  if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) { swallowing = false; if (gRightTap) CGEventTapEnable(gRightTap, true); return e; }
+  if (CGEventGetIntegerValueField(e, kCGEventSourceUserData) == kBrokTag) return e;
+  if (type == kCGEventRightMouseDown) {
+    CGEventFlags held = CGEventGetFlags(e) & (kCGEventFlagMaskCommand | kCGEventFlagMaskShift | kCGEventFlagMaskControl | kCGEventFlagMaskAlternate);
+    swallowing = held == kCGEventFlagMaskCommand && !NSRunningApplication.currentApplication.active;
+    if (!swallowing) return e;
+    CGPoint at = CGEventGetLocation(e); gRightX = at.x; gRightY = at.y; gRightSeq++;
+    return NULL;
+  }
+  if (!swallowing) return e;
+  if (type == kCGEventRightMouseUp) swallowing = false;
+  return NULL;
+}
+
+static id opRightTap(NSDictionary *a) {
+  bool on = [a[@"on"] boolValue];
+  if (gRightTap) { CGEventTapEnable(gRightTap, on); return @{ @"ok": @YES }; }
+  if (!on) return @{ @"ok": @YES };
+  CGEventMask mask = CGEventMaskBit(kCGEventRightMouseDown) | CGEventMaskBit(kCGEventRightMouseUp) | CGEventMaskBit(kCGEventRightMouseDragged);
+  gRightTap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, mask, onRight, NULL);
+  if (!gRightTap) return @{ @"ok": @NO };
+  NSThread *t = [[NSThread alloc] initWithBlock:^{
+    CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(NULL, gRightTap, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), src, kCFRunLoopCommonModes);
+    CFRelease(src);
+    CGEventTapEnable(gRightTap, true);
+    CFRunLoopRun();
+  }];
+  t.name = @"brok.rightclick"; t.qualityOfService = NSQualityOfServiceUserInteractive;
+  [t start];
+  return @{ @"ok": @YES };
+}
+static id opRightHit(NSDictionary *a) { return @{ @"seq": @(gRightSeq.load()), @"x": @(gRightX.load()), @"y": @(gRightY.load()) }; }
+
+static id opSelection(NSDictionary *a) {
+  id app = CFBridgingRelease(AXUIElementCreateApplication([a[@"pid"] intValue]));
+  id f = attribute((__bridge AXUIElementRef)app, @"AXFocusedUIElement");
+  if (!f) return @{ @"known": @NO };
+  AXUIElementRef el = (__bridge AXUIElementRef)f;
+  NSString *role = text(attribute(el, @"AXRole"));
+  Boolean value = false, picked = false;
+  AXUIElementIsAttributeSettable(el, kAXValueAttribute, &value);
+  AXUIElementIsAttributeSettable(el, kAXSelectedTextAttribute, &picked);
+  bool field = [@[ @"AXTextArea", @"AXTextField", @"AXComboBox", @"AXSearchField" ] containsObject:role];
+  NSMutableDictionary *out = [@{ @"known": @YES, @"role": role, @"secure": @([text(attribute(el, @"AXSubrole")) isEqualToString:@"AXSecureTextField"] || IsSecureEventInputEnabled()), @"editable": @(field && (value || picked)) } mutableCopy];
+  if ([out[@"secure"] boolValue]) return out;
+  NSString *sel = text(attribute(el, @"AXSelectedText"));
+  if (sel.length) out[@"text"] = sel.length > 12000 ? [sel substringToIndex:[sel rangeOfComposedCharacterSequenceAtIndex:12000].location] : sel;
+  id range = attribute(el, @"AXSelectedTextRange");
+  CFTypeRef box = NULL; CGRect r;
+  if (sel.length && range && AXUIElementCopyParameterizedAttributeValue(el, kAXBoundsForRangeParameterizedAttribute, (__bridge CFTypeRef)range, &box) == kAXErrorSuccess && box) {
+    if (CFGetTypeID(box) == AXValueGetTypeID() && AXValueGetValue((AXValueRef)box, kAXValueTypeCGRect, &r) && r.size.width > 2 && r.size.height > 2) out[@"box"] = @{ @"x": @(r.origin.x), @"y": @(r.origin.y), @"w": @(r.size.width), @"h": @(r.size.height) };
+  }
+  if (box) CFRelease(box);
+  return out;
+}
+
 #pragma mark noticing the user
 
 static id opWatch(NSDictionary *a) {
@@ -644,6 +708,7 @@ static id opTouched(NSDictionary *a) {
 
 id handsOp(NSString *op, NSDictionary *args) {
   static NSDictionary *ops = @{
+    @"rightTap": [NSValue valueWithPointer:(void *)opRightTap], @"rightHit": [NSValue valueWithPointer:(void *)opRightHit], @"selection": [NSValue valueWithPointer:(void *)opSelection],
     @"release": [NSValue valueWithPointer:(void *)opRelease], @"onScreen": [NSValue valueWithPointer:(void *)opOnScreen],
     @"tree": [NSValue valueWithPointer:(void *)opTree], @"running": [NSValue valueWithPointer:(void *)opRunning], @"press": [NSValue valueWithPointer:(void *)opPress],
     @"focusField": [NSValue valueWithPointer:(void *)opFocusField], @"where": [NSValue valueWithPointer:(void *)opWhere], @"focused": [NSValue valueWithPointer:(void *)opFocused],
@@ -651,7 +716,7 @@ id handsOp(NSString *op, NSDictionary *args) {
     @"scroll": [NSValue valueWithPointer:(void *)opScroll], @"type": [NSValue valueWithPointer:(void *)opType], @"key": [NSValue valueWithPointer:(void *)opKey], @"typeInto": [NSValue valueWithPointer:(void *)opTypeInto], @"scrollIn": [NSValue valueWithPointer:(void *)opScrollIn], @"warp": [NSValue valueWithPointer:(void *)opWarp], @"handler": [NSValue valueWithPointer:(void *)opHandler], @"windowId": [NSValue valueWithPointer:(void *)opWindowId],
     @"menu": [NSValue valueWithPointer:(void *)opMenu], @"activate": [NSValue valueWithPointer:(void *)opActivate], @"watch": [NSValue valueWithPointer:(void *)opWatch], @"touched": [NSValue valueWithPointer:(void *)opTouched], @"scrolled": [NSValue valueWithPointer:(void *)opScrolled],
   };
-  static NSSet *quick = [NSSet setWithArray:@[ @"watch", @"touched", @"scrolled", @"running", @"onScreen" ]];
+  static NSSet *quick = [NSSet setWithArray:@[ @"rightTap", @"rightHit", @"watch", @"touched", @"scrolled", @"running", @"onScreen" ]];
   NSValue *f = ops[op];
   std::unique_lock<std::mutex> hold(gLock, std::defer_lock);
   if (f && ![quick containsObject:op]) hold.lock();

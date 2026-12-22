@@ -1,3 +1,4 @@
+import { stepKind } from './stepkind.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,8 +17,8 @@ export function pulse(from, to) {
 }
 
 const steps = [];
-export function step(botId, name, summary) {
-  steps.push({ at: now(), botId, name: String(name || ''), summary: String(summary || '').slice(0, 80) });
+export function step(botId, name, summary, command = '') {
+  steps.push({ at: now(), botId, name: String(name || ''), summary: String(summary || '').slice(0, 80), kind: stepKind(String(name || ''), command) });
   if (steps.length > 200) steps.splice(0, steps.length - 200);
 }
 

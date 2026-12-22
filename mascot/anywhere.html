@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Brok right click</title>
+<style>
+:root { color-scheme: dark; --out: cubic-bezier(.23,1,.32,1); --spring: cubic-bezier(.34,1.45,.5,1); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 500 13px/18px -apple-system, system-ui, sans-serif; color: #f4f4f6; -webkit-font-smoothing: antialiased; user-select: none; }
+button { font: inherit; }
+#at { position: fixed; }
+.pill, .panel { position: absolute; background: #0b0b0c; box-shadow: 0 0 0 1px #ffffff1c, 0 14px 40px #0009, 0 3px 10px #0006; }
+.pill { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px 0 8px; border-radius: 20px; white-space: nowrap; }
+.pill .f { position: relative; width: 26px; height: 26px; flex: none; }
+.f svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pill .bad { color: #ffb0b0; }
+.pill button { height: 28px; margin-right: -8px; padding: 0 11px; border: 0; border-radius: 14px; background: #26262b; color: #f4f4f6; font-size: 12px; font-weight: 600; transition: transform .16s var(--out), background-color .15s ease; }
+button:active { transform: scale(.96); }
+.f svg.tick { position: absolute; right: -4px; bottom: -3px; width: 14px; height: 14px; padding: 1px; border-radius: 50%; background: #2fd27a; box-shadow: 0 0 0 2px #0b0b0c; }
+.tick path { stroke: #000; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.panel { width: 300px; padding: 14px; border-radius: 18px; display: flex; flex-direction: column; gap: 10px; }
+.panel h1 { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; text-wrap: balance; }
+.panel .text { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; font-size: 14px; line-height: 1.5; font-weight: 400; color: #d6d6dc; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.acts { display: flex; gap: 8px; }
+.acts button { height: 32px; padding: 0 14px; border: 0; border-radius: 10px; background: #26262b; color: #f4f4f6; font-size: 12px; font-weight: 600; transition: transform .16s var(--out), background-color .15s ease; }
+.acts .main { background: #fff; color: #000; }
+label { font-size: 12px; color: #9a9aa3; }
+input { width: 100%; height: 38px; padding: 0 12px; border: 0; border-radius: 11px; background: #1d1d21; box-shadow: inset 0 0 0 1px #6b6b75; color: #fff; font: inherit; font-size: 14px; caret-color: #ff7fbf; }
+:focus-visible { outline: 2px solid #ff7fbf; outline-offset: 2px; }
+@media (hover: hover) { .pill button:hover, .acts button:hover { background: #34343a; } .acts .main:hover { background: #e6e6ea; } }
+@media (prefers-reduced-motion: no-preference) {
+  .pill { animation: pill .36s var(--spring); }
+  @keyframes pill { from { opacity: 0; transform: scale(.5); } }
+  .busy .f .fb { transform-box: fill-box; transform-origin: 50% 100%; animation: munch .62s cubic-bezier(.45,0,.55,1) infinite; }
+  @keyframes munch { 0%, 100% { transform: scale(1.07,.93) rotate(-3deg); } 50% { transform: translateY(-2.5px) scale(.95,1.06) rotate(3deg); } }
+  .done .f .fb { transform-box: fill-box; transform-origin: 50% 100%; animation: cheer .6s var(--spring); }
+  @keyframes cheer { 0% { transform: scale(1.18,.8); } 40% { transform: translateY(-7px) scale(.93,1.09) rotate(8deg); } 72% { transform: scale(1.08,.92); } }
+  .tick { animation: tick .34s .16s var(--spring) backwards; } @keyframes tick { from { transform: scale(.2); opacity: 0; } }
+  .tick path { animation: ink .3s .32s var(--out) backwards; } @keyframes ink { from { stroke-dashoffset: 1; } }
+  .busy .say { background: linear-gradient(90deg, #a5a5ae 35%, #fff 50%, #a5a5ae 65%) 130% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shim 1.5s linear infinite; }
+  @keyframes shim { to { background-position: -30% 0; } }
+  .pill.swap { animation: none; } .swap .say { animation: say .26s var(--out); } @keyframes say { from { opacity: 0; transform: translateY(7px); filter: blur(3px); } }
+  .swap button { animation: say .28s .1s var(--out) backwards; }
+  .wrong .f { animation: no .36s ease-out; } @keyframes no { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
+  .panel { animation: panel .32s var(--spring); } @keyframes panel { from { opacity: 0; transform: scale(.82); } }
+  .text span { animation: word .3s var(--out) backwards; } @keyframes word { from { opacity: 0; filter: blur(4px); } }
+  .leave { opacity: 0; transform: scale(.88); filter: blur(3px); transition: opacity .16s ease-out, transform .16s var(--out), filter .16s ease-out; animation: none; }
+}
+</style></head>
+<body><div id="at"></div>
+<script>
+const box = document.getElementById('at'), BASE = 'http://127.0.0.1:8799';
+const FACE = '<svg viewBox="0 0 40 40"><g class="fb"><circle cx="20" cy="20.5" r="15.6" fill="#FF2D96"/><g><rect x="19.5" y="11.7" width="3.8" height="7.4" rx="1.9" fill="#121212" transform="rotate(-35 21.4 15.4)"/><rect x="27.1" y="8.6" width="3.2" height="6.4" rx="1.6" fill="#121212" transform="rotate(-35 28.7 11.8)"/></g></g></svg>';
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const send = window.anywhere.send;
+let mode = '', view = 0, timer = 0;
+const leave = () => { const id = view; clearTimeout(timer); box.firstElementChild?.classList.add('leave'); mode = ''; setTimeout(() => { if (id !== view) return; box.replaceChildren(); send('close', id); }, 170); };
+
+function load(tries = 0) {
+  if (window.CtxMenu) return;
+  const s = document.createElement('script');
+  s.src = BASE + '/brok/ctxmenu.js';
+  s.onerror = () => { s.remove(); if (tries < 200) setTimeout(() => load(tries + 1), 3000); };
+  document.head.append(s);
+}
+load();
+
+function place(at, el) {
+  const r = { w: el.offsetWidth, h: el.offsetHeight };
+  const x = Math.max(12, Math.min(innerWidth - r.w - 12, at.x - 20)), y = Math.max(12, Math.min(innerHeight - r.h - 12, at.y + 10));
+  box.style.left = x + 'px'; box.style.top = y + 'px';
+  el.style.transformOrigin = `${at.x - x}px ${at.y - y}px`;
+}
+const showing = {
+  menu(m) {
+    box.replaceChildren();
+    if (!window.CtxMenu) return send('close', m.view);
+    const pick = (what) => () => send(what);
+    const items = m.secure ? [{ label: 'Talk to Brok', icon: 'mic', run: pick('talk') }] : m.some ? [
+      m.canPutBack ? { label: 'Put it back', icon: 'fresh', run: pick('putBack') } : null,
+      { label: 'Write it better', icon: 'spark', run: pick('better') },
+      { label: 'Make it shorter', icon: 'less', run: pick('shorter') },
+      { label: 'Translate it', icon: 'lang', run: pick('translate') },
+      { label: 'Ask Brok about it', icon: 'chat', run: pick('ask') },
+      { label: 'Read aloud', icon: 'speak', run: pick('speak') },
+      { label: 'Save as a snippet', icon: 'edit', run: pick('snippet') },
+    ] : [
+      { label: 'Ask about what is here', icon: 'spark', run: pick('askHere') },
+      { label: 'Talk to Brok', icon: 'mic', run: pick('talk') },
+      { label: 'Translate this chat', icon: 'lang', run: pick('translateChat') },
+    ];
+    const title = m.secure ? 'Brok never reads passwords' : m.some ? `“${m.text.replace(/\s+/g, ' ').trim()}”` : `Nothing selected in ${m.app}`;
+    window.CtxMenu.open({ x: m.at.x, y: m.at.y, title, face: FACE, items, onClose: ({ chosen, replaced }) => { if (!chosen && !replaced) setTimeout(() => send('close', m.view), 140); } });
+  },
+  pill(m) {
+    const old = box.querySelector('.pill:not(.leave)');
+    const el = document.createElement('div');
+    el.className = `pill ${{ busy: 'busy', done: 'done', bad: 'wrong' }[m.state]}${old ? ' swap' : ''}`;
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<span class="f">${FACE}${m.state === 'done' ? '<svg class="tick" viewBox="0 0 13 13"><path pathLength="1" d="M3.5 7l2 2 4-5"/></svg>' : ''}</span><span class="say${m.state === 'bad' ? ' bad' : ''}">${esc(m.text)}</span>${m.undo ? '<button type="button">Put it back</button>' : ''}`;
+    const from = old?.offsetWidth;
+    box.replaceChildren(el); place(m.at, el);
+    if (from && matchMedia('(prefers-reduced-motion: no-preference)').matches) el.animate([{ width: from + 'px' }, { width: el.offsetWidth + 'px' }], { duration: 260, easing: 'cubic-bezier(.23,1,.32,1)' });
+    const button = el.querySelector('button'); if (button) button.onclick = () => { mode = ''; send('undo'); };
+    const stay = () => { clearTimeout(timer); if (m.state !== 'busy') timer = setTimeout(leave, m.undo ? 6000 : m.state === 'bad' ? 4500 : 2000); };
+    stay();
+    let inside = false;
+    onmousemove = (e) => { const now = !!e.target.closest?.('.pill'); if (now === inside) return; inside = now; send('over', now); now ? clearTimeout(timer) : stay(); };
+  },
+  result(m) {
+    const el = document.createElement('div'); el.className = 'panel'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', m.title);
+    const parts = m.text.split(/(\s+)/), words = parts.length > 400 ? esc(m.text) : parts.map((w, i) => (w.trim() ? `<span style="animation-delay:${Math.round(Math.min(420, 40 * Math.sqrt(i)))}ms">${esc(w)}</span>` : esc(w))).join('');
+    el.innerHTML = `<h1>${esc(m.title)}</h1><div class="text">${words}</div><div class="acts"><button type="button" class="main">Copy</button><button type="button">Close</button></div>`;
+    box.replaceChildren(el); place(m.at, el);
+    const [copy, close] = el.querySelectorAll('button');
+    copy.onclick = () => send('copy', m.text); close.onclick = leave; copy.focus({ focusVisible: false });
+  },
+  snippet(m) {
+    const el = document.createElement('form'); el.className = 'panel'; el.autocomplete = 'off';
+    el.innerHTML = `<h1>Save as a snippet</h1><div class="text" style="max-height:66px">${esc(m.text)}</div><label for="name">When I say this while dictating, write that</label><input id="name" maxlength="60" placeholder="my address" spellcheck="false"><div class="acts"><button class="main">Save</button><button type="button">Cancel</button></div>`;
+    box.replaceChildren(el); place(m.at, el);
+    const name = el.querySelector('input'); name.focus();
+    el.onsubmit = (e) => { e.preventDefault(); if (name.value.trim()) send('saveSnippet', name.value.trim()); else name.focus(); };
+    el.querySelector('.acts button:last-child').onclick = leave;
+  },
+};
+window.anywhere.on((m) => {
+  if (m.kind === 'blur') { if (mode === 'result' || mode === 'snippet') leave(); return; }
+  clearTimeout(timer); onmousemove = null; mode = m.kind; view = m.view;
+  showing[m.kind]?.(m);
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && (mode === 'result' || mode === 'snippet')) leave(); });
+addEventListener('pointerdown', (e) => { if ((mode === 'result' || mode === 'snippet') && !e.target.closest('.panel')) leave(); });
+</script>
+</body></html>

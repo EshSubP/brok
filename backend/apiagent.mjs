@@ -31,11 +31,20 @@ export async function listModels({ provider, key, baseUrl }) {
 }
 
 // ---- built-in tools -------------------------------------------------------------------------------------
+const RUN_MS = Number(process.env.BROK_RUN_MS) || 10 * 60_000;
 const run = (cmd, cwd, env) => new Promise(res => {
-  const ch = spawn(fs.existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/bash', ['-lc', cmd], { cwd, env: { ...process.env, ...env } }); let out = '';
+  const ch = spawn(fs.existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/bash', ['-lc', cmd], { cwd, env: { ...process.env, ...env }, detached: true }); let out = '';
+  const killAll = signal => { try { process.kill(-ch.pid, signal); } catch {} };
+  const onExit = () => killAll('SIGTERM');
+  const finish = note => { clearTimeout(t); process.off('exit', onExit); res(`${out.slice(-20000)}\n[${note}]`); };
+  process.once('exit', onExit);
   ch.stdout.on('data', d => out += d); ch.stderr.on('data', d => out += d);
-  const t = setTimeout(() => ch.kill(), 10 * 60_000);
-  ch.on('close', code => { clearTimeout(t); res(`${out.slice(-20000)}\n[exit ${code}]`); });
+  const t = setTimeout(() => {
+    killAll('SIGTERM'); setTimeout(() => killAll('SIGKILL'), 3000);
+    finish(`stopped after ${Math.round(RUN_MS / 60_000)} minutes because it was still running. Try a narrower command, for example leave out .git and build folders.`);
+  }, RUN_MS);
+  ch.on('error', e => finish(`could not start: ${e.message}`));
+  ch.on('close', code => finish(`exit ${code}`));
 });
 const abs = (p, cwd) => path.isAbsolute(p) ? p : path.join(cwd, p.replace(/^~(?=\/)/, process.env.HOME));
 const BUILTIN = [
@@ -68,10 +77,41 @@ export async function complete(prompt) {
 // ---- the loop ---------------------------------------------------------------------------------------------
 // hooks: { system, history (array, mutated), cwd, env, onText(delta), onTextEnd(), onTool(name,input)->handle, onToolDone(handle,ok,out),
 //          approve(tool,input)->{behavior}, brokTools, callBrok(name,args), signal }
+const CUT = 'This step was interrupted (Brok restarted or the step was stopped) and has no result.';
+export function heal(history) {
+  for (let i = 0; i < history.length; i++) {
+    const m = history[i];
+    if (m.role !== 'assistant') continue;
+    if (Array.isArray(m.content)) {
+      const ids = m.content.filter(b => b?.type === 'tool_use').map(b => b.id);
+      if (!ids.length) continue;
+      let next = history[i + 1];
+      if (!next || next.role !== 'user' || !Array.isArray(next.content) || !next.content.some(b => b?.type === 'tool_result')) {
+        const text = next?.role === 'user' ? next : null;
+        next = { role: 'user', content: [] };
+        history.splice(i + 1, 0, next);
+        if (text) { history.splice(i + 2, 1); next.content.push(...(Array.isArray(text.content) ? text.content : [{ type: 'text', text: String(text.content ?? '') }])); }
+      }
+      const have = new Set(next.content.filter(b => b?.type === 'tool_result').map(b => b.tool_use_id));
+      const missing = ids.filter(id => !have.has(id)).map(id => ({ type: 'tool_result', tool_use_id: id, content: CUT, is_error: true }));
+      if (missing.length) next.content.unshift(...missing);
+      next.content.sort((a, b) => (b?.type === 'tool_result') - (a?.type === 'tool_result'));
+    } else if (m.tool_calls?.length) {
+      let j = i + 1;
+      const have = new Set();
+      while (history[j]?.role === 'tool') have.add(history[j++].tool_call_id);
+      const missing = m.tool_calls.filter(t => !have.has(t.id)).map(t => ({ role: 'tool', tool_call_id: t.id, content: CUT }));
+      if (missing.length) history.splice(j, 0, ...missing);
+    }
+  }
+  return history;
+}
+
 export async function turn(userText, h) {
   const c = C.get(), p = prov(c);
   if (!c.apiModel || (!c.apiKey && !p.noKey)) throw new Error('Pick a provider, paste a key and choose a model in Brok setup.');
   const tools = [...BUILTIN, ...h.brokTools.map(t => ({ ...t, name: 'brok_' + t.name, brok: true }))];
+  heal(h.history);
   const pics = V.attachedImages(userText);
   h.history.push({ role: 'user', content: pics.length ? [{ type: 'text', text: userText }, ...pics.map(p.anthropic ? V.anthropicImage : V.openaiImage)] : userText });
   try { return await loop(p, c, h, tools); } finally { V.stripImages(h.history); }

@@ -85,3 +85,12 @@
 @media (prefers-reduced-motion: reduce) { .cardbox .it li.new { animation: glow .3s both; } }
 #glow { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s ease; box-shadow: inset 0 0 0 2px rgba(255,45,150,.5), inset 0 0 28px 4px rgba(255,45,150,.28); border-radius: 0; }
 #glow[data-on="1"] { opacity: 1; transition-duration: .35s; }
+
+.pickglow { position: fixed; z-index: 5; overflow: hidden; pointer-events: none; border-radius: 9px; box-shadow: 0 0 0 1.5px #ff2d96b3, 0 0 18px #ff2d9640; animation: pick-in .3s cubic-bezier(.34,1.4,.5,1); transition: opacity .24s ease-out, transform .24s cubic-bezier(.23,1,.32,1); }
+.pickglow i { position: absolute; inset: 0; background: linear-gradient(100deg, #ff2d9600 32%, #ff7fbf66 50%, #ff2d9600 68%); transform: translateX(-100%); animation: pick-sweep 1.15s cubic-bezier(.45,0,.55,1) infinite; }
+.pickglow.gone { opacity: 0; transform: scale(1.02); }
+.pickglow.done { animation: pick-done .85s cubic-bezier(.23,1,.32,1) forwards; box-shadow: 0 0 0 1.5px #2fd27ab3, 0 0 20px #2fd27a4d; } .pickglow.done i { animation: pick-sweep .6s cubic-bezier(.23,1,.32,1) forwards; background: linear-gradient(100deg, #2fd27a00 25%, #2fd27a66 50%, #2fd27a00 75%); }
+@keyframes pick-in { from { opacity: 0; transform: scale(.97); } }
+@keyframes pick-sweep { to { transform: translateX(100%); } }
+@keyframes pick-done { 0% { opacity: 0; } 15% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; transform: scale(1.02); } }
+@media (prefers-reduced-motion: reduce) { .pickglow i { display: none; } }

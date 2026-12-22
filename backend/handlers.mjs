@@ -109,14 +109,14 @@ H('SendUserMessage', req => {
   if (!db.agents[req.agentId]) return { dispatched: false, delivery: 4, refusal: { failureCode: 'not_found', message: 'No such Bot' } };
   const dup = (db.transcripts[req.agentId] ?? []).some(r => r.entryId === req.messageId);
   if (dup) return { dispatched: true, delivery: 3, mode: 3 };
-  req.attachmentPaths.forEach((p, i) => T.append(req.agentId, { kind: 'user-attachment', file_path: p, name: req.attachmentNames[i] || p.split('/').pop(), clientNonce: req.messageId || undefined }));
-  T.append(req.agentId, { id: req.messageId || rid('m_'), clientNonce: req.messageId || undefined, kind: 'message', role: 'user', content: req.text, timestampMs: Number(req.sentAtMs) || now(),
+  req.attachmentPaths.forEach((p, i) => T.append(req.agentId, { kind: 'user-attachment', file_path: p, name: req.attachmentNames[i] || p.split('/').pop(), ...F.describe(p), clientNonce: req.messageId || undefined }));
+  const urow = T.append(req.agentId, { id: req.messageId || rid('m_'), clientNonce: req.messageId || undefined, kind: 'message', role: 'user', content: req.text, timestampMs: Number(req.sentAtMs) || now(),
     ...(req.attachmentPaths?.length ? { attachments: req.attachmentPaths.map((p, i) => ({ path: p, name: req.attachmentNames[i] })) } : {}) });
-  const text = req.text + (req.attachmentPaths?.length ? '\n\nAttached files: ' + req.attachmentPaths.join(', ') : '');
+  const text = req.text + F.attachedNote(req.attachmentPaths);
   const onTasksPage = req.sendPage === 1 || !!req.taskId;
   if (onTasksPage) E.sendUserMessage(req.agentId, TK.fromMessage(req.agentId, text, req.taskId));
   else if (ROOMS.isRoom(req.agentId)) ROOMS.onUserMessage(req.agentId, text);
-  else if (!ASK.answer(req.agentId, text) && !MAC.steer(req.agentId, text)) E.sendUserMessage(req.agentId, text);
+  else if (!ASK.answer(req.agentId, text) && !MAC.steer(req.agentId, text)) E.sendUserMessage(req.agentId, text, undefined, { fromUser: true, rowId: urow.entryId });
   return { dispatched: true, delivery: 2, mode: 3, workflowId: rid('wf_') };
 });
 H('GetSendStatus', () => ({}));

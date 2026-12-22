@@ -14,6 +14,7 @@ import * as AT from './attention.mjs';
 const pending = new Map(); // requestId -> {resolve, agentId, row}
 const tasks = new Map();
 export const setTask = (agentId, text) => tasks.set(agentId, String(text || ''));
+export const taskOf = agentId => tasks.get(agentId) || '';
 const LIBRARY = path.join(os.homedir(), 'Brok/library');
 
 export const rules = () => (db.settings.autoReview ??= { isEnabled: true, allowInstructions: [], blockInstructions: [], approvalMode: 1 });

@@ -163,6 +163,12 @@ button.chip:active { transform: scale(.97); }
 .ar { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto minmax(64px, auto); gap: 12px; align-items: center; min-height: 48px; padding: 4px 8px; margin: 0 -8px; border-radius: 12px; }
 @media (hover: hover) { .ar:hover { background: var(--b04); } }
 .lt { width: 30px; height: 30px; border-radius: 9px; background: var(--raise-2); display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--t66); }
+.lt { position: relative; overflow: hidden; }
+.lt img { position: absolute; opacity: 0; transition: opacity .2s ease; }
+.lt.site { background: #f5f5f5f0; color: transparent; }
+.lt.site img { inset: 7px; width: 16px; height: 16px; opacity: 1; border-radius: 3px; }
+.lt.app { background: none; color: transparent; overflow: visible; }
+.lt.app img { inset: -2px; width: 34px; height: 34px; opacity: 1; }
 .ar .nm { min-width: 0; }
 .ar .nm b { display: block; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ar .nm small { display: block; font-size: 12px; color: var(--t54); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -476,7 +482,7 @@ function appsCard() {
   const rows = showAll ? all : all.slice(0, 8);
   if (!rows.length) return '';
   return `<div class="card" id="apps"><h3>Apps and sites<span class="sp"></span><span style="font-size:12.5px;font-weight:400;color:var(--t54)">In front, plus time only on screen</span></h3>
-    <div class="apps">${rows.map(([id, v]) => { const A = appOf(id), c = CAT[A.cat] || CAT.other; return `<div class="ar"><span class="lt" aria-hidden="true">${esc(id[0] || '?')}</span><span class="nm"><b>${esc(id)}</b><small>${A.catBy === 'user' ? 'Sorted by you' : 'Sorted by Brok'}</small></span><button class="catbtn${A.catBy === 'user' ? ' custom' : ''}" data-app="${esc(id)}" aria-haspopup="dialog" aria-expanded="false"><span class="swatch" style="--c:${c.color}"></span>${c.name}${chev}</button><span class="t">${dur(v)}${D.onScreen[id] ? `<small>+${dur(D.onScreen[id])} on screen</small>` : ''}</span></div>`; }).join('')}</div>
+    <div class="apps">${rows.map(([id, v]) => { const A = appOf(id), c = CAT[A.cat] || CAT.other; return `<div class="ar"><span class="lt" aria-hidden="true">${esc(id[0] || '?')}<img src="/brok/day/icon?k=${encodeURIComponent(id)}" alt="" loading="lazy" onload="this.parentNode.classList.add(this.naturalWidth >= 100 ? 'app' : 'site')" onerror="this.remove()"></span><span class="nm"><b>${esc(id)}</b><small>${A.catBy === 'user' ? 'Sorted by you' : 'Sorted by Brok'}</small></span><button class="catbtn${A.catBy === 'user' ? ' custom' : ''}" data-app="${esc(id)}" aria-haspopup="dialog" aria-expanded="false"><span class="swatch" style="--c:${c.color}"></span>${c.name}${chev}</button><span class="t">${dur(v)}${D.onScreen[id] ? `<small>+${dur(D.onScreen[id])} on screen</small>` : ''}</span></div>`; }).join('')}</div>
     ${all.length > 8 ? `<div class="foot" style="margin-top:8px"><button class="b sm quiet" style="padding:0" data-act="all">${showAll ? 'Show fewer' : `Show all ${all.length} apps and sites`}</button></div>` : ''}</div>`;
 }
 

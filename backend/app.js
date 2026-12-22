@@ -11,6 +11,7 @@ const post = (p, b) => fetch(p, { method: 'POST', headers: { 'content-type': 'ap
 const { COLORS, ALIAS, SHAPES, colorOf, hashOf, svgFor } = BrokFaces;
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
+  folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
   chev: svg('<path d="m6 9 6 6 6-6"/>'),
   stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.5"/></svg>',
@@ -159,7 +160,7 @@ function card(r) {
 
 
 const fileUrl = p => /^(https?:|data:)/.test(p) ? p : '/brok/app/file?path=' + encodeURIComponent(p);
-const isImg = n => /\.(png|jpe?g|gif|webp|heic|svg)$/i.test(n || '') || /^data:image\//.test(n || '');
+const isImg = n => /\.(png|jpe?g|gif|webp|svg)$/i.test(n || '') || /^data:image\//.test(n || '');
 function attachment(url, name) {
   if (isImg(url) || isImg(name)) return `<img class="img" src="${esc(fileUrl(url))}" alt="${esc(name)}">`;
   if (/\.(mp4|webm|mov)$/i.test(name || url)) return `<video class="img" src="${esc(fileUrl(url))}" controls playsinline preload="metadata"></video>`;
@@ -242,10 +243,10 @@ function renderRow(r) {
     if (b.replyTo) return '';
     if (b.fromAgent) { const f = byId(b.fromAgent.id); return `<div class="row"><div class="who">${f ? face(f, 's24') : ''}From ${esc(b.fromAgent.name)}</div><div class="msg text">${md(b.content)}</div></div>`; }
     const q = splitQuote(b.content);
-    return `<div class="row me"><div class="msg">${q ? `<div class="q">${esc(q.quote)}</div>${esc(q.rest)}` : esc(b.content)}</div></div>`;
+    const bubble = b.content ? `<div class="msg">${q ? `<div class="q">${esc(q.quote)}</div>${esc(q.rest)}` : esc(b.content)}</div>` : '';
+    return `<div class="row me">${bubble}${b.waiting && isLive(cur) ? `<div class="waitnote">${esc(a?.name || 'The Bot')} reads this when its current step ends</div>` : ''}</div>`;
   }
-  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${md(b.content) || (b.isStreaming ? '' : '')}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
-  if (b.kind === 'user-attachment') return `<div class="row me">${attachment(b.file_path, b.name)}</div>`;
+  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}${b.aside ? `<div class="who">Quick answer while ${esc(a?.name || 'it')} works</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${md(b.content) || (b.isStreaming ? '' : '')}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
   if (b.kind === 'send-message') {
     const m = b.message || {};
     if (m.type === 'auto-review-approval' && m.approval?.status && m.approval.status !== 'pending') {
@@ -258,20 +259,133 @@ function renderRow(r) {
     if (m.type === 'attachment') return `<div class="row">${who}${attachment(m.url, m.name)}${m.alt && m.alt !== m.name ? `<div class="notice" style="text-align:left;padding-left:4px">${esc(m.alt)}</div>` : ''}</div>`;
     return '';
   }
+  if (b.kind === 'notice' && b.stall && isLive(cur) && r.id === lastStall()) return `<div class="notice">${esc(b.text || '')}<div class="acts stallacts"><button class="btn" data-act="stall-ask">What's happening?</button><button class="btn" data-act="stop-step">Stop this step</button><button class="btn red" data-act="stop-job">Stop the job</button></div></div>`;
   if (b.kind === 'notice' || b.text) return `<div class="notice">${esc(b.text || '')}</div>`;
   return '';
 }
 
-function toolHtml(list) {
-  const id = list[0].id, open = openTools.has(id), running = list.some(r => r.b.status === 'pending');
-  const last = list[list.length - 1].b, failed = list.filter(r => r.b.status === 'failed').length;
-  const label = running ? `<b>${esc(last.name)}</b><span class="d">${esc(String(last.summary || '').slice(0, 90))}</span><span class="spin"></span>`
-    : `<b>Used ${list.length} tool${list.length > 1 ? 's' : ''}</b><span class="d">${esc(list.map(r => r.b.name).filter((v, i, x) => x.indexOf(v) === i).slice(0, 4).join(', '))}${failed ? ` · ${failed} failed` : ''}</span>`;
-  return `<div class="row tools${open ? ' open' : ''}" data-tools="${esc(id)}"><div class="chipcard sum"><span class="ic">${ICON.wrench}</span>${label}</div><div class="toollist">${list.map(r => `<div class="tool ${r.b.status || ''}${shownTool.has(r.id) ? ' show' : ''}" data-tool="${esc(r.id)}"><span class="n">${esc(r.b.name)}</span><span class="s">${esc(String(r.b.summary || '').slice(0, 140))}</span>${r.b.result ? `<pre>${esc(r.b.result)}</pre>` : ''}</div>`).join('')}</div></div>`;
+const lastStall = () => { for (let i = order.length - 1; i >= 0; i--) if (rows.get(order[i])?.b.stall) return order[i]; return null; };
+const sinceText = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`; };
+setInterval(() => document.querySelectorAll('#rows [data-since]').forEach(el => { el.textContent = sinceText(Number(el.dataset.since)); }), 1000);
+
+const SIC = {
+  read: 'M4.5 2.5h4.5l3 3v8h-7.5z M9 2.5v3h3', run: 'M2.5 3.5h11v9h-11z M5 6.5l2 1.5-2 1.5 M8.5 10h2.5', edit: 'M10.5 2.8l2.7 2.7L6 12.7H3.3V10z',
+  search: 'M7 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8z M10 10l3.2 3.2', web: 'M8 2.2a5.8 5.8 0 1 1 0 11.6A5.8 5.8 0 0 1 8 2.2z M2.4 8h11.2 M8 2.2c1.9 2 1.9 9.6 0 11.6 M8 2.2c-1.9 2-1.9 9.6 0 11.6',
+  down: 'M8 2.5v8 M4.8 7.6 8 10.8l3.2-3.2 M3 13.3h10', check: 'M3.6 8.4l2.8 2.8 6-6.4', x: 'M4.5 4.5l7 7 M11.5 4.5l-7 7',
+  test: 'M6 2.5h4 M7 2.5v4L3.6 12.3a1.1 1.1 0 0 0 1 1.7h6.8a1.1 1.1 0 0 0 1-1.7L9 6.5v-4', build: 'M2.5 5.5 8 2.5l5.5 3v5L8 13.5l-5.5-3z M2.5 5.5 8 8.5l5.5-3 M8 8.5v5',
+  talk: 'M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5A1.5 1.5 0 0 1 11.5 11H7l-3 2.5V11h.5A1.5 1.5 0 0 1 3 9.5z', plan: 'M5.5 4h7 M5.5 8h7 M5.5 12h7 M3 4h.01 M3 8h.01 M3 12h.01',
+  more: 'M4 8h.01 M8 8h.01 M12 8h.01', stop: 'M4.5 4.5h7v7h-7z', chev: 'M4.5 6.5 8 10l3.5-3.5', spark: 'M8 2.5v2.2 M8 11.3v2.2 M2.5 8h2.2 M11.3 8h2.2 M4.2 4.2l1.5 1.5 M10.3 10.3l1.5 1.5 M11.8 4.2l-1.5 1.5 M5.7 10.3l-1.5 1.5',
+};
+const sic = (k, n = 12, w = 1.6) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" aria-hidden="true"><path d="${SIC[k] || SIC.spark}" stroke="currentColor" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const TESTS = /\b(npm (run )?test|pnpm test|yarn test|jest|vitest|pytest|go test|cargo test|node --test|mocha|playwright test|rspec|phpunit)\b/;
+const DOWNLOADS = /\b(curl|wget|ollama pull|git clone|docker pull|huggingface-cli download|hf download|yt-dlp)\b/;
+const INSTALLS = /\b(npm (i|install|ci)|pnpm (i|install|add)|yarn (add|install)|brew install|pip3? install|uv (pip|add|sync)|cargo install|apt(-get)? install|gem install)\b/;
+const BUILDS = /\b(npm run build|pnpm build|yarn build|make\b|tsc\b|cargo build|go build|xcodebuild|swift build|vite build|next build|node-gyp|package-mascot|electron-packager)\b/;
+const base = f => String(f || '').split('/').filter(Boolean).pop() || '';
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+function stepKind(b) {
+  const n = b.name || '', cmd = b.detail?.cmd || (n === 'runCommand' ? b.summary : '') || '';
+  if (n === 'runCommand') return TESTS.test(cmd) ? 'test' : DOWNLOADS.test(cmd) ? 'down' : INSTALLS.test(cmd) ? 'install' : BUILDS.test(cmd) ? 'build' : 'run';
+  if (/^(editFile|writeFile|editNotebook)$/.test(n)) return 'edit';
+  if (/^(readFile)$/.test(n)) return 'read';
+  if (/^(findFiles|searchFiles)$/.test(n)) return 'search';
+  if (/^(searchWeb)$/.test(n)) return 'websearch';
+  if (/^(readWebPage)$/.test(n) || /^browser|^playwright|navigate|screenshot|click/i.test(n)) return 'web';
+  if (/^(delegateTask|messageBot|askBot)$/.test(n)) return 'talk';
+  if (/^(updatePlan|task|listTasks)$/.test(n)) return 'plan';
+  return 'other';
+}
+const KIND = {
+  test: ['test', 'testing', 'Running', 'Ran'], down: ['down', 'downloading', 'Downloading with', 'Downloaded with'], install: ['down', 'installing', 'Installing with', 'Installed with'],
+  build: ['build', 'building', 'Building with', 'Built with'], run: ['run', 'running commands', 'Running', 'Ran'], edit: ['edit', 'coding', 'Editing', 'Edited'],
+  read: ['read', 'reading', 'Reading', 'Read'], search: ['search', 'looking through files', 'Searching', 'Searched'], websearch: ['search', 'researching', 'Searching the web for', 'Searched the web for'],
+  web: ['web', 'browsing', 'On', 'Visited'], talk: ['talk', 'checking with a Bot', 'Asking', 'Asked'], plan: ['plan', 'planning', 'Updating the plan', 'Updated the plan'], other: ['spark', 'working', '', ''],
+};
+const human = n => String(n || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).toLowerCase().replace(/^./, c => c.toUpperCase());
+function stepText(b, now) {
+  const k = stepKind(b), [, , ing, ed] = KIND[k], verb = now ? ing : ed, d = b.detail || {};
+  const code = t => `<code>${esc(String(t).slice(0, 90))}</code>`;
+  if (/^(test|down|install|build|run)$/.test(k)) return `${verb} ${code(String(d.cmd || b.summary || '').split('\n')[0])}`;
+  if (k === 'edit' || k === 'read') return `${verb} ${code(base(d.file || b.summary))}`;
+  if (k === 'websearch') return `${verb} “${esc(String(d.query || b.summary).slice(0, 80))}”`;
+  if (k === 'web') return `${verb} ${esc(hostOf(d.url || b.summary) || human(b.name))}${(d.url || b.summary) && !hostOf(d.url || b.summary) ? ` <span class="dim">${esc(String(b.summary).slice(0, 60))}</span>` : ''}`;
+  if (k === 'search') return `${verb} for ${code(d.query || b.summary)}`;
+  if (k === 'plan') return verb;
+  return `${esc(human(b.name))}${b.summary ? ` <span class="dim">${esc(String(b.summary).slice(0, 80))}</span>` : ''}`;
+}
+const durText = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`; };
+function testCounts(t) {
+  t = String(t || ''); let p = 0, f = 0, m;
+  if ((m = t.match(/Tests:\s+(?:(\d+) failed, )?(?:\d+ skipped, )?(\d+) passed/))) { f = +(m[1] || 0); p = +m[2]; }
+  else {
+    if ((m = t.match(/# pass\s+(\d+)/))) p = +m[1]; if ((m = t.match(/# fail\s+(\d+)/))) f = +m[1];
+    if (!p && (m = t.match(/(\d+)\s+(passed|passing)\b/i))) p = +m[1]; if (!f && (m = t.match(/(\d+)\s+(failed|failing)\b/i))) f = +m[1];
+  }
+  if (!p && !f) return null;
+  const names = [...t.matchAll(/(?:✗|✕|×|✖|FAIL|not ok \d+ -)\s+(.{4,90})/g)].map(x => x[1].trim()).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3);
+  return { p, f, names };
+}
+function testHtml(c, fresh) {
+  const total = c.p + c.f, n = Math.min(total, 160), fails = Math.max(c.f ? 1 : 0, Math.round(c.f / total * n));
+  const at = new Set(Array.from({ length: fails }, (_, i) => Math.floor((i + .5) * n / fails)));
+  const cells = Array.from({ length: n }, (_, i) => `<i class="${at.has(i) ? 'f' : 'p'}" style="--i:${i}"></i>`).join('');
+  return `<div class="wtest"><div class="wline"><b${fresh ? ` class="count" style="--to:${total}"` : ''}>${fresh ? '' : total}</b><span>tests</span><span class="sep">·</span><span class="ok">${c.p} passed</span>${c.f ? `<span class="sep">·</span><span class="bad">${c.f} failed</span>` : ''}</div><div class="wstrip">${cells}</div>${c.names.length ? `<div class="wfails">${c.names.map(x => `<div>${sic('x', 10, 1.8)}${esc(x)}</div>`).join('')}</div>` : ''}</div>`;
+}
+function diffHtml(b) {
+  const e = b.detail?.edit; if (!e) return '';
+  const lines = (t, cls) => String(t || '').split('\n').filter((l, i, a) => l.trim() || i < a.length - 1).slice(0, cls === 'del' ? 3 : 5).map((l, i) => `<div class="${cls}" style="--i:${i}"><i>${cls === 'del' ? '−' : '+'}</i>${esc(l.slice(0, 110)) || ' '}</div>`).join('');
+  return `<div class="wcode"><div class="wtab">${sic('read', 11)}${esc(base(b.detail.file))}${e.more ? `<span class="dim">and ${e.more} more change${e.more > 1 ? 's' : ''}</span>` : ''}</div><pre>${lines(e.old, 'del')}${lines(e.new, 'add')}</pre></div>`;
+}
+let liveRead = null, livePoll = 0, liveFor = '';
+const fmtRate = b => b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB/s` : b >= 1e3 ? `${Math.round(b / 1e3)} KB/s` : `${b} B/s`;
+function readHtml() {
+  const r = liveRead; if (!r?.running) return '<span class="dim">Checking…</span>';
+  const quiet = Date.now() - (r.lastActAt || Date.now()), moving = r.cpu >= 5 || r.netBps > 200_000 || quiet < 60_000;
+  const bits = [r.netBps > 200_000 ? `<span class="v">${fmtRate(r.netBps)}</span> down on this Mac` : '', r.cpu >= 1 ? `processor <span class="v">${r.cpu}%</span>` : 'processor idle',
+    r.commands?.length ? `${r.commands.length} command${r.commands.length > 1 ? 's' : ''} running` : ''].filter(Boolean);
+  return `${bits.join('<span class="sep">·</span>')}<span class="health ${moving ? 'go' : 'quiet'}"><i></i>${moving ? 'moving' : `quiet for ${durText(quiet)}`}</span>`;
+}
+function pollLive() {
+  clearTimeout(livePoll);
+  const pendingNow = isLive(cur) && view === 'chat' && order.some(k => rows.get(k)?.b.kind === 'tool-call' && rows.get(k)?.b.status === 'pending');
+  if (!pendingNow) { liveRead = null; liveFor = ''; return; }
+  const agentId = cur;
+  api('live', { agentId }).then(r => { if (cur !== agentId) return; liveRead = r; liveFor = agentId; document.querySelectorAll('#rows .wread').forEach(el => el.innerHTML = readHtml()); }).catch(() => {}).finally(() => { if (cur === agentId) livePoll = setTimeout(pollLive, 2000); });
+}
+const seenSteps = new Set();
+function stepRow(r, list, i, live) {
+  const b = r.b, now = b.status === 'pending' && live, failed = b.status === 'failed', stale = b.status === 'pending' && !live, k = stepKind(b);
+  const next = list[i + 1]?.b.timestampMs, took = b.doneMs ? b.doneMs - b.timestampMs : next ? next - b.timestampMs : 0;
+  const isNew = live && !seenSteps.has(r.id); seenSteps.add(r.id);
+  const cls = now ? 'now' : failed ? 'bad' : stale ? 'off' : 'ok', icon = now || stale ? KIND[k][0] : failed ? 'x' : 'check';
+  const d = now ? `<span class="d" data-since="${b.timestampMs || Date.now()}">${durText(Date.now() - (b.timestampMs || Date.now()))}</span>` : `<span class="d">${took ? durText(took) : ''}</span>`;
+  return `<div class="ws ${cls}${isNew ? ' new' : ''}${shownTool.has(r.id) ? ' show' : ''}" data-tool="${esc(r.id)}"><span class="i">${sic(icon)}</span><span class="t n">${stepText(b, now)}</span>${d}</div>${shownTool.has(r.id) && b.result ? `<pre class="wres">${esc(b.result)}</pre>` : ''}`;
+}
+function toolHtml(list, live) {
+  const id = list[0].id, open = openTools.has(id), a = byId(cur);
+  const pend = list.find(r => r.b.status === 'pending'), lastB = (pend || list[list.length - 1]).b, k = stepKind(lastB);
+  const failed = list.filter(r => r.b.status === 'failed').length, t0 = list[0].b.timestampMs || 0;
+  const tEnd = Math.max(...list.map(r => r.b.doneMs || r.b.timestampMs || 0));
+  if (!live) {
+    const names = list.map(r => KIND[stepKind(r.b)][1]).filter((v, i, x) => x.indexOf(v) === i).slice(0, 3).join(', ');
+    return `<div class="row work done${open ? ' open' : ''}" data-tools="${esc(id)}"><div class="wdone sum"><span class="ck${failed ? ' some' : ''}">${sic(failed ? 'x' : 'check', 11, 2)}</span><b>${list.length} step${list.length > 1 ? 's' : ''}</b><span class="dim">${tEnd > t0 ? durText(tEnd - t0) + ' · ' : ''}${esc(names)}${failed ? ` · ${failed} failed` : ''}</span><span class="chev">${sic('chev', 12)}</span></div>${open ? `<div class="wsteps">${list.map((r, i) => stepRow(r, list, i, false)).join('')}</div>` : ''}</div>`;
+  }
+  const SHOW = 3, hidden = open ? 0 : Math.max(0, list.length - SHOW);
+  const shown = list.slice(hidden);
+  const lastEdit = [...list].reverse().find(r => r.b.detail?.edit && (r.b.status === 'pending' || !pend));
+  const lastTest = [...list].reverse().find(r => stepKind(r.b) === 'test' && r.b.status !== 'pending');
+  const counts = lastTest && testCounts(lastTest.b.result);
+  const freshTest = counts && !seenSteps.has('t:' + lastTest.id); if (counts) seenSteps.add('t:' + lastTest.id);
+  const extra = (pend ? `<div class="wlive"><div class="wread">${readHtml()}</div>${pend && lastEdit === pend ? diffHtml(pend.b) : ''}</div>` : '')
+    + (!pend && lastEdit ? `<div class="wlive">${diffHtml(lastEdit.b)}</div>` : '') + (counts ? `<div class="wlive">${testHtml(counts, freshTest)}</div>` : '');
+  const since = pend?.b.timestampMs;
+  const head = `<div class="wh">${face(a, 's24')}<h3>${esc(a?.name || 'The Bot')} is <span class="wv">${esc(KIND[k][1])}</span></h3><span class="tm">${since ? `step <b data-since="${since}">${durText(Date.now() - since)}</b> · ` : ''}${t0 ? `<span data-since="${t0}">${durText(Date.now() - t0)}</span>` : ''}</span></div>`;
+  const acts = pend ? `<div class="wnext"><button class="wbtn" data-act="stall-ask">${sic('talk', 11)}What's happening?</button><button class="wbtn" data-act="stop-step">${sic('stop', 10)}Stop step</button></div>` : '';
+  return `<div class="row work live" data-tools="${esc(id)}">${head}<div class="wsteps">${hidden ? `<div class="ws more sum"><span class="i">${sic('more', 12, 2.2)}</span><span class="t">${hidden} earlier step${hidden > 1 ? 's' : ''}</span><span class="d"></span></div>` : ''}${shown.map((r, i) => stepRow(r, list, i + hidden, true)).join('')}</div>${extra}${acts}</div>`;
 }
 
-function patchRows(parts) {
-  const box = $('rows'), have = new Map();
+function patchRows(parts, box = $('rows')) {
+  const have = new Map();
   for (const el of [...box.children]) if (el._k) have.set(el._k, el); else el.remove();
   let at = box.firstChild;
   for (const [k, html] of parts) {
@@ -345,18 +459,22 @@ function renderChat() {
     return;
   }
   wantFollow(lastReplyId());
-  const parts = []; let group = [], lastT = 0;
-  const flush = () => { if (group.length) { parts.push(['t:' + group[0].id, toolHtml(group)]); group = []; } };
+  const parts = []; let group = [], files = [], lastT = 0;
+  const flush = live => { if (group.length) { parts.push(['t:' + group[0].id, toolHtml(group, !!live)]); group = []; } };
+  const flushFiles = () => { if (files.length) { parts.push(['f:' + files[0].id, sentFiles(files)]); files = []; } };
   if (more) parts.push(['older', `<div class="notice"><button class="btn" data-act="older">Show earlier messages</button></div>`]);
   for (const k of order) {
     const r = rows.get(k), t = r.b.timestampMs || 0;
     if (t && t - lastT > 45 * 60000 && r.b.kind !== 'tool-call') { flush(); parts.push(['s:' + k, `<div class="stamp">${when(t)}</div>`]); }
     if (t) lastT = t;
+    if (r.b.kind === 'user-attachment') { flush(); files.push(r); continue; }
+    flushFiles();
     if (r.b.kind === 'tool-call') { group.push(r); continue; }
     flush(); parts.push(['r:' + k, renderRow(r)]);
   }
-  flush();
-  if (isLive(cur) && !rows.get(order[order.length - 1])?.b.isStreaming && !group.length) parts.push(['thinking', `<div class="row"><div class="chipcard" style="width:auto;min-height:40px"><span class="spin"></span><span class="d">Thinking</span></div></div>`]);
+  flushFiles();
+  flush(isLive(cur));
+  if (isLive(cur) && !rows.get(order[order.length - 1])?.b.isStreaming && !group.length && !order.some(k => rows.get(k)?.b.status === 'pending' && rows.get(k)?.b.kind === 'tool-call')) parts.push(['thinking', `<div class="row"><div class="chipcard" style="width:auto;min-height:40px"><span class="spin"></span><span class="d">Thinking</span></div></div>`]);
   const focusEl = document.activeElement, focusForm = focusEl?.closest?.('form'), focusKey = focusForm && (focusForm.dataset.form || focusForm.dataset.secret), focusName = focusEl?.name;
   const formVals = {};
   document.querySelectorAll('#rows form').forEach(f => { formVals[f.dataset.form || f.dataset.secret] = Object.fromEntries([...f.elements].filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? e.checked : e.value])); });
@@ -367,6 +485,7 @@ function renderChat() {
   if (focusKey && focusName) document.querySelector(`#rows form[data-form="${focusKey}"], #rows form[data-secret="${focusKey}"]`)?.elements[focusName]?.focus();
   if (stick) chat.scrollTop = chat.scrollHeight;
   if (find.open) findRun(false);
+  if (!livePoll || liveFor !== cur) pollLive();
 }
 
 function renderTop() {
@@ -398,7 +517,7 @@ function renderList() {
   const item = a => {
     const dot = isLive(a.id) ? 'work' : S.handoffs[a.id] ? 'need' : unseen.has(a.id) ? 'new' : '';
     const sub = isLive(a.id) ? 'Working…' : drafts[a.id] ? 'Draft: ' + drafts[a.id].slice(0, 30) : '';
-    return `<div class="item${a.id === cur && view === 'chat' ? ' on' : ''}" data-agent="${a.id}">${face(a, '', dot)}<div class="nm"><b>${esc(a.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></div>`;
+    return `<div class="item${a.id === cur && view === 'chat' ? ' on' : ''}" data-agent="${a.id}">${face(a, '', dot)}<div class="nm"><b>${esc(a.name)}</b>${sub ? `<small${isLive(a.id) ? ' class="busy"' : ''}>${esc(sub)}</small>` : ''}</div></div>`;
   };
   const nav = (k, icon, label, extra = '') => `<div class="item nav${view === k ? ' on' : ''}" data-page="${k}"><span class="ic">${icon}</span><div class="nm">${label}</div>${extra}</div>`;
   if (searchHits) {
@@ -481,23 +600,17 @@ async function send() {
 async function sendNow() {
   const box = $('input'), text = box.value.trim();
   if (!text && !pending.length) { if (isLive(cur)) await api('interrupt', { agentId: cur }).catch(e => toast(e.message)); return; }
-  if (pending.some(p => !p.path && !p.spot && !p.quote)) return toast('Wait for the files to finish uploading');
+  if (pending.some(uploading)) return toast('Your files are still being added. Send again in a moment.');
   const attachments = pending.filter(p => p.path).map(p => ({ path: p.path, name: p.name }));
   const spots = pending.filter(p => p.spot).map(p => spotName(p.spot));
   Dictate.sent(text);
-  const sentPending = pending;
+  const sentPending = pending, quote = pending.find(p => p.quote)?.quote;
   box.value = ''; pending = []; delete drafts[cur]; saveDraft(); drawChips(); grow(); renderComposer();
-  const quote = pending.find(p => p.quote)?.quote;
   const said = spots.length ? `${text}${text ? '\n\n' : ''}(Pointing at ${spots.join('; ')})` : text;
   const full = quote ? `> ${quote.who}: ${quote.text}\n\n${said}` : said;
-  try { await api('send', { agentId: cur, text: full, attachments }); } catch (e) { toast(e.message); box.value = text; pending = sentPending; drawChips(); renderComposer(); }
+  try { await api('send', { agentId: cur, text: full, attachments }); forget(sentPending); } catch (e) { toast(e.message); box.value = text; pending = sentPending; drawChips(); renderComposer(); }
 }
 const spotName = s => `${s.label ? `${s.role ? s.role.toLowerCase() + ' ' : ''}“${s.label}”` : s.role ? s.role.toLowerCase() : 'this'} in ${s.app}`;
-function drawChips() { $('chips').innerHTML = pending.map((p, i) => p.quote
-  ? `<span class="chip quote" title="${esc(p.quote.text)}">${ICON.reply}<span>Replying to <b>${esc(p.quote.who)}</b> ${esc(p.quote.text)}</span><button data-unchip="${i}" aria-label="Stop replying">×</button></span>`
-  : p.spot
-  ? `<span class="chip spot" title="${esc(spotName(p.spot))}">${p.spot.icon ? `<img src="${esc(p.spot.icon)}" alt="">` : ''}<span><b>${esc(p.spot.app)}</b> ${esc(p.spot.label || p.spot.role || '')}</span><button data-unchip="${i}" aria-label="Remove">×</button></span>`
-  : `<span class="chip${p.path ? '' : ' up'}"><span>${esc(p.name)}</span><button data-unchip="${i}" aria-label="Remove">×</button></span>`).join(''); }
 async function pointAt() {
   closeMenu();
   try {
@@ -505,17 +618,6 @@ async function pointAt() {
     if (s.cancelled) return;
     pending.push({ spot: { app: s.app, role: s.role, label: s.label, icon: s.icon } }); drawChips(); renderComposer(); $('input').focus();
   } catch (e) { toast(e.message); }
-}
-async function addFiles(files) {
-  for (const f of files) {
-    const item = { name: f.name || 'pasted.png' }; pending.push(item); drawChips(); renderComposer();
-    try {
-      const b = await api('upload-begin', { agentId: cur, name: item.name, size: f.size });
-      const r = await fetch(b.url, { method: 'PUT', body: f }); if (!r.ok) throw new Error('Upload failed');
-      Object.assign(item, await api('upload-done', { token: b.token }));
-    } catch (e) { pending = pending.filter(p => p !== item); toast(e.message); }
-    drawChips(); renderComposer();
-  }
 }
 const grow = () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(220, t.scrollHeight) + 'px'; };
 
@@ -771,7 +873,7 @@ function meMenu(anchor) {
 }
 
 function modal(html) { const m = $('modal'); m.innerHTML = html; m.classList.add('show'); return m; }
-const closeModal = () => $('modal').classList.remove('show', 'dim');
+const closeModal = () => { $('modal').classList.remove('show', 'dim'); leaveLook(); };
 function facePicker(sel) {
   return `<div class="shapes">${SHAPES.map(k => `<button type="button" class="sh-opt${sel.shape === k ? ' on' : ''}" data-shape="${k}">${blob({ id: 'pick', shape: k, color: sel.color }, 'p' + faceN++)}</button>`).join('')}</div>
     <div class="colors">${Object.entries(COLORS).map(([k, v]) => `<button type="button" class="co-opt${sel.color === k ? ' on' : ''}" data-pick-color="${k}" style="background:${v}" title="${k}"></button>`).join('')}</div>`;
@@ -853,19 +955,19 @@ addEventListener('message', e => {
 
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-quote],[data-find],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-task-done],[data-routine],[data-routine-run],[data-pref],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
-  if (!e.target.closest('#menu') && !e.target.closest('#identBtn') && !e.target.closest('#modelBtn')) closeMenu();
+  if (!e.target.closest('#menu, #identBtn, #modelBtn, #attach')) closeMenu();
   if (!t) { if (e.target.id === 'modal') closeModal(); return; }
   if (t.closest('#menu')) closeMenu();
   const row = t.closest('[data-row]')?.dataset.row;
   try {
     if (t.id === 'identBtn') return $('menu').classList.contains('show') ? closeMenu() : identMenu(t);
-    if (t.matches('img.img')) { modal(`<img src="${t.src}">`); return; }
+    if (t.matches('img.img')) { return look(t.src, 'image', t.alt); }
     if (t.matches('.copy')) { navigator.clipboard.writeText(t.parentElement.querySelector('code').innerText); t.textContent = 'Copied'; return; }
     if (t.matches('.path')) { try { await api('reveal', { path: t.dataset.path, agentId: cur, open: !(e.metaKey || e.ctrlKey) }); } catch (er) { toast(er.message); } return; }
     if (t.dataset.agent) { if (searchHits) endSearch(); return openAgent(t.dataset.agent); }
     if (t.dataset.openAgent) return openAgent(t.dataset.openAgent);
     if (t.dataset.sug) { $('input').value = t.dataset.sug === INTERVIEW_SUG ? INTERVIEW : t.dataset.sug; grow(); return send(); }
-    if (t.dataset.unchip) { pending.splice(+t.dataset.unchip, 1); drawChips(); renderComposer(); return; }
+    if (t.dataset.unchip) { return removeChip(+t.dataset.unchip); }
     if (t.dataset.tab) return openSide(t.dataset.tab);
     if (t.dataset.side) { if (view !== 'chat') await openAgent(cur || S.main); return sideMode === t.dataset.side ? closeSide() : openSide(t.dataset.side); }
     if (t.dataset.page) return openPage(t.dataset.page, { agentId: t.dataset.for });
@@ -875,14 +977,15 @@ document.addEventListener('click', async e => {
     if (t.dataset.set) return openSettings(t.dataset.set);
     if (t.dataset.pref) { const on = !t.classList.contains('on'); PREF.set(t.dataset.pref, on ? '1' : '0'); t.classList.toggle('on', on); applyPrefs(); return; }
     if (t.dataset.model !== undefined) { model = await api('model', { agentId: cur, model: t.dataset.model }); renderComposer(); toast('Brain set for ' + byId(cur).name); return; }
-    if (t.matches('[data-tools] .sum')) { const box = t.closest('[data-tools]'), id = box.dataset.tools; openTools.has(id) ? openTools.delete(id) : openTools.add(id); box.classList.toggle('open'); return; }
-    if (t.matches('[data-tool] .n')) { const id = t.parentElement.dataset.tool; shownTool.has(id) ? shownTool.delete(id) : shownTool.add(id); t.parentElement.classList.toggle('show'); return; }
+    if (t.matches('[data-tools] .sum, [data-tools] .sum *')) { const box = t.closest('[data-tools]'), id = box.dataset.tools; openTools.has(id) ? openTools.delete(id) : openTools.add(id); box.classList.toggle('open'); if (box.classList.contains('work')) renderChat(); return; }
+    if (t.matches('[data-tool] .n')) { const id = t.parentElement.dataset.tool; shownTool.has(id) ? shownTool.delete(id) : shownTool.add(id); t.parentElement.classList.toggle('show'); if (t.closest('.work')) renderChat(); return; }
     if (t.dataset.taskDone) { await api('task-done', { agentId: t.dataset.agentId, taskId: t.dataset.taskDone }); return openPage('tasks'); }
     if (t.dataset.routine) { await api('routine-toggle', { id: t.dataset.routine, on: t.dataset.on !== '1' }); return openPage('routines'); }
     if (t.dataset.routineRun) { await api('routine-run', { id: t.dataset.routineRun }); toast('Started'); return; }
         const act = t.dataset.act;
     if (act === 'close') return closeModal();
     if (act === 'add-files') { closeMenu(); return $('file').click(); }
+    if (act === 'add-folder') return pickFolders();
     if (act === 'bg-add') return bgAdd({ text: $('bgText').value });
     if (act === 'bg-file') return bgFile();
     if (act === 'bg-remove') { await api('background-remove', { agentId: cur, id: t.dataset.bg }).catch(e => toast(e.message)); return drawBackground(byId(cur)); }
@@ -894,6 +997,9 @@ document.addEventListener('click', async e => {
     if (act === 'check-update') { t.disabled = true; t.textContent = 'Checking…'; upd = await post('/brok/update/check', {}).catch(() => upd); await loadUpdate(); return openSettings('general'); }
     if (act === 'mobile') { closeMenu(); return toast('Brok for your phone is coming soon'); }
     if (act === 'older') return older();
+    if (act === 'stop-step') { t.disabled = true; const r = await api('stop-step', { agentId: cur }).catch(e => ({ error: e.message })); if (r.error) { t.disabled = false; toast(r.error); } return; }
+    if (act === 'stop-job') { await api('interrupt', { agentId: cur }).catch(e => toast(e.message)); return; }
+    if (act === 'stall-ask') { $('input').value = "What's happening right now?"; grow(); return send(); }
     if (act === 'new-room') return newRoom();
     if (act === 'computer' || act === 'takeover') return openTakeover(cur);
     if (act === 'takeover-end') return endTakeover();
@@ -939,19 +1045,14 @@ $('newBtn').onclick = newBot;
 $('meBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : meMenu($('meBtn')); };
 $('connectBtn').onclick = () => openSettings('/brok/plugins-page');
 $('send').onclick = send;
-$('attach').onclick = e => dictating() ? Dictate.cancel() : popMenu(e.currentTarget, `<button data-act="add-files">${ICON.file}Add files</button><button data-act="point-at">${ICON.point}Point at something</button><button data-act="grab-area">${ICON.area}Show part of the screen</button>`);
+$('attach').onclick = e => dictating() ? Dictate.cancel() : $('menu').classList.contains('show') ? closeMenu() : popMenu(e.currentTarget, `<button data-act="add-files">${ICON.file}Add files</button>${window.brokWindow ? `<button data-act="add-folder">${ICON.folder}Add a folder</button>` : ''}<button data-act="point-at">${ICON.point}Point at something</button><button data-act="grab-area">${ICON.area}Show part of the screen</button>`);
 $('modelBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : modelMenu($('modelBtn')); };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('sideClose').onclick = closeSide;
 $('sideWide').onclick = () => $('side').classList.toggle('wide');
 $('input').addEventListener('input', () => { grow(); renderComposer(); clearTimeout(saveDraft.t); saveDraft.t = setTimeout(() => { saveDraft(); renderList(); }, 600); });
 $('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (!prefOn('cmdEnter', false) || e.metaKey || e.ctrlKey)) { e.preventDefault(); if ($('input').value.trim() || pending.length) send(); } });
-$('input').addEventListener('paste', e => { const files = [...(e.clipboardData?.files || [])]; if (files.length) { e.preventDefault(); addFiles(files); } });
-let dragN = 0;
-addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files') && view === 'chat') { dragN++; $('drop').classList.add('show'); } });
-addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').classList.remove('show'); } });
-addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('drop').classList.remove('show'); if (view === 'chat' && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+$('input').addEventListener('paste', e => { if (e.clipboardData?.files.length && takeTransfer(e.clipboardData)) e.preventDefault(); });
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && TO.id) return;
   if (e.key === 'Escape' && find.open && e.target.closest?.('#findbar')) return closeFind();

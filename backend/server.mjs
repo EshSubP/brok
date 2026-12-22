@@ -45,7 +45,7 @@ async function brokRoute(req, res, p, body) {
   const isPost = req.method === 'POST' && (req.headers['content-type'] || '').includes('application/json');
   const input = isPost ? JSON.parse(body.toString() || '{}') : {};
   try {
-    if (p === '/brok/app' || p.startsWith('/brok/app/') || ['/brok/app.js', '/brok/faces.js', '/brok/voice.js', '/brok/dictate.js', '/brok/speaker.js'].includes(p)) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
+    if (p === '/brok/app' || p.startsWith('/brok/app/') || ['/brok/app.js', '/brok/faces.js', '/brok/voice.js', '/brok/dictate.js', '/brok/attach.js', '/brok/speaker.js', '/brok/ctxmenu.js', '/brok/rightclick.js'].includes(p)) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
     if (p === '/brok/status') return json({ ...C.status(), box: await (await import('./box.mjs')).info() });
     if (p === '/brok/setup') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./setup.html', import.meta.url))); }
     if (p === '/brok/dropdown.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./dropdown.js', import.meta.url))); }
@@ -72,6 +72,9 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/permissions/open' && req.method === 'POST') { const { mascotPost } = await import('./mascotlink.mjs'); await mascotPost('/permissions/open?kind=' + encodeURIComponent(String(input?.kind || '')), {}).catch(() => {}); return json({ ok: true }); }
     if (p === '/brok/plugins-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./plugins.html', import.meta.url))); }
     if (p === '/brok/day-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./day.html', import.meta.url))); }
+    if (p === '/brok/day/icon') { const f = await (await import('./appicons.mjs')).icon(new URL(req.url, 'http://x').searchParams.get('k'));
+      if (!f) { res.writeHead(404, { 'cache-control': 'max-age=600' }); return res.end(); }
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400' }); return res.end(fs.readFileSync(f)); }
     if (p === '/brok/usage-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./usage.html', import.meta.url))); }
     if (p === '/brok/usage-data') { const U = await import('./usage.mjs'); const { db } = await import('./store.mjs');
       const days = [7, 30, 90].includes(Number(new URL(req.url, 'http://x').searchParams.get('days'))) ? Number(new URL(req.url, 'http://x').searchParams.get('days')) : 30;

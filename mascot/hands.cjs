@@ -19,6 +19,15 @@ const cutShort = (r, what) => (r.cut ? { error: `${what}. ${BUSY}`, cut: true } 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 15000 }, (e, out, err) => resolve({ ok: !e, text: String(err || out || '').trim() })));
 
+function keepClipboard() {
+  const formats = clipboard.availableFormats();
+  if (formats.includes('public.file-url')) { const buf = clipboard.readBuffer('public.file-url'); return () => clipboard.writeBuffer('public.file-url', buf); }
+  const image = clipboard.readImage(), saved = { text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF() };
+  if (!image.isEmpty()) saved.image = image;
+  for (const k of Object.keys(saved)) if (!saved[k]) delete saved[k];
+  return () => (Object.keys(saved).length ? clipboard.write(saved) : clipboard.clear());
+}
+
 module.exports = function createHands({ brokkit, selfIds, lastOther, show, mark, panelRect, card: putCard, pointing = () => null }) {
   const call = async (op, args = {}) => JSON.parse(await brokkit.callAsync(op, JSON.stringify(args)));
   const callNow = (op, args = {}) => JSON.parse(brokkit.call(op, JSON.stringify(args)));
@@ -230,14 +239,6 @@ module.exports = function createHands({ brokkit, selfIds, lastOther, show, mark,
     return { ok: true };
   }
 
-  function keepClipboard() {
-    const formats = clipboard.availableFormats();
-    if (formats.includes('public.file-url')) { const buf = clipboard.readBuffer('public.file-url'); return () => clipboard.writeBuffer('public.file-url', buf); }
-    const image = clipboard.readImage(), saved = { text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF() };
-    if (!image.isEmpty()) saved.image = image;
-    for (const k of Object.keys(saved)) if (!saved[k]) delete saved[k];
-    return () => (Object.keys(saved).length ? clipboard.write(saved) : clipboard.clear());
-  }
   async function paste({ text, html }) {
     const restore = keepClipboard();
     if (html) clipboard.write({ text, html }); else clipboard.writeText(text);
@@ -385,3 +386,4 @@ module.exports = function createHands({ brokkit, selfIds, lastOther, show, mark,
   return { run: async (op, args) => { job.lastCall = Date.now(); return ops[op] ? ops[op](args || {}) : { error: 'Unknown operation.' }; } };
 };
 module.exports.OFF_LIMITS = OFF_LIMITS;
+module.exports.keepClipboard = keepClipboard;

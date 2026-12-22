@@ -71,17 +71,19 @@ function snippetFor(raw, snippets) {
   return hit ? snippets[hit] : null;
 }
 
-async function ask(system, user, ms) {
+async function ask(system, user, ms, most = 2048) {
   const c = C.get(), p = prov(c), signal = AbortSignal.timeout(ms);
   if (p.anthropic) {
     const r = await fetch(p.base + '/messages', { method: 'POST', signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
-      body: JSON.stringify({ model: c.apiModel, max_tokens: 2048, ...(/haiku-[5-9]/.test(c.apiModel) ? { thinking: { type: 'disabled' } } : {}), system, messages: [{ role: 'user', content: user }] }) });
+      body: JSON.stringify({ model: c.apiModel, max_tokens: most, ...(/haiku-[5-9]/.test(c.apiModel) ? { thinking: { type: 'disabled' } } : {}), system, messages: [{ role: 'user', content: user }] }) });
     const j = await r.json();
+    if (j.stop_reason === 'max_tokens') return null;
     return unwrap((j.content ?? []).map((b) => b.text ?? '').join('')) || null;
   }
   const r = await fetch(p.base + '/chat/completions', { method: 'POST', signal, headers: { ...hdrs(p, c.apiKey), 'content-type': 'application/json' },
     body: JSON.stringify({ model: c.apiModel, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }) });
   const j = await r.json();
+  if (j.choices?.[0]?.finish_reason === 'length') return null;
   return unwrap(j.choices?.[0]?.message?.content) || null;
 }
 
@@ -111,7 +113,7 @@ export async function command({ instruction, selected, app, title, before }) {
   const dict = readDict();
   const user = tag('app', app || 'unknown') + tag('window', title) + tag('words', dict.words.join(', ')) + tag('context', selected ? '' : before)
     + tag('selected', selected) + tag('instruction', ins);
-  return { text: await ask(COMMAND, user, 20000) };
+  return { text: await ask(COMMAND, user, 25000, 6000) };
 }
 
 const TRANSLATE = `You translate chat messages for someone who reads English. You get <messages> as JSON, each with an id and text. Translate each one into natural, casual English that keeps the tone, slang and emoji. Keep names as they are. If a message is already English, return it unchanged. Reply with only JSON: {"language": "<the main language of the messages, in English, for example Chinese>", "items": [{"id": "...", "en": "..."}]}. Never use em dashes or en dashes.`;
