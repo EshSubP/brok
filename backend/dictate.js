@@ -1,5 +1,5 @@
 window.Dictate = (() => {
-  const BARS = 5, PAUSE_MS = 350, SETTLE_ANIMATION_MS = 260, POLISH_WAIT_MS = 8500;
+  const BARS = 5, PAUSE_MS = 350, SETTLE_ANIMATION_MS = 260, POLISH_WAIT_MS = 8500, NOTICE_S = 3;
   const LIMITS = { silenceMs: 30_000, emptyMs: 12_000, maxMs: 180_000 };
   const box = $('input'), ghost = $('ghost'), frame = box.closest('.frame'), micBtn = $('mic'), say = $('voiceSay');
   const bars = [...micBtn.querySelectorAll('.bars i')];
@@ -83,16 +83,16 @@ window.Dictate = (() => {
         onText: ({ text, shown, partial }) => { if (me !== run || state !== 'listening') return; write(shown); paint(shown, { partial }); ghost.scrollTop = box.scrollTop; guessPolish(text); } });
       if (me !== run) return made.cancel();
       recorder = made;
-      finishing = made.done.then(text => finish(me, text), () => { if (me === run) { write(''); clearGhost(); reset(); toast('Could not hear that. Check your voice setup in Settings'); } });
-    } catch {
+      finishing = made.done.then(text => finish(me, text), e => { if (me === run) { write(''); clearGhost(); reset(); toast(e.message); } });
+    } catch (e) {
       if (me !== run) return;
-      clearGhost(); reset(); toast('Brok needs microphone access for voice');
+      clearGhost(); reset(); toast(e.message);
     }
   }
 
   async function finish(me, heard) {
     if (me !== run) return;
-    if (!heard) { write(''); clearGhost(); reset(); box.focus(); return; }
+    if (!heard) { if (recorder.seconds() > NOTICE_S) toast(`Brok heard nothing from ${recorder.name}. Check it in Settings, Voice.`); write(''); clearGhost(); reset(); box.focus(); return; }
     const shown = recorder ? recorder.look(heard) : heard;
     write(shown); paint(shown); setState('polishing');
     const asked = await api('dictate-language', { said: heard }).catch(() => ({}));

@@ -15,7 +15,7 @@ window.BrokSettings = (() => {
   const FIND = [['Your name', 'general'], ['Spelling', 'general'], ['Send with command and return', 'general'], ['Updates and version', 'general'], ['Let Brok get to know you', 'general'], ['Getting started and set up', 'general'], ['Notes and Obsidian', 'general'],
     ['Model for a Bot', 'models'], ['Model for routines', 'models'], ['Ollama', 'models'], ['Download an open model', 'models'], ['LM Studio address', 'models'], ['When the plan runs out', 'models'],
     ['Deepgram key', 'keys'], ['Gemini key', 'keys'], ['OpenAI key', 'keys'], ['Claude account', 'keys'], ['Pictures and video', 'keys'], ['Weekly limit', 'usage'], ['Spending limits', 'usage'], ['Usage by Bot', 'usage'],
-    ['Notifications', 'bots'], ['Approvals', 'bots'], ['Pause a Bot', 'bots'], ['Blocked tools', 'bots'], ['Shared logins', 'bots'], ["Brok's voice", 'voice'], ['Dictation style', 'voice'], ['Sounds', 'voice'],
+    ['Notifications', 'bots'], ['Approvals', 'bots'], ['Pause a Bot', 'bots'], ['Blocked tools', 'bots'], ['Shared logins', 'bots'], ['Microphone', 'voice'], ['Speaker', 'voice'], ['Test your voice', 'voice'], ['Background noise', 'voice'], ["Brok's voice", 'voice'], ['Dictation style', 'voice'], ['Sounds', 'voice'],
     ['Permissions', 'mac'], ['Screen recording', 'mac'], ['Bot computers', 'mac'], ['Bots at the same time', 'mac'], ['Speed on this Mac', 'mac'], ['Rules for using my Mac', 'mac'], ['Restore a backup', 'backup'], ['Move in from ChatGPT', 'backup'], ['MCP servers', 'plugins'], ['Bot API and team key', 'plugins'], ['Share my team', 'plugins']];
   const OLD = { '/brok/setup': 'models', '/brok/setup?view=accounts': 'keys', '/brok/bots-page': 'bots', '/brok/usage-page': 'usage', '/brok/backup-page': 'backup', '/brok/plugins-page': 'plugins', '/brok/media-page': 'keys', '/brok/permissions-page': 'mac' };
   const SRC = {
@@ -67,7 +67,7 @@ window.BrokSettings = (() => {
     root.querySelector('.find input').value = '';
     now(); body.scrollTop = 0;
     PAGES[id].needs.forEach(load);
-    PAGES[id].enter?.();
+    PAGES[id].enter?.(body);
     if (!root.contains(document.activeElement)) root.focus({ preventScroll: true });
   }
   function open(want) {

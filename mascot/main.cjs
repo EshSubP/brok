@@ -632,6 +632,11 @@ function startScreenServer() {
       else if (PANES[kind]) spawn('/usr/bin/open', [`x-apple.systempreferences:com.apple.preference.security?${PANES[kind]}`], { detached: true, stdio: 'ignore' }).unref();
       res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true}');
     }
+    if (url.pathname === '/sound' && req.method === 'POST') {
+      let raw = ''; for await (const c of req) raw += c;
+      let r; try { const x = JSON.parse(raw || '{}'); r = await kitLater('name' in x ? 'soundLevel' : 'sound', x); } catch (e) { r = { error: e.message }; }
+      res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(r));
+    }
     if (url.pathname === '/prefs' && req.method === 'POST') {
       let raw = ''; for await (const c of req) raw += c;
       try { takePrefs(JSON.parse(raw)); } catch {}

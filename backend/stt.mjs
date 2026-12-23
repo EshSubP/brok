@@ -33,7 +33,7 @@ export async function transcribePcm(pcm, language, rate) {
   const f = tmp('.wav'); fs.writeFileSync(f, wav(pcm, rate)); try { return await whisper(f, language); } finally { fs.rmSync(f, { force: true }); }
 }
 export async function transcribeFile(buf, mimeType, language) {
-  if (!available()) return '';
+  if (!available()) throw new Error('Brok hears you, but needs a Deepgram key to write it down. Add one in Settings, Accounts and keys.');
   if (DG.enabled()) return DG.transcribe(buf, mimeType, language);
   const src = tmp('.' + ((mimeType || '').split('/')[1]?.split(';')[0] || 'bin')); const dst = tmp('.wav');
   fs.writeFileSync(src, buf);

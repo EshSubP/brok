@@ -1,7 +1,7 @@
 window.BrokSpeaker = (() => {
-  const RATE = 24000, BPS = RATE * 2, CHARS_PER_SEC = 15, MIN_LEAD = 0.15, MAX_LEAD = 3, FADE = 0.006;
+  const RATE = 24000, BPS = RATE * 2, CHARS_PER_SEC = 15, MIN_LEAD = 0.15, MAX_LEAD = 3, FADE = 0.006, AIM_MS = 700;
   let lead = MIN_LEAD;
-  const base = () => (/^https?:$/.test(location.protocol) ? '' : 'http://127.0.0.1:8799');
+  const HOME = new URL(document.currentScript.src).origin, base = () => HOME;
   let shared = null;
   const output = () => {
     if (!shared) { const ctx = new AudioContext(); shared = { ctx, node: ctx.destination }; }
@@ -47,7 +47,7 @@ window.BrokSpeaker = (() => {
     if (!ctx) ({ ctx, node } = output());
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
     const sources = [];
-    let taken = 0, takenBytes = 0, next = 0, startAt = 0, stopped = false, raf = 0, finish, dry = false, stalls = 0;
+    let ready = !window.BrokEars, taken = 0, takenBytes = 0, next = 0, startAt = 0, stopped = false, raf = 0, finish, dry = false, stalls = 0;
     const ended = new Promise(r => { finish = r; });
     const close = () => {
       if (stopped) return; stopped = true; cancelAnimationFrame(raf); s.wake = null;
@@ -64,7 +64,7 @@ window.BrokSpeaker = (() => {
       raf = requestAnimationFrame(tick);
     };
     const pump = () => {
-      if (stopped) return;
+      if (stopped || !ready) return;
       const ahead = startAt ? next - ctx.currentTime : 0;
       if (startAt && !s.done && ahead <= 0.02 && !dry) { dry = true; stalls++; lead = Math.min(MAX_LEAD, lead * 2 + 0.4); }
       if (!s.done && ahead <= 0.02 && (s.bytes - takenBytes) / BPS < lead) { s.wake = pump; return; }
@@ -86,7 +86,8 @@ window.BrokSpeaker = (() => {
       setTimeout(close, Math.max(0, (next - ctx.currentTime) * 1000) + 400);
     };
     raf = requestAnimationFrame(tick);
-    pump();
+    const start = () => { if (!ready) { ready = true; pump(); } };
+    if (ready) pump(); else { BrokEars.aim(ctx).then(start, start); setTimeout(start, AIM_MS); }
     return {
       ended,
       stop() { if (stopped) return; s.abort(); for (const src of sources) { try { src.stop(); } catch {} } close(); },

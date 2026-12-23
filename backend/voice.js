@@ -1,5 +1,6 @@
 window.BrokVoice = (() => {
   const RATE = 16000, FRAME = 1024, VOICE_PEAK = .02, SETTLE_MS = 2500, MIN_CLIP_BYTES = 2000;
+  const NO_KEY = 'Brok hears you, but needs a Deepgram key to write it down. Add one in Settings, Accounts and keys.';
   const LIVE = `ws://${location.host || '127.0.0.1:8799'}/brok/stt-live`;
 
   const tidy = t => String(t || '').replace(/\s+/g, ' ').replace(/\s+([,.!?;:])/g, '$1').trim();
@@ -27,11 +28,11 @@ window.BrokVoice = (() => {
 
   async function listen({ agentId = '', onText = () => {}, onLevel = () => {}, silenceMs = 1800, emptyMs = 10_000, maxMs = 90_000 } = {}) {
     const session = fetch(`/brok/stt-token?agent=${encodeURIComponent(agentId)}`).then(r => r.json()).catch(() => ({}));
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const stream = await BrokEars.mic();
     const ctx = new AudioContext({ sampleRate: RATE }), source = ctx.createMediaStreamSource(stream), tap = ctx.createScriptProcessor(FRAME, 1, 1);
     const clip = [], backup = new MediaRecorder(stream);
     const committed = [], queued = [], startedAt = Date.now();
-    let partial = '', socket = null, failed = false, over = false, closed = false, heard = false, lastSoundAt = startedAt, settle = null, resolve, reject;
+    let partial = '', socket = null, failed = false, over = false, closed = false, heard = false, lastSoundAt = startedAt, loudest = 0, settle = null, resolve, reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
     done.catch(() => {});
 
@@ -67,6 +68,7 @@ window.BrokVoice = (() => {
     session.then(s => {
       if (closed || (over && !settle)) return;
       relaxed = !!s.relaxed;
+      if (s.able === false) { over = true; stopBackup(); closeAll(); return reject(new Error(NO_KEY)); }
       if (!s.live) return fail();
       socket = new WebSocket(`${LIVE}?agent=${encodeURIComponent(agentId)}`);
       socket.onopen = () => queued.splice(0).forEach(m => socket.send(m));
@@ -87,13 +89,14 @@ window.BrokVoice = (() => {
     tap.onaudioprocess = e => {
       const samples = new Float32Array(e.inputBuffer.getChannelData(0)), peak = peakOf(samples), at = Date.now();
       push(samples); onLevel(peak);
+      loudest = Math.max(loudest, peak);
       if (peak > VOICE_PEAK) { heard = true; lastSoundAt = at; }
       if (heard && at - lastSoundAt > silenceMs) stop();
       else if (!heard && at - startedAt > emptyMs) cancel();
       else if (at - startedAt > maxMs) stop();
     };
     source.connect(tap); tap.connect(ctx.destination);
-    return { done, stop, cancel, look };
+    return { done, stop, cancel, look, name: stream.brokName, loudest: () => loudest, seconds: () => (Date.now() - startedAt) / 1000 };
   }
   return { listen };
 })();

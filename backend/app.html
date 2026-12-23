@@ -59,7 +59,7 @@ aside { background:var(--side); display:flex; flex-direction:column; min-height:
 
 main { position:relative; display:flex; flex-direction:column; min-width:0; min-height:0; }
 .topbar { position:absolute; left:0; right:0; top:0; height:60px; display:flex; align-items:center; justify-content:center; gap:8px; z-index:5; pointer-events:none; }
-.topbar > * { pointer-events:auto; }
+.topbar.slim { height:40px; } .topbar.edge { height:20px; } .topbar > * { pointer-events:auto; }
 .ident { display:inline-flex; align-items:center; gap:8px; border-radius:9999px; padding:7px 14px 7px 8px; background:#121212d9; backdrop-filter:blur(12px); border:1px solid var(--line); font-size:14px; font-weight:500; line-height:20px; }
 .ident:hover { background:var(--raise); } .ident .face { width:24px; height:24px; }
 .ident .working { color:var(--green); font-weight:425; font-size:12px; display:inline-flex; align-items:center; gap:5px; }
@@ -415,6 +415,7 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 @media (prefers-reduced-motion:reduce) { .work *, .work *::before, .work { animation:none !important; } }
 </style><link rel="stylesheet" href="/brok/kit.css">
 <link rel="stylesheet" href="/brok/settings.css">
+<link rel="stylesheet" href="/brok/voicecheck.css">
 <link rel="stylesheet" href="/brok/meeting.css">
 <link rel="stylesheet" href="/brok/tasks.css">
 <link rel="stylesheet" href="/brok/welcome.css">
@@ -473,6 +474,7 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 <script src="/brok/logos.js"></script>
 <script src="/brok/kit.js"></script>
 <script src="/brok/attach.js"></script>
+<script src="/brok/ears.js"></script>
 <script src="/brok/voice.js"></script>
 <script src="/brok/speaker.js"></script>
 <script src="/brok/trouble.js"></script>
@@ -485,6 +487,8 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 <script src="/brok/settings.js"></script>
 <script src="/brok/settingsthinking.js"></script>
 <script src="/brok/settingsusage.js"></script>
+<script src="/brok/voicethreads.js"></script>
+<script src="/brok/voicecheck.js"></script>
 <script src="/brok/settingsrest.js"></script>
 <script src="/brok/ctxmenu.js"></script>
 <script src="/brok/rightclick.js"></script>

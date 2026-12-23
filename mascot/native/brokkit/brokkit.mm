@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #import "hands.h"
+#import "sound.h"
 
 static EKEventStore *gStore = nil;
 static BOOL gStoreReady = NO;
@@ -450,6 +451,8 @@ static id runOp(NSString *op, NSDictionary *a) {
   if ([op isEqualToString:@"contacts"]) return opContacts(a);
   if ([op isEqualToString:@"front"]) return opFront(a);
   if ([op isEqualToString:@"micApps"]) return opMicApps(a);
+  if ([op isEqualToString:@"sound"]) return opSound(a);
+  if ([op isEqualToString:@"soundLevel"]) return opSoundLevel(a);
   if ([op isEqualToString:@"screens"]) return opScreens(a);
   if ([op isEqualToString:@"focus"]) return opFocus(a);
   if ([op isEqualToString:@"lines"]) return opLines(a);

@@ -6,6 +6,7 @@ import * as G from './guard.mjs';
 const API = process.env.BROK_DEEPGRAM_API || 'https://api.deepgram.com';
 const LIVE = 'wss://api.deepgram.com/v1/listen';
 export const DEFAULT_VOICE = 'flux-cole-en';
+const COLE_PICTURE = 'https://cdn.sanity.io/images/zf5tfwjf/production/bf5bfe1f89eae1609d91a6eb076575fd7dd280c4-486x486.png';
 export const RATE = 24000;
 const SPEAK_MAX = 2000;
 const agent = new https.Agent({ keepAlive: true, keepAliveMsecs: 20_000, maxSockets: 4 });
@@ -19,12 +20,35 @@ async function call(pathname, init = {}, k) {
   return r;
 }
 
+export async function reach() {
+  if (!enabled()) return 'none';
+  try {
+    const r = await fetch(API + '/v1/projects', { headers: { authorization: 'Token ' + key() }, signal: AbortSignal.timeout(6000) });
+    return r.ok ? 'ok' : r.status === 401 || r.status === 403 ? 'refused' : 'down';
+  } catch { return 'offline'; }
+}
+
+let pictures = null;
+const properName = n => n.charAt(0).toUpperCase() + n.slice(1);
+
+async function models(k) {
+  const j = await call('/v1/models', {}, k).then(r => r.json(), () => ({}));
+  const tts = j.tts || [];
+  if (tts.length) pictures = new Map(tts.map(m => [m.canonical_name, m.metadata?.image]));
+  return tts;
+}
+
+export async function pictureOf(id) {
+  if (id === DEFAULT_VOICE) return COLE_PICTURE;
+  if (!pictures) await models();
+  return pictures?.get(id);
+}
+
 export async function check(k) {
   if (!k) throw new Error('Paste a Deepgram API key first.');
   await call('/v1/projects', {}, k);
-  const j = await call('/v1/models', {}, k).then(r => r.json(), () => ({}));
-  const voices = (j.tts || []).filter(m => /^(aura-2|flux)-/.test(m.canonical_name) && m.languages?.some(l => l.startsWith('en')))
-    .map(m => ({ id: m.canonical_name, name: `${m.name || m.canonical_name.split('-')[2]} (${m.metadata?.accent || 'English'})`, accent: m.metadata?.accent || '' }))
+  const voices = (await models(k)).filter(m => /^(aura-2|flux)-/.test(m.canonical_name) && m.languages?.some(l => l.startsWith('en')))
+    .map(m => ({ id: m.canonical_name, name: `${properName(m.name || m.canonical_name.split('-')[2])} (${m.metadata?.accent || 'English'})`, accent: m.metadata?.accent || '' }))
     .sort((a, b) => (b.id === DEFAULT_VOICE) - (a.id === DEFAULT_VOICE) || (b.accent === 'British') - (a.accent === 'British') || a.name.localeCompare(b.name));
   if (!voices.some(v => v.id === DEFAULT_VOICE)) voices.unshift({ id: DEFAULT_VOICE, name: 'Cole (fastest)', accent: '' });
   return { voices };

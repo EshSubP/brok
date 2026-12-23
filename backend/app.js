@@ -528,7 +528,7 @@ function renderChat() {
 
 function renderTop() {
   const a = byId(cur), tb = $('topbar'), tr = $('topright');
-  tb.classList.toggle('drag', view === 'chat');
+  tb.classList.toggle('slim', view !== 'chat'); tb.classList.toggle('edge', ['inbox', 'day', 'brain'].includes(view));
   if (view !== 'chat' || !a) { tb.innerHTML = ''; tr.innerHTML = ''; return; }
   const live = isLive(cur);
   Kit.paint(tb, `<button class="ident" id="identBtn">${face(a)}<span>${esc(a.name)}</span>${live ? '<span class="working"><i></i>Working</span>' : ''}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>`
@@ -859,7 +859,7 @@ async function openPage(k, opts = {}) {
   view = k; if (moved) p.innerHTML = '';
   if (k === 'day') { showPage('frame-page'); view = 'day'; p.innerHTML = `<iframe src="/brok/day-page${opts.view ? '?view=' + encodeURIComponent(opts.view) : ''}"></iframe>`; return enterFrame(); }
   if (k === 'brain' || k === 'inbox') { showPage('frame-page'); p.innerHTML = `<iframe src="${k === 'brain' ? '/brok/brain-page' : '/brok/inbox-page' + (opts.item ? '?open=' + encodeURIComponent(opts.item) : '')}"></iframe>`; if (k === 'brain') view = 'brain'; return enterFrame(); }
-  if (k === 'settings') return openSettings(opts.path);
+  if (k === 'settings') return openSettings(opts.path || opts.view);
   if (k === 'tasks') return BrokTasks.open(opts);
   if (k === 'meeting') { BrokMeet.open(opts); return moved && enter(p); }
   showPage();

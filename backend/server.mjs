@@ -75,6 +75,9 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/day/icon') { const f = await (await import('./appicons.mjs')).icon(new URL(req.url, 'http://x').searchParams.get('k'));
       if (!f) { res.writeHead(404, { 'cache-control': 'max-age=600' }); return res.end(); }
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400' }); return res.end(fs.readFileSync(f)); }
+    if (p === '/brok/voice-face') { const f = await (await import('./voicefaces.mjs')).face(new URL(req.url, 'http://x').searchParams.get('id'));
+      if (!f) { res.writeHead(404, { 'cache-control': 'no-store' }); return res.end(); }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=86400' }); return res.end(fs.readFileSync(f)); }
     if (p === '/brok/usage-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./usage.html', import.meta.url))); }
     if (p === '/brok/usage-data') { const U = await import('./usage.mjs'); const { db } = await import('./store.mjs');
       const days = [7, 30, 90].includes(Number(new URL(req.url, 'http://x').searchParams.get('days'))) ? Number(new URL(req.url, 'http://x').searchParams.get('days')) : 30;
@@ -93,7 +96,7 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/inbox-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(new URL('./inbox.html', import.meta.url))); }
     if (p === '/brok/accounts-usage') return json(await (await import('./accounts.mjs')).usage());
     if (p === '/brok/providers') return json((await import('./apiagent.mjs')).PROVIDERS);
-    if (p === '/brok/stt-token') return json({ live: (await import('./deepgram.mjs')).enabled(), relaxed: (await import('./polish.mjs')).savedStyles().messages === 'very casual' });
+    if (p === '/brok/stt-token') return json({ live: (await import('./deepgram.mjs')).enabled(), able: (await import('./stt.mjs')).available(), relaxed: (await import('./polish.mjs')).savedStyles().messages === 'very casual' });
     if (p === '/brok/alerts') return json({ alerts: (await import('./mcp.mjs')).recentAlerts(new URL(req.url, 'http://x').searchParams.get('after')), unread: (await import('./inbox.mjs')).unread() });
     if (p === '/brok/notch') return json((await import('./notch.mjs')).state());
     if (p === '/brok/pending') return json({ pending: [...(await import('./attention.mjs')).listPending(), ...(await import('./memory.mjs')).pendingItems()] });

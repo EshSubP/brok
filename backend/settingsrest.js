@@ -68,18 +68,18 @@
     if (sound.failed) toast('That voice could not be played just now');
   }
   page('voice', {
-    title: 'Voice', sub: 'How Brok hears you, sounds, and writes what you say.', needs: ['status', 'prefs', 'voices'], leave: () => hush(),
+    title: 'Voice', sub: 'How Brok hears you, sounds, and writes what you say.', needs: ['status', 'prefs', 'voices'], enter: body => VoiceCheck.enter(body), after: body => VoiceCheck.after(body), leave: () => { hush(); VoiceCheck.leave(); },
     html: () => {
-      const s = D.status, P = D.prefs; if (!s) return later;
+      const s = D.status, P = D.prefs; if (!s) return VoiceCheck.html();
       const using = s.voice.voiceId || 'flux-cole-en', all = D.voices || [], list = st.allVoices ? all : [...all.filter(v => v.id === using), ...all.filter(v => v.id !== using)].slice(0, FIRST_VOICES), sp = st.speed ?? s.voice.speed ?? 1.1;
-      const voices = list.map(v => { const [, n, where] = v.name.match(/^(.*?)(?: \((.*)\))?$/), on = st.playing === v.id; return row(n, [where, FLUX.test(v.id) ? 'starts speaking fastest' : ''].filter(Boolean).join(', '), `${on ? Kit.wave : ''}${v.id === using ? '<span class="b no" style="cursor:default">In use</span>' : button('useVoice', 'Use', { v: v.id })}`, { key: v.id, left: button('hear', on ? ICONS.pause : ICONS.play, { v: v.id, cls: 'ic1', label: `${on ? 'Stop' : 'Hear'} ${n}` }) }); }).join('');
+      const voices = list.map(v => { const n = v.name.replace(/ \(.*\)$/, ''), on = st.playing === v.id; return row(n, [v.accent, FLUX.test(v.id) ? 'Starts speaking fastest' : ''].filter(Boolean).join(', '), `${on ? Kit.wave : ''}${v.id === using ? '<span class="b no" style="cursor:default">In use</span>' : button('useVoice', 'Use', { v: v.id })}`, { key: v.id, left: button('hear', `<span class="pic" style="background-image:url('/brok/voice-face?id=${encodeURIComponent(v.id)}')"></span><span class="badge">${on ? ICONS.pause : ICONS.play}</span>`, { v: v.id, cls: 'vface', label: `${on ? 'Stop' : 'Hear'} ${n}` }) }); }).join('');
       const speak = s.voice.deepgram ? `${voices || problem('voices') || later}${all.length > FIRST_VOICES ? `<button type="button" class="lnk" data-do="moreVoices" style="margin-top:8px">${st.allVoices ? 'Show fewer' : `Show all ${all.length} voices`}</button>` : ''}${row('Speed', FLUX.test(using) ? '' : 'This voice has one speed', `<input type="range" min="0.8" max="1.4" step="0.1" value="${sp}" aria-label="Speed" data-in="speed" data-ch="speedDone" style="--v:${((sp - .8) / .6 * 100).toFixed(1)}%"${FLUX.test(using) ? '' : ' disabled'}><span class="num" style="width:36px;text-align:end">${Number(sp).toFixed(1)}×</span>`)}` : row('Brok has no voice yet', 'Add a Deepgram key and Brok can listen and speak', button('go', 'Add a key', { v: 'keys', cls: 'pri' }));
-      return `<div class="sec"><h3>Brok's voice</h3><div style="margin-top:4px">${speak}</div></div>
+      return `${VoiceCheck.html()}<div class="sec"><h3>Brok's voice</h3><div style="margin-top:4px">${speak}</div></div>
         ${P ? `<div class="sec"><h3>Dictation</h3>${row('Writing style', STYLE_NOTE[P.styles.messages], seg('style', STYLES, P.styles.messages, 'Writing style'))}${row('In email', STYLE_NOTE[P.styles.email], seg('mailStyle', STYLES, P.styles.email, 'Writing style in email'))}${row('Clean up with AI', 'Removes filler words and fixes names', toggle('flag', P.polish, 'Clean up with AI', 'polish'))}${row('Sounds', 'Small cues when Brok listens or finishes', toggle('flag', P.sounds, 'Sounds', 'sounds'))}</div>` : ''}
         <div class="sec"><h3>Who listens</h3>${row('Deepgram', s.voice.deepgram ? 'Live words as you speak. Your key is saved.' : 'Needs a key', '<button type="button" class="lnk" data-do="go" data-v="keys">Manage key</button>', { left: `<div class="logo"><img src="${BrokLogos.Deepgram}" width="18" height="18" alt=""></div>` })}</div>`;
     },
     does: {
-      hear, moreVoices: () => { st.allVoices = !st.allVoices; draw(); }, useVoice: async id => { D.status.voice.voiceId = id; draw(); await post('/brok/config', { deepgramVoice: id }); },
+      ...VoiceCheck.does, hear, moreVoices: () => { st.allVoices = !st.allVoices; draw(); }, useVoice: async id => { D.status.voice.voiceId = id; draw(); await post('/brok/config', { deepgramVoice: id }); },
       speed: v => { st.speed = +v; draw(); }, speedDone: v => post('/brok/config', { deepgramSpeed: +v }),
       style: async v => { D.prefs = await api('prefs', { styles: { messages: v, other: v } }); draw(); }, mailStyle: async v => { D.prefs = await api('prefs', { styles: { email: v } }); draw(); },
       flag: async v => { D.prefs = await api('prefs', { [v]: !D.prefs[v] }); draw(); },

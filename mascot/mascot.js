@@ -10,7 +10,7 @@ const content = document.getElementById('content');
 let state = 'idle';
 let hovering = false, tourUntil = 0, tourTimer = 0;
 let lastSeq = 0;
-const SPEECH_PEAK = 0.012, END_SILENCE_MS = 2000, QUICK_END_MS = 750, MAX_TURN_MS = 120_000;
+const SPEECH_PEAK = 0.012, END_SILENCE_MS = 2000, QUICK_END_MS = 750, MAX_TURN_MS = 120_000, NOTHING_HEARD_MS = 8000, HELD_LONG_MS = 2500, FAULT_MS = 9000;
 const TRAILING = /\b(and|or|but|so|then|because|um|uh|er|like|to|the|a|an|of|with|for|my|your|is|it's)[.?!]?$/i;
 const finishedSentence = (words) => { const t = words.join(' ').trim(); return t.split(/\s+/).length >= 3 && /[.?!]$/.test(t) && !TRAILING.test(t); };
 let convo = false, followUp = false, discardNext = false, awaitingReply = false, gotReply = false, replyStreaming = false;
@@ -37,6 +37,7 @@ function cue(name) {
   lastCue[name] = Date.now();
   try {
     cueCtx = cueCtx || new AudioContext();
+    window.BrokEars?.aim(cueCtx);
     const t0 = cueCtx.currentTime + 0.02, out = cueCtx.createGain();
     out.gain.value = 0.05;
     out.connect(cueCtx.destination);
@@ -246,7 +247,7 @@ function vAsk() {
 function vDone() {
   const a = alertNow, b = a.botId ? botOf(a.botId) : brokBot();
   return { w: 470, r: 30, sh: .55, html: `
-    <div class="ears" style="padding:0 14px">${faceHtml(b, 22, 'ear')}<span class="ear">${check('#2FD27A', '#000')}</span></div>
+    <div class="ears" style="padding:0 14px">${faceHtml(b, 22, 'ear')}<span class="ear">${a.fault ? dot('#FFB224') : check('#2FD27A', '#000')}</span></div>
     <div class="body" style="padding:6px 16px 16px 18px;display:flex;align-items:center;gap:12px">
       <div class="in" style="--d:0;flex:1;min-width:0">
         <div style="font-size:15px;font-weight:600;letter-spacing:-.015em">${esc(a.title || a.botName)}</div>
@@ -533,6 +534,7 @@ async function act(a, d, e) {
   if (a === 'pend-open') { attnUntil = 0; return openApp(it ? { bot: it.botId } : null); }
   if (a === 'later') { attnUntil = 0; askedLater = true; hushPop(); return render(); }
   if (a === 'ready') { fetch(`${BASE}/brok/inbox/read`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: d.id }) }).catch(() => {}); return openApp({ page: 'inbox', item: d.id }); }
+  if (a === 'alert-open' && alertNow && alertNow.fault) { const page = alertNow.fault; dismissAlert(); return openApp({ page: 'settings', view: page }); }
   if (a === 'alert-open') { const b = alertNow && alertNow.botId; dismissAlert(); return openApp(b ? { bot: b } : null); }
   if (a === 'alert-later') return dismissAlert();
 }
@@ -574,18 +576,19 @@ function stopAudio() { silence++; if (curAudio) { try { curAudio.stop(); } catch
 async function startBargeWatch() {
   const token = {}; barge = token;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+    const stream = await openMic({ noiseSuppression: false, autoGainControl: false });
     if (barge !== token) { stream.getTracks().forEach((t) => t.stop()); return; }
     const ctx = new AudioContext(), an = ctx.createAnalyser();
     an.fftSize = 1024;
     ctx.createMediaStreamSource(stream).connect(an);
     const data = new Float32Array(an.fftSize);
     let loudSince = 0, base = 0.02;
+    const floor = window.BrokEars?.elsewhere() ? 0.06 : 0.03;
     const warmUntil = Date.now() + 500;
     const timer = setInterval(() => {
       an.getFloatTimeDomainData(data);
       let peak = 0; for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > peak) peak = a; }
-      const now = Date.now(), limit = Math.max(0.03, base * 3);
+      const now = Date.now(), limit = Math.max(floor, base * 3);
       if (now < warmUntil) { base = Math.max(base, base * 0.7 + peak * 0.3); return; }
       if (peak > limit) { loudSince = loudSince || now; if (now - loudSince > 250) { window.mascot.log('barge in'); bargedIn = true; stopAudio(); } }
       else { loudSince = 0; base = base * 0.9 + peak * 0.1; }
@@ -648,10 +651,35 @@ function liveFlush() {
   liveTyped = target;
 }
 
+const openMic = (extra) => (window.BrokEars ? window.BrokEars.mic(extra) : navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, ...extra } }));
+const FAULTS = {
+  blocked: ['Your Mac is not letting Brok listen', 'Open Settings to switch the microphone on.', 'voice'],
+  none: ['No microphone is connected', 'Plug one in, or choose one in Settings.', 'voice'],
+  busy: ['The microphone could not be opened', 'Another app may be using it. You can choose another one in Settings.', 'voice'],
+  key: ['Brok cannot write down what you say', 'It needs a Deepgram key. Add one in Settings.', 'keys'],
+  service: ['Brok heard you, but could not write it down', 'Check your internet, or run the voice test in Settings.', 'voice'],
+};
+async function voiceFault([title, message, fault]) {
+  if (convo) endConvo(false);
+  setState('idle'); setStatus('');
+  if (alertNow) return;
+  cue('needs');
+  const mine = alertNow = { title, message, fault };
+  render();
+  await new Promise((r) => { alertDone = r; setTimeout(r, FAULT_MS); });
+  if (alertNow === mine) { alertNow = null; alertDone = null; render(); }
+}
+const nothingHeard = (name) => ['Brok heard nothing', `Is ${name} the right microphone? Check it in Settings.`, 'voice'];
+function stopForFault(fault) {
+  busyRecording = false; stopWanted = false; dictateMode = false; commandMode = false; discardNext = false; pendingAnswer = null; followUp = false;
+  voiceFault(fault);
+}
+
 function voiceStatus() { return fetch(`${BASE}/brok/stt-token`).then((r) => r.json()).catch(() => ({})); }
 
 async function startListening() {
   if (busyRecording || finishing) return;
+  if (alertNow && alertNow.fault) { alertNow = null; if (alertDone) alertDone(); }
   if (!dictateMode) hushPop();
   busyRecording = true; stopWanted = false;
   if (holdMode) { clearTimeout(holdSafety); holdSafety = setTimeout(endHold, 180_000); }
@@ -663,10 +691,11 @@ async function startListening() {
   setStatus(commandMode ? 'Say what to do…' : dictateMode ? 'Dictating…' : 'Listening…');
   const statusP = voiceStatus();
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { busyRecording = false; stopWanted = false; dictateMode = false; commandMode = false; setState('idle'); setStatus('Mic blocked in System Settings'); return; }
+  try { stream = await openMic(); }
+  catch (e) { return stopForFault(FAULTS[e.code] || FAULTS.busy); }
 
-  const { live } = await statusP;
+  const { live, able } = await statusP;
+  if (able === false) { stream.getTracks().forEach((t) => t.stop()); return stopForFault(FAULTS.key); }
   if (live) streamer = startStream(stream);
   else startBatch(stream);
   if (stopWanted) { stopWanted = false; stopListening(); }
@@ -680,7 +709,20 @@ function endHold() {
   else stopWanted = true;
 }
 
+function keepClip(stream) {
+  const parts = [], tape = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+  tape.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+  tape.start();
+  return () => new Promise((res) => { tape.onstop = () => res(new Blob(parts, { type: 'audio/webm' })); if (tape.state === 'inactive') tape.onstop(); else tape.stop(); });
+}
+async function writeDown(blob) {
+  const { text } = await post('AiService/TranscribeAudio', { audio: bufToB64(await blob.arrayBuffer()), mimeType: 'audio/webm', language: 'en' });
+  if (typeof text !== 'string') throw new Error('Could not write that down');
+  return (text || '').trim();
+}
+
 function startStream(stream) {
+  const endClip = keepClip(stream);
   const ctx = new AudioContext({ sampleRate: 16000 });
   const src = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(1024, 1, 1);
@@ -691,17 +733,18 @@ function startStream(stream) {
   const sendRaw = (msg) => { if (socket && socket.readyState === 1) socket.send(msg); else queued.push(msg); };
   const send = (samples) => sendRaw(f32ToPcm(samples));
   proc.onaudioprocess = (e) => {
-    if (failed) return;
     const buf = e.inputBuffer.getChannelData(0);
-    send(new Float32Array(buf));
+    if (!failed) send(new Float32Array(buf));
     let peak = 0; for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > peak) peak = a; }
     setAmp(Math.min(1, peak * 3.2));
-    if (!holdMode) {
+    if (holdMode) { if (peak > SPEECH_PEAK) heard = true; }
+    else {
       const now = Date.now();
       if (peak > SPEECH_PEAK) { heard = true; lastVoiceAt = now; }
       else if (heard && now - Math.max(lastVoiceAt, lastWordsAt) > END_SILENCE_MS) stopListening();
       else if (heard && !dictateMode && !partialOpen && now - Math.max(lastVoiceAt, lastWordsAt) > QUICK_END_MS && finishedSentence(committed)) stopListening();
       if (!heard && followUp && now - startedAt > 7000) { discardNext = true; endConvo(false); stopListening(); }
+      if (!heard && !followUp && now - startedAt > NOTHING_HEARD_MS) stopListening();
       if (now - startedAt > MAX_TURN_MS) stopListening();
     }
   };
@@ -709,6 +752,7 @@ function startStream(stream) {
   socket = new WebSocket(url);
   socket.onopen = () => queued.splice(0).forEach((m) => socket.send(m));
   socket.onerror = () => { failed = true; settle && settle(); };
+  socket.onclose = () => { failed = true; settle && settle(); };
   socket.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { failed = true; return settle && settle(); }
     if (m.type === 'Error') { failed = true; return settle && settle(); }
@@ -720,11 +764,18 @@ function startStream(stream) {
   return {
     async finish() {
       proc.onaudioprocess = null;
-      send(new Float32Array(8000));
-      sendRaw(JSON.stringify({ type: 'Finalize' }));
-      await new Promise((res) => { settle = res; setTimeout(res, 2500); });
+      const clip = endClip(), lasted = Date.now() - startedAt;
+      if (!failed) {
+        send(new Float32Array(8000));
+        sendRaw(JSON.stringify({ type: 'Finalize' }));
+        await new Promise((res) => { settle = res; setTimeout(res, 2500); });
+      }
+      const broke = failed, tape = await clip;
       try { proc.disconnect(); src.disconnect(); ctx.close(); stream.getTracks().forEach((t) => t.stop()); socket.close(); } catch {}
-      return failed ? null : committed.join(' ').replace(/\s+/g, ' ').trim();
+      const live = committed.join(' ').replace(/\s+/g, ' ').trim();
+      if (!heard) return { text: live, fault: lasted > HELD_LONG_MS && !followUp ? nothingHeard(stream.brokName || 'your microphone') : null };
+      if (!broke) return { text: live };
+      try { return { text: await writeDown(tape) || live }; } catch { return { text: live, fault: live ? null : FAULTS.service }; }
     },
   };
 }
@@ -740,7 +791,7 @@ function startBatch(stream) {
     if (blob.size < 1200) { setState('idle'); setStatus('Click to talk'); return; }
     setState('thinking'); setStatus(dictateMode ? 'Typing…' : 'Got it…');
     let said = '';
-    try { const b64 = bufToB64(await blob.arrayBuffer()); const { text } = await post('AiService/TranscribeAudio', { audio: b64, mimeType: 'audio/webm', language: 'en' }); said = (text || '').trim(); } catch {}
+    try { said = await writeDown(blob); } catch { if (!discardNext) return stopForFault(FAULTS.service); }
     routeText(said);
   };
   mediaRecorder.start();
@@ -775,7 +826,8 @@ async function stopListening() {
   if (streamer) {
     const s = streamer; streamer = null;
     setState('thinking'); setStatus(dictateMode ? 'Typing…' : 'Got it…');
-    const text = await s.finish();
+    const { text, fault } = await s.finish();
+    if (fault && !text && !discardNext) { clearTimeout(specTimer); liveReset(); return stopForFault(fault); }
     busyRecording = false;
     routeText((text || '').trim());
   } else if (mediaRecorder && mediaRecorder.state === 'recording') {
@@ -1231,6 +1283,7 @@ function loadShared(name, tries = 0) {
   document.head.appendChild(s);
 }
 loadShared('ctxmenu.js');
+loadShared('ears.js');
 loadShared('meetrec.js');
 function loadFaces(tries = 0) {
   const s = document.createElement('script');

@@ -44,6 +44,7 @@ header { position:fixed; left:32px; top:28px; pointer-events:none; } h1 { font-s
 <div id="ask"><input id="q" placeholder="Ask the brain anything…" autocomplete="off"><button class="b" id="mic" title="Hold to ask by voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 <div id="hint">Click a Bot and speak to give it a job</div>
 <script src="/brok/faces.js"></script>
+<script src="/brok/ears.js"></script>
 <script src="/brok/voice.js"></script>
 <script src="/brok/speaker.js"></script>
 <script>
@@ -264,13 +265,14 @@ async function voiceFor(n) {
   card.querySelector('.go').onclick = () => v.rec && v.rec.stop(); card.querySelector('.x').onclick = () => cancelVoice();
   setListen(n, true);
   try { v.rec = await BrokVoice.listen({ agentId:n.id, onText: ({ text }) => { const words = card.querySelector('.d'); if (voice === v && words) words.textContent = text; }, onLevel: pk => { const bar = card.querySelector('.lvl i'); if (bar) bar.style.width = Math.min(100, pk * 320) + '%'; } }); }
-  catch { setListen(n, false); voice = null; return voiceCard(n, '<div class="d">I could not use the microphone. Allow it for Brok in System Settings, Privacy and Security, Microphone.</div>'); }
+  catch (e) { setListen(n, false); voice = null; return voiceCard(n, `<div class="d">${esc(e.message)}</div>`); }
   if (voice !== v) return v.rec.cancel();
-  const said = await v.rec.done.catch(() => '');
+  let fault = '';
+  const said = await v.rec.done.catch(e => { fault = e.message; return ''; });
   setListen(n, false);
   if (said === null) { if (voice === v) { voice = null; showCard(null); } return; }
   if (voice === v) voice = null;
-  if (!said) return voiceCard(n, '<div class="d">I did not catch anything. Click the Bot to try again.</div>');
+  if (!said) return voiceCard(n, `<div class="d">${esc(fault || 'I did not catch anything. Click the Bot to try again.')}</div>`);
   voiceCard(n, '<div class="d">Sending…</div>');
   try {
     await rpc('BotService/SendUserMessage', { agentId:n.id, text:said, messageId:'m_' + Date.now(), sentAtMs:Date.now() });
@@ -310,8 +312,9 @@ qIn.addEventListener('keydown', e => { if (e.key === 'Enter') ask(qIn.value); e.
 micBtn.addEventListener('click', async () => {
   if (askRec) return askRec.stop();
   micBtn.classList.add('rec'); qIn.value = ''; qIn.placeholder = 'Listening…';
-  try { askRec = await BrokVoice.listen({ onText: ({ text:t }) => { qIn.value = t; qIn.scrollLeft = qIn.scrollWidth; } }); } catch { micBtn.classList.remove('rec'); qIn.placeholder = 'Microphone is blocked'; return; }
-  const said = await askRec.done.catch(() => ''); askRec = null; micBtn.classList.remove('rec'); qIn.placeholder = 'Ask the brain anything…';
+  try { askRec = await BrokVoice.listen({ onText: ({ text:t }) => { qIn.value = t; qIn.scrollLeft = qIn.scrollWidth; } }); } catch (e) { micBtn.classList.remove('rec'); qIn.placeholder = e.message; return; }
+  let fault = '';
+  const said = await askRec.done.catch(e => { fault = e.message; return ''; }); askRec = null; micBtn.classList.remove('rec'); qIn.placeholder = fault || 'Ask the brain anything…';
   if (said) { qIn.value = said; ask(said); } else qIn.value = '';
 });
 addEventListener('keydown', e => {

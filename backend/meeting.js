@@ -110,6 +110,7 @@ window.BrokMeet = (() => {
   function player() {
     if (audio) return audio;
     audio = new Audio('/brok/app/meeting-audio?id=' + s.notes.id);
+    BrokEars.aim(audio);
     audio.ontimeupdate = () => { const was = s.at === null ? -1 : lineAt(s.at); s.at = audio.currentTime; draw(); if (lineAt(s.at) !== was) follow(); };
     audio.onended = audio.onpause = () => { s.playing = false; draw(); };
     return audio;

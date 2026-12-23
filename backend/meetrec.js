@@ -12,7 +12,7 @@ window.MeetRec = (() => {
     callStream = s;
     return true;
   }
-  const micStream = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+  const micStream = () => window.BrokEars.mic({ echoCancellation: false });
 
   function interleave(input) {
     const parts = Array.from({ length: input.numberOfChannels }, (_, i) => input.getChannelData(i)), out = new Int16Array(input.length * parts.length);
