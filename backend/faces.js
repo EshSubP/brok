@@ -36,35 +36,40 @@ function svgFor(a, main) {
   return `<svg viewBox="0 0 40 40"><g class="fb">${shapeSvg(shape, c)}<g class="fe"><g${nudge ? ` transform="translate(${nudge})"` : ''}><rect x="19.5" y="11.7" width="3.8" height="7.4" rx="1.9" fill="${eye}" transform="rotate(-35 21.4 15.4)"/><rect x="27.1" y="8.6" width="3.2" height="6.9" rx="1.6" fill="${eye}" transform="rotate(-35 28.7 12.05)"/></g></g></g></svg>`;
 }
 const FACE = new Map(), mouse = { x: -1e4, y: -1e4, t: 0 };
-addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.t = performance.now(); });
+addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.t = performance.now(); if (resting) { clearTimeout(resting); nextFrame(); } });
 const spring = (st, k, target, dt, stiff = 90, damp = 0.72) => { const v = st[k + 'v'] || 0, x = st[k] || 0; const nv = v + (-2 * damp * Math.sqrt(stiff) * v - stiff * (x - target)) * dt; st[k + 'v'] = nv; st[k] = x + nv * dt; };
-let lastFrame = performance.now(), opts = null;
+const FRAME_MS = 32, GLANCE_MS = 1600;
+let lastFrame = performance.now(), opts = null, resting = 0;
+const nextFrame = () => { resting = 0; requestAnimationFrame(animateFaces); };
+const rest = ms => { clearTimeout(resting); resting = setTimeout(nextFrame, ms); };
 function animate(o) { if (!opts) requestAnimationFrame(animateFaces); opts = o || {}; }
 function animateFaces(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
   const els = document.hidden || opts.asleep?.() ? [] : document.querySelectorAll('.face[data-fk] svg, .kf[data-fk] svg');
   const seenNow = [];
   for (const svg of els) { const r = svg.getBoundingClientRect(); if (r.width && r.bottom >= 0 && r.top <= innerHeight) seenNow.push([svg, r]); }
-  const seen = seenNow.length;
+  const seen = seenNow.length; let moving = now - mouse.t < 2600, wake = now + 1000;
   for (const [svg, r] of seenNow) {
     const box = svg.parentElement, key = opts.key ? opts.key(box) : box.dataset.fk;
     let st = FACE.get(key); if (!st) { st = { seed: hashOf(key), next: 0, tx: 0, ty: 0, blinkAt: now + 1500 + Math.random() * 4000, blink: 1 }; FACE.set(key, st); }
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2, near = now - mouse.t < 2500, lid = Number(box.dataset.lid) || 1;
     if (box.gaze) { const dx = box.gaze[0] - cx, dy = box.gaze[1] - cy, d = Math.hypot(dx, dy) || 1, f = Math.min(1, d / 60); st.tx = dx / d * 3.2 * f; st.ty = dy / d * 2.6 * f; }
     else if (near) { const dx = mouse.x - cx, dy = mouse.y - cy, d = Math.hypot(dx, dy) || 1, f = Math.min(1, d / 240); st.tx = dx / d * 3.2 * f; st.ty = dy / d * 2.4 * f; }
-    else if (now > st.next) { const k = Math.random(); st.tx = k < 0.35 ? 0 : (Math.random() * 2 - 1) * 3; st.ty = k < 0.35 ? 0 : (Math.random() * 2 - 1) * 2; st.next = now + 1400 + Math.random() * 3200; }
+    else if (now > st.next) { const k = Math.random(); st.tx = k < 0.35 ? 0 : (Math.random() * 2 - 1) * 3; st.ty = k < 0.35 ? 0 : (Math.random() * 2 - 1) * 2; st.next = (Math.floor(now / GLANCE_MS) + 1 + Math.floor(Math.random() * 3)) * GLANCE_MS; }
     spring(st, 'x', st.tx, dt); spring(st, 'y', st.ty, dt); spring(st, 'r', st.tx * 2.2, dt, 60, 0.6);
     if (now > st.blinkAt) { st.blinkStart = now; st.blinkAt = now + 2500 + Math.random() * 5000 + (Math.random() < 0.2 ? -2000 : 0); }
     const bt = st.blinkStart ? (now - st.blinkStart) / 150 : 2, blink = lid * (bt < 1 ? 1 - Math.sin(bt * Math.PI) * 0.9 : 1);
     const working = opts.working?.(box) ? Math.sin(now / 260 + st.seed) * 1.1 : 0;
+    if (working || bt < 1 || Math.abs(st.x - st.tx) + Math.abs(st.y - st.ty) > .04 || Math.abs(st.xv) + Math.abs(st.yv) + Math.abs(st.rv) > .2) moving = true;
+    wake = Math.min(wake, st.next, st.blinkAt);
     const fb = svg.querySelector('.fb'), fe = svg.querySelector('.fe');
     const bodyT = `translate(${(st.x * 0.35).toFixed(1)} ${(working + st.y * 0.25).toFixed(1)}) rotate(${st.r.toFixed(1)} 20 20)`;
     const sx = 1 - Math.min(0.3, Math.abs(st.x) * 0.07), eyesT = `translate(${(st.x * 1.25).toFixed(1)} ${st.y.toFixed(1)}) translate(${(25 * (1 - sx)).toFixed(1)} ${(13.8 * (1 - blink)).toFixed(1)}) scale(${sx.toFixed(2)} ${blink.toFixed(2)})`;
     if (fb && fb.getAttribute('transform') !== bodyT) fb.setAttribute('transform', bodyT);
     if (fe && fe.getAttribute('transform') !== eyesT) fe.setAttribute('transform', eyesT);
   }
-  if (seen) requestAnimationFrame(animateFaces);
-  else setTimeout(() => requestAnimationFrame(animateFaces), 1000);
+  if (seen && moving) setTimeout(() => requestAnimationFrame(animateFaces), FRAME_MS - 12);
+  else rest(seen ? Math.max(16, wake - now) : 1000);
 }
 window.BrokFaces = { COLORS, ALIAS, SHAPES, colorOf, hashOf, shapeSvg, svgFor, lookOf, animate };
 })();

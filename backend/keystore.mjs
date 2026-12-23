@@ -19,6 +19,19 @@ export function read(service, account) {
   return fileAll()[`${service}/${account}`] || '';
 }
 
+export class Locked extends Error {}
+export function look(service, account) {
+  if (!mac && !linuxSecret) {
+    if (!fs.existsSync(FILE)) return '';
+    try { return JSON.parse(fs.readFileSync(FILE, 'utf8'))[`${service}/${account}`] || ''; } catch { throw new Locked('Brok could not read its saved keys.'); }
+  }
+  const r = mac ? spawnSync('/usr/bin/security', ['find-generic-password', '-s', service, '-a', account, '-w'], { encoding: 'utf8' })
+    : spawnSync('secret-tool', ['lookup', 'service', service, 'account', account], { encoding: 'utf8' });
+  if (r.status === 0) return r.stdout.trim();
+  if (mac ? r.status === 44 : r.status === 1 && !r.stderr.trim()) return '';
+  throw new Locked(`Brok could not open ${mac ? 'the Keychain' : 'your password store'} just now. Unlock it and try again.`);
+}
+
 export function write(service, account, value) {
   const v = String(value || '');
   if (/[\n\r]/.test(v) || /["\n\\]/.test(service) || /["\n\\\s]/.test(account)) throw new Error('That key has characters that cannot be stored.');

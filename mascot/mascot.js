@@ -138,7 +138,7 @@ function viewName() {
   return 'closed';
 }
 
-const TITLE = { approval: ['wants your', 'OK'], memory: ['wants to', 'remember this'], question: ['has a', 'question'], form: ['needs some', 'details'], secret: ['needs a', 'secret'] };
+const TITLE = { approval: ['wants your', 'OK'], memory: ['wants to', 'remember this'], question: ['has a', 'question'], form: ['needs some', 'details'], secret: ['needs a', 'secret'], app: ['would like', 'an app'] };
 const askTitle = (it) => { const [a, b] = TITLE[it.kind] || TITLE.question; return `${esc(it.botName)} ${a} <span class="sf" style="font-size:1.18em">${b}</span>`; };
 function askButtons(it, i) {
   if (!decisive(it)) return `<button class="btn pri" data-act="pend-open" data-i="${i}">Open</button><button class="btn" data-act="later">Later</button>`;
@@ -421,6 +421,7 @@ window.stage.onChange = () => render();
 window.dayKit.face = (s) => faceHtml(brokBot(), s, '');
 window.stage.onTalk = () => { hovering = false; window.stage.fold(); render(); startTalk(); };
 setInterval(() => { if (lastView !== 'talk') render(); }, 1000);
+(function livelyLater() { setTimeout(() => { body.classList.add('lively'); setTimeout(() => { body.classList.remove('lively'); livelyLater(); }, 1700); }, 6000 + Math.random() * 3000); })();
 (function blinkLater() { setTimeout(() => { body.classList.add('blink'); setTimeout(() => { body.classList.remove('blink'); blinkLater(); }, 260); }, 3800 + Math.random() * 2400); })();
 
 async function post(method, payloadObj) {
@@ -1211,6 +1212,7 @@ function assistantLine(it) {
   if (it.botId && it.botId === D.main) return it.kind === 'approval' ? 'I need your okay before I carry on, it is in the notch.' : `I need something from you.${about}`;
   if (it.kind === 'approval') return `Hey, ${who} needs your okay before it carries on. Have a look in the notch.`;
   if (it.kind === 'secret') return `Hey, ${who} needs a password or key from you.${about}`;
+  if (it.kind === 'app') return `Hey, ${who} would like to use one of your apps.${about}`;
   if (it.kind === 'form') return `Hey, ${who} needs a few details from you.${about}`;
   return `Hey, ${who} has a question for you.${about}`;
 }

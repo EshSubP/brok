@@ -1,0 +1,49 @@
+.apx, .apa {
+  --out:cubic-bezier(.23,1,.32,1); --glide:cubic-bezier(.2,0,0,1); --spring:cubic-bezier(.34,1.56,.64,1); --dim:#a9a9ab; --rule:#ffffff12; --pink:#ff7fbf; --ok:#2fd27a; --warn:#ffb547;
+  .apm { position:relative; width:calc(var(--s) * 1.4); height:44px; display:grid; place-items:center; flex:none; }
+  .apl { display:block; flex:none; border-radius:0; transition:filter 240ms ease,opacity 160ms ease; } .nolo { display:grid; place-items:center; font-weight:650; color:#f5f5f5; }
+  .apring { position:absolute; left:50%; top:50%; width:calc(var(--s) * 1.95); height:calc(var(--s) * 1.95); margin:calc(var(--s) * -.975); overflow:visible; pointer-events:none; opacity:0; transition:opacity 200ms ease-out; }
+  .apring circle { fill:none; stroke:var(--pink); stroke-width:2; stroke-linecap:round; stroke-dasharray:26 74; transform-origin:center; transition:stroke 300ms ease-out,stroke-dasharray 420ms var(--glide); }
+  .apm.wait .apring, .apm.yay .apring { opacity:1; } .apm.wait .apring circle { animation:ap-orbit 1.1s linear infinite; } .apm.wait .apl { animation:ap-breathe 1.1s ease-in-out infinite alternate; }
+  .apm.yay .apring circle { stroke:var(--ok); stroke-dasharray:100 0; } .apm.yay .apl { animation:ap-land 460ms var(--spring) both; } .apm.yay::after { content:""; position:absolute; left:50%; top:50%; width:calc(var(--s) * 1.95); height:calc(var(--s) * 1.95); margin:calc(var(--s) * -.975); border-radius:50%; border:2px solid var(--ok); animation:ap-burst 700ms var(--out) both 180ms; pointer-events:none; }
+  .apm.out .apl { filter:grayscale(1) brightness(.75); }
+  .shim { background:linear-gradient(100deg,#a4a4a8 35%,#fff 50%,#a4a4a8 65%) 100% 0/250% 100%; -webkit-background-clip:text; background-clip:text; color:transparent !important; animation:ap-shim 1.8s linear infinite; }
+  .warn { color:var(--warn) !important; }
+  .apb { display:flex; gap:8px; flex:none; align-items:center; animation:ap-side 240ms var(--out) both; }
+  .apf { display:flex; flex:none; } .apf.all { flex-wrap:wrap; }
+  .apf button { position:relative; width:42px; height:44px; padding:0; display:grid; place-items:center; border-radius:12px; animation:ap-pop 420ms var(--spring) both; animation-delay:calc(var(--i,0) * 45ms); }
+  .apf .face { transition:filter 200ms ease,scale 380ms var(--spring); } .apf button[aria-pressed=false] .face { filter:grayscale(1) brightness(.52); scale:.84; } .apf button:active .face { scale:.9; }
+  .apf button[data-n]::after { content:attr(data-n); position:absolute; bottom:100%; left:50%; translate:-50% 3px; background:#f5f5f5; color:#121212; font-size:12px; line-height:16px; font-weight:550; padding:4px 8px; border-radius:7px; opacity:0; pointer-events:none; white-space:nowrap; max-width:180px; overflow:hidden; text-overflow:ellipsis; transition:opacity 125ms ease,translate 125ms ease; z-index:3; }
+  .apf button:focus-visible::after { opacity:1; translate:-50% 0; } .apf .apmore { color:var(--dim); font-size:12.5px; width:auto; min-width:42px; padding:0 8px; }
+  .apn { flex:1; min-width:0; } .apn b { display:block; font-size:14px; line-height:20px; font-weight:550; overflow-wrap:anywhere; } .apn small { display:block; font-size:12.5px; line-height:18px; color:var(--dim); animation:ap-word 240ms var(--out) both; overflow-wrap:anywhere; } .apn small.shim { animation:ap-word 240ms var(--out) both,ap-shim 1.8s linear infinite; width:fit-content; }
+  @media (hover:hover) { .apf button:hover::after { opacity:1; translate:-50% 0; } .apf button[aria-pressed=false]:hover .face { filter:grayscale(.2) brightness(.7); scale:.92; } }
+}
+.apx {
+  .aph { display:flex; align-items:end; justify-content:space-between; gap:16px; margin-top:28px; padding-bottom:8px; border-bottom:1px solid var(--rule); } .aph h3 { font-size:14px; line-height:20px; font-weight:600; } .aph span { font-size:12.5px; color:var(--dim); } .aph .fld { width:200px; }
+  .apnone { margin-top:14px; max-width:56ch; color:var(--dim); }
+  .apr { position:relative; display:flex; align-items:center; gap:14px; min-height:68px; padding:6px 0; border-bottom:1px solid #ffffff0f; flex-wrap:wrap; }
+  .aplist .apr { animation:ap-in 340ms var(--out) both; } .aplist .apr.wait, .aplist .apr.yay { flex-wrap:nowrap; } .aplist .apr.yay::before { content:""; position:absolute; inset:0 -12px; border-radius:12px; background:linear-gradient(90deg,transparent,#2fd27a24,transparent) -60% 0/60% 100% no-repeat; animation:ap-sweep 900ms var(--glide) both 120ms; pointer-events:none; }
+  .aplist .apn { flex:1 1 150px; } .aplist .apf.all { max-width:min(100%,460px); justify-content:flex-end; }
+  .apdots { width:36px; height:36px; display:grid; place-items:center; color:#a0a0a4; border-radius:10px; flex:none; margin-inline-start:-6px; transition:background-color 120ms ease,transform 150ms ease-out; } .apdots:active { transform:scale(.96); }
+  .ap2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:48px; } .ap2 .apr { min-height:58px; flex-wrap:nowrap; animation:ap-in 340ms var(--out) both; animation-delay:calc(var(--i) * 28ms); } .ap2 .apn b { font-size:13.5px; } .ap2 .apl { transition:transform 320ms var(--spring); }
+  .aplink { display:flex; gap:8px; padding-top:12px; } .aplink .fld { flex:1; } .aplink.bad .fld { box-shadow:inset 0 0 0 1.5px var(--bad); }
+  @media (hover:hover) { .apdots:hover { background:#ffffff0f; color:#fff; } .ap2 .apr:hover .apl { transform:translateY(-2px) scale(1.12) rotate(-4deg); } }
+  @media (max-width:900px) { .ap2 { grid-template-columns:minmax(0,1fr); } .aplist .apf.all { justify-content:flex-start; } }
+}
+.apa {
+  overflow:visible; section { display:flex; gap:16px; padding:6px 0 8px 4px; max-width:560px; } &[data-st=choose] section { display:block; }
+  .apm { height:auto; align-self:flex-start; width:54px; aspect-ratio:1; } .apt { flex:1; min-width:0; padding-top:2px; }
+  h4 { margin:0; font-size:18px; line-height:24px; font-weight:600; letter-spacing:-.012em; text-wrap:balance; overflow-wrap:anywhere; animation:ap-up 320ms var(--out) both; } p { margin:4px 0 0; color:#b4b4b7; font-size:14px; line-height:21px; text-wrap:pretty; overflow-wrap:anywhere; animation:ap-up 320ms 50ms var(--out) both; width:fit-content; } p.shim { animation:ap-up 320ms 50ms var(--out) both,ap-shim 1.8s linear infinite; }
+  .apw { display:flex; align-items:baseline; gap:12px; margin-top:12px; animation:ap-up 320ms 90ms var(--out) both; } .apw > span { color:var(--dim); font-size:12.5px; flex:none; } .apw .apf { flex:1; min-width:0; } .apb { margin-top:12px; flex-wrap:wrap; animation:ap-up 320ms 130ms var(--out) both; }
+  &[data-st=ask] .apm .apl { animation:ap-hello 520ms var(--spring) both; }
+  .aptick { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:#1f9f5b; margin-inline-start:10px; vertical-align:-3px; } .aptick path { stroke-dasharray:1; } &.fresh .aptick { animation:ap-pop 380ms var(--spring) both 260ms; path { animation:ap-tick 300ms var(--out) both 420ms; } }
+  &[data-st=no], &[data-st=gone] { h4 { font-size:14px; line-height:20px; font-weight:500; color:#a9a9ab; } p { font-size:12.5px; margin:0; } .apm { width:28px; } .apl { scale:.6; } section { align-items:center; } }
+  .apo { margin-top:8px; } .apo .apr { display:flex; align-items:center; gap:14px; width:100%; min-height:52px; text-align:start; border-bottom:1px solid #ffffff0f; animation:ap-in 320ms var(--out) both; animation-delay:calc(var(--i) * 40ms); } .apo .apm { width:34px; align-self:center; } .apo .apl { animation:none !important; } .apo .apn b { font-size:14px; transition:color 120ms ease,translate 200ms var(--out); } .apo small { color:var(--dim); font-size:12.5px; }
+  @media (hover:hover) { .apo .apr:hover b { color:#ff9fcf; translate:3px 0; } }
+}
+.apghost { position:fixed; z-index:200; pointer-events:none; transform-origin:0 0; will-change:transform; } .apin { display:inline-grid; vertical-align:-2px; margin-inline-end:6px; }
+@keyframes ap-tick { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } } @keyframes ap-orbit { to { transform:rotate(360deg); } } @keyframes ap-breathe { from { transform:scale(.9); } to { transform:none; } } @keyframes ap-land { from { transform:scale(.8); } }
+@keyframes ap-burst { from { opacity:.8; } to { opacity:0; transform:scale(1.7); } } @keyframes ap-shim { to { background-position:-50% 0; } } @keyframes ap-pop { from { opacity:0; transform:scale(.6) translateY(6px); } }
+@keyframes ap-word { from { opacity:0; filter:blur(3px); transform:translateY(4px); } } @keyframes ap-in { from { opacity:0; filter:blur(4px); transform:translateY(12px); } } @keyframes ap-up { from { opacity:0; filter:blur(4px); transform:translateY(8px); } } @keyframes ap-side { from { opacity:0; transform:translateX(8px); } }
+@keyframes ap-sweep { to { background-position:160% 0; } } @keyframes ap-hello { from { opacity:0; transform:scale(.7) rotate(-10deg); } }
+@media (prefers-reduced-motion:reduce) { .apx *, .apx *::before, .apx *::after, .apa *, .apa *::before, .apa *::after { animation:none !important; transition-duration:1ms !important; } .shim { color:#a4a4a8 !important; background:none !important; } }

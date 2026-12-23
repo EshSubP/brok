@@ -21,7 +21,7 @@ const out = (o, text) => { console.log(flags.json ? JSON.stringify(o, null, 2) :
 const fail = (msg, code = 1) => { if (flags.json) console.log(JSON.stringify({ error: msg })); else console.error('brok: ' + msg); process.exit(code); };
 
 async function gw(method, p, body) {
-  const k = key(); if (!k) fail('no team key. Make one in Brok, Settings, Plugins (it is saved for this command), or set BROK_KEY.', 2);
+  const k = key(); if (!k) fail('no team key. Make one in Brok, Settings, Apps (it is saved for this command), or set BROK_KEY.', 2);
   const r = await fetch(HOOK + p, { method, headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).catch(() => fail('Brok is not running.', 3));
   const j = await r.json().catch(() => ({}));
   if (!r.ok && r.status !== 202) fail(j.error || `HTTP ${r.status}`, r.status === 409 ? 4 : 1);

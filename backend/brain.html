@@ -213,7 +213,11 @@ function measureCloud() {
   cloud = { x, y, r: d[Math.floor(d.length * .9)] || 100, edge: d[Math.floor(d.length * .98)] || 100 };
 }
 
-function frame(t) { step(); if (!drag) cam.a += .00025; draw(t); requestAnimationFrame(frame); }
+function frame(t) {
+  step(); if (!drag) cam.a += .00025; draw(t);
+  if (document.hidden || !top.document.hasFocus()) setTimeout(() => requestAnimationFrame(frame), pulses.length ? 40 : 250);
+  else requestAnimationFrame(frame);
+}
 
 function pickAt(sx, sy) {
   let best = null, bd = 1e9;

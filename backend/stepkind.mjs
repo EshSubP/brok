@@ -5,12 +5,13 @@ const COMMANDS = [
   ['files', /\b(find|ls|du|md5|md5sum|shasum|sha256sum|cksum|fdupes|grep|rg|mdfind|cat|head|tail|wc|stat|tree|sort|cp|mv)\b/],
 ];
 const TOOLS = [
+  ['app', /^(useApp|appTools|connectApp)$/],
   ['mail', /email|mail/i], ['talk', /message|delegate|askBot|imessage|whatsapp/i], ['media', /image|video|screenshot|seeScreen/i],
   ['web', /web|browse|navigate|^click|url|computer/i], ['code', /^(edit|write)|notebook|draft|save/i], ['files', /read|find|search|open|list|library/i], ['plan', /plan|task|routine/i],
 ];
 const WORDS = {
   test: 'testing', down: 'downloading', build: 'building', files: 'looking through files', run: 'running things', mail: 'checking email', talk: 'talking to the team',
-  media: 'working on pictures', web: 'browsing', code: 'writing', plan: 'planning', think: 'thinking', other: 'working',
+  media: 'working on pictures', web: 'browsing', code: 'writing', plan: 'planning', app: 'working in your apps', think: 'thinking', other: 'working',
 };
 const match = (list, text) => list.find(([, re]) => re.test(text))?.[0];
 

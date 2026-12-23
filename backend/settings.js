@@ -8,7 +8,7 @@ window.BrokSettings = (() => {
     ['usage', 'Usage', '', 'M4 19V11M10 19V5M16 19v-6M22 19H2'],
     ['bots', 'Bots', 'Your Bots', 'M5 9a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM10 11v2M14 11v2'],
     ['voice', 'Voice', '', 'M12 3v11M8 7v4M16 7v4M4 9v1M20 9v1M12 18v3'],
-    ['plugins', 'Plugins', '', 'M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5'],
+    ['plugins', 'Apps', '', 'M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5'],
     ['mac', 'This Mac', 'This computer', 'M4 5h16v11H4zM9 20h6M12 16v4'],
     ['backup', 'Backup', '', 'M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6zM9 12l2 2 4-4'],
   ];
@@ -16,11 +16,11 @@ window.BrokSettings = (() => {
     ['Model for a Bot', 'models'], ['Model for routines', 'models'], ['Ollama', 'models'], ['Download an open model', 'models'], ['LM Studio address', 'models'], ['When the plan runs out', 'models'],
     ['Deepgram key', 'keys'], ['Gemini key', 'keys'], ['OpenAI key', 'keys'], ['Claude account', 'keys'], ['Pictures and video', 'keys'], ['Weekly limit', 'usage'], ['Spending limits', 'usage'], ['Usage by Bot', 'usage'],
     ['Notifications', 'bots'], ['Approvals', 'bots'], ['Pause a Bot', 'bots'], ['Blocked tools', 'bots'], ['Shared logins', 'bots'], ['Microphone', 'voice'], ['Speaker', 'voice'], ['Test your voice', 'voice'], ['Background noise', 'voice'], ["Brok's voice", 'voice'], ['Dictation style', 'voice'], ['Sounds', 'voice'],
-    ['Permissions', 'mac'], ['Screen recording', 'mac'], ['Bot computers', 'mac'], ['Bots at the same time', 'mac'], ['Speed on this Mac', 'mac'], ['Rules for using my Mac', 'mac'], ['Restore a backup', 'backup'], ['Move in from ChatGPT', 'backup'], ['MCP servers', 'plugins'], ['Bot API and team key', 'plugins'], ['Share my team', 'plugins']];
+    ['Permissions', 'mac'], ['Screen recording', 'mac'], ['Bot computers', 'mac'], ['Bots at the same time', 'mac'], ['Speed on this Mac', 'mac'], ['Rules for using my Mac', 'mac'], ['Restore a backup', 'backup'], ['Move in from ChatGPT', 'backup'], ['Connect an app', 'plugins'], ['Notion, Linear, Stripe, Jira', 'plugins'], ['Slack, Gmail and Google Sheets', 'plugins'], ['Plugins and MCP servers', 'plugins'], ['Bot API and team key', 'plugins'], ['Share my team', 'plugins']];
   const OLD = { '/brok/setup': 'models', '/brok/setup?view=accounts': 'keys', '/brok/bots-page': 'bots', '/brok/usage-page': 'usage', '/brok/backup-page': 'backup', '/brok/plugins-page': 'plugins', '/brok/media-page': 'keys', '/brok/permissions-page': 'mac' };
   const SRC = {
     models: () => api('models'), keys: () => api('keys').then(r => r.keys), accounts: () => get('/brok/accounts'), meters: () => get('/brok/accounts-usage'), week: () => api('usage-week'), paid: () => api('usage-paid'),
-    usage: () => get('/brok/usage-data?days=90'), bots: () => get('/brok/bots'), plugins: () => get('/brok/plugins'), perms: () => get('/brok/permissions'), backups: () => get('/brok/backups'), status: () => get('/brok/status'),
+    usage: () => get('/brok/usage-data?days=90'), bots: () => get('/brok/bots'), plugins: () => get('/brok/plugins'), apps: () => api('apps'), perms: () => get('/brok/permissions'), backups: () => get('/brok/backups'), status: () => get('/brok/status'),
     media: () => get('/brok/media'), prefs: () => api('prefs'), voices: () => post('/brok/voice-check', {}).then(r => { if (!r.voices) throw new Error(r.error || 'The voices could not be loaded. Check your Deepgram key.'); return r.voices; }), upd: () => get('/brok/update'),
   };
   const NEAR_LIMIT = 80;

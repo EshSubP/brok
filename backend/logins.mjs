@@ -8,20 +8,23 @@ const FILE = path.join(P.DATA, 'logins.enc');
 const SERVICE = 'Brok Logins';
 
 function key() {
-  let k = KS.read(SERVICE, 'jar');
+  let k = KS.look(SERVICE, 'jar');
   if (!/^[0-9a-f]{64}$/.test(k)) { k = crypto.randomBytes(32).toString('hex'); KS.write(SERVICE, 'jar', k); fs.rmSync(FILE, { force: true }); }
   return Buffer.from(k, 'hex');
 }
 
+let shut = false;
 function load() {
+  shut = false;
   try {
     const b = fs.readFileSync(FILE), d = crypto.createDecipheriv('aes-256-gcm', key(), b.subarray(0, 12));
     d.setAuthTag(b.subarray(b.length - 16));
     return JSON.parse(Buffer.concat([d.update(b.subarray(12, b.length - 16)), d.final()]).toString());
-  } catch { return {}; }
+  } catch (e) { shut = e instanceof KS.Locked; return {}; }
 }
 
 function store() {
+  if (shut) { const old = load(); if (shut) return; for (const [k, c] of Object.entries(old.cookies || {})) jar[k] ??= c; }
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key(), iv);
   const data = Buffer.concat([c.update(JSON.stringify({ cookies: jar, seen: [...seen] })), c.final()]);
   fs.mkdirSync(path.dirname(FILE), { recursive: true });

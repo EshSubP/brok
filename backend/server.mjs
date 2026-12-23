@@ -39,6 +39,7 @@ async function serveJsonRpc(res, body, short) {
 const html = s => `<!doctype html><meta charset=utf-8><title>Brok</title><body style="font:15px -apple-system;display:grid;place-items:center;height:90vh;background:#121212;color:#f5f5f5">${s}</body>`;
 
 // Brok's own setup endpoints (local only; JSON POSTs need same-origin, so web pages can't drive them).
+const plainText = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 async function brokRoute(req, res, p, body) {
   const C = await import('./config.mjs');
   const json = (o, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -46,6 +47,7 @@ async function brokRoute(req, res, p, body) {
   const input = isPost ? JSON.parse(body.toString() || '{}') : {};
   try {
     if (p === '/brok/app' || p.startsWith('/brok/app/') || (p !== '/brok/dropdown.js' && /^\/brok\/[a-z]+\.(js|css)$/.test(p))) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
+    if (p === '/brok/apps/back' && req.method === 'GET') { const r = await (await import('./apps.mjs')).landing(new URL(req.url, 'http://x').searchParams); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'" }); return res.end(fs.readFileSync(new URL('./appback.html', import.meta.url), 'utf8').replace('%STATE%', r.ok ? 'yes' : 'no').replaceAll('%TITLE%', plainText(r.title)).replace('%TEXT%', plainText(r.text))); }
     if (p === '/brok/status') return json({ ...C.status(), box: await (await import('./box.mjs')).info() });
     if (p === '/brok/setup') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./setup.html', import.meta.url))); }
     if (p === '/brok/dropdown.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./dropdown.js', import.meta.url))); }
@@ -213,7 +215,7 @@ async function brokRoute(req, res, p, body) {
 
 function onRequest(req, res) {
   if (!G.allowed(req, { openFiles: req.url.startsWith('/files/') })) return G.deny(res);
-  if (MAC.progress() && G.fromBrowser(req)) return G.deny(res);
+  if (MAC.progress() && G.fromBrowser(req) && !req.url.startsWith('/brok/apps/back?')) return G.deny(res);
   if (COMPAT?.early(req, res)) return;
   const chunks = []; req.on('data', c => chunks.push(c)); req.on('end', async () => {
     const body = Buffer.concat(chunks);

@@ -10,7 +10,7 @@ const KEY_FILE = process.env.BROK_KEY_FILE || path.join(P.DATA, 'team.key');
 const key = () => process.env.BROK_KEY || (fs.existsSync(KEY_FILE) ? fs.readFileSync(KEY_FILE, 'utf8').trim() : '');
 
 async function gw(method, p, body) {
-  const k = key(); if (!k) throw new Error('No Brok team key. Make one in Brok, Settings, Plugins.');
+  const k = key(); if (!k) throw new Error('No Brok team key. Make one in Brok, Settings, Apps.');
   const r = await fetch(HOOK + p, { method, headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
     .catch(() => { throw new Error('Brok is not running on this Mac.'); });
   const j = await r.json().catch(() => ({}));

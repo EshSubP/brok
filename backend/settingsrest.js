@@ -88,8 +88,6 @@
 
   const POPULAR = [
     { n: 'GitHub', d: 'Issues, pull requests and code', t: '{"github":{"type":"http","url":"https://api.githubcopilot.com/mcp/","headers":{"Authorization":"Bearer <token>"}}}', h: 'github.com/settings/tokens' },
-    { n: 'Notion', d: 'Read and write your pages', t: 'NOTION_TOKEN= npx -y @notionhq/notion-mcp-server', h: 'notion.so/profile/integrations' },
-    { n: 'Stripe', d: 'Payments, customers, invoices', t: 'STRIPE_SECRET_KEY= npx -y @stripe/mcp --tools=all', h: 'dashboard.stripe.com/apikeys' },
     { n: 'Bitwarden', d: 'Your password vault, unlocked', t: 'BW_SESSION= npx -y @bitwarden/mcp-server', h: 'bw unlock in a terminal' },
     { n: 'Context7', d: 'Up to date docs for any library', t: 'npx -y @upstash/context7-mcp' },
     { n: 'Brave Search', d: 'Web search with a free key', t: 'BRAVE_API_KEY= npx -y @brave/brave-search-mcp-server', h: 'brave.com/search/api' },
@@ -103,15 +101,16 @@
     return P.servers.map(s => `<div class="rw" data-k="s-${esc(s.name)}"><div class="logo">${esc(s.name[0].toUpperCase())}</div><div class="g"><b>${esc(s.name)}</b><small class="el">${esc(s.target)}</small></div><select class="fld" aria-label="Who can use ${esc(s.name)}" data-ch="srvBots" data-name="${esc(s.name)}"><option value="">Every Bot</option>${P.bots.map(b => `<option value="${b.id}"${s.bots.length === 1 && s.bots[0] === b.id ? ' selected' : ''}>Only ${esc(b.name)}</option>`).join('')}</select>${button('srvDrop', sure === 'srv' + s.name ? `Remove ${esc(s.name)}` : 'Remove', { v: s.name, cls: sure === 'srv' + s.name ? 'red' : 'no' })}${toggle('srvOn', s.enabled, `Use ${s.name}`, s.name)}</div>`).join('');
   }
   page('plugins', {
-    title: 'Plugins', sub: 'Give your Bots new tools through MCP servers you trust. Each new tool still asks the first time.', needs: ['plugins'], leave: () => { pl.key = null; },
+    title: 'Apps', sub: 'What your Bots can work with. They ask you before they change anything.', needs: ['plugins', 'apps'], enter: () => BrokApps.enter(), after: body => BrokApps.after(body), leave: () => { pl.key = null; BrokApps.leave(); },
     html: () => {
-      const P = D.plugins; if (!P) return problem('plugins') || later;
+      const P = D.plugins; if (!P || !D.apps) return problem('plugins') + problem('apps') || later;
       const k = P.keys, plan = pl.plan;
-      return `<div class="sec"><h3>Add one</h3><p>Paste a link, a <code>claude mcp add</code> command, an npx, uvx or docker line, or JSON. Brok works out how to run it.</p><div style="margin-top:12px">${field('mcp', '', { area: 3, label: 'Link or command', hint: pl.from ? `Paste the link from ${pl.from}` : 'claude mcp add github -- npx -y @modelcontextprotocol/server-github' })}</div>
+      return `${BrokApps.html()}
+        <div class="sec">${row('Your own servers', P.servers.length ? `${P.servers.length} added` : 'For a service that gives you a key or a command', button('foldOwn', st.own ? 'Close' : 'Show', { more: ` aria-expanded="${!!st.own}"` }))}${fold(st.own, `<div style="padding-top:10px"><p class="dim">Paste a link, a <code>claude mcp add</code> command, an npx, uvx or docker line, or JSON. Brok works out how to run it.</p><div style="margin-top:12px">${field('mcp', '', { area: 3, label: 'Link or command', hint: pl.from ? `Paste the link from ${pl.from}` : 'claude mcp add github -- npx -y @modelcontextprotocol/server-github' })}</div>
         ${fold(!!pl.needs, `<div class="stk" style="padding-top:12px"><span>${esc(pl.name)} needs ${pl.needs?.length === 1 ? 'a key' : 'these keys'}${pl.hint ? `. Get it at ${esc(pl.hint)}` : ''}</span>${(pl.needs || []).map(n => field('need-' + n, '', { label: n, hint: n, kind: 'password' })).join('')}</div>`)}
         <div class="acts1">${button('mcpAdd', pl.busy === 'add' ? 'Adding…' : 'Add', { cls: 'pri', off: pl.busy === 'add' })}${pl.needs ? button('mcpStop', 'Cancel', { cls: 'no' }) : ''}</div></div>
-        ${P.servers.length ? `<div class="sec"><h3>Your servers</h3>${serversHtml(P)}</div>` : ''}
-        <div class="sec"><h3>Popular</h3>${POPULAR.slice(0, st.allPop ? 99 : 4).map(p => row(p.n, p.d, button('popular', 'Add', { v: p.n, label: `Add ${p.n}` }), { key: p.n })).join('')}<button type="button" class="lnk" data-do="morePop" style="margin-top:8px">${st.allPop ? 'Show fewer' : `Show ${POPULAR.length - 4} more`}</button></div>
+        ${serversHtml(P)}
+        <div style="margin-top:18px">${POPULAR.slice(0, st.allPop ? 99 : 4).map(p => row(p.n, p.d, button('popular', 'Add', { v: p.n, label: `Add ${p.n}` }), { key: p.n })).join('')}<button type="button" class="lnk" data-do="morePop" style="margin-top:8px">${st.allPop ? 'Show fewer' : `Show ${POPULAR.length - 4} more`}</button></div>`)}</div>
         <div class="sec"><h3>Talk to your team from other apps</h3><p>Scripts, Shortcuts, Claude Desktop or Cursor can message your Bots. It all stays on this computer.</p>
           ${row('Team key', k.team ? 'Reaches every Bot. Saved for the brok command and other assistants.' : 'Reaches every Bot. Create one to use the brok command.', `${k.team ? button('teamDrop', sure === 'team' ? 'Remove team key' : 'Remove', { cls: sure === 'team' ? 'red' : 'no' }) : ''}${button('teamKey', k.team ? 'Replace' : 'Create')}`)}
           ${fold(!!pl.key, `<div class="stk" style="padding:10px 0"><span>${esc(pl.key?.who)} key. Copy it now, it is not shown again.</span><pre>${esc(pl.key?.key)}</pre><div>${button('copyKey', 'Copy key')}</div></div>`)}
@@ -131,7 +130,7 @@ curl -s http://127.0.0.1:${k.port}/bots/Brok/messages -H "Authorization: Bearer 
           ${row('Share your team', 'A folder with every Bot, their skills, rooms and paused routines', `${field('share', 'My Brok team', { label: 'Name for your team', width: '180px' })}${button('teamOut', 'Export')}`)}</div>`;
     },
     does: {
-      morePop: () => { st.allPop = !st.allPop; draw(); }, foldOne: () => { st.oneBot = !st.oneBot; draw(); }, foldHow: () => { st.how = !st.how; draw(); },
+      morePop: () => { st.allPop = !st.allPop; draw(); }, foldOne: () => { st.oneBot = !st.oneBot; draw(); }, foldHow: () => { st.how = !st.how; draw(); }, foldOwn: () => { st.own = !st.own; draw(); }, ...BrokApps.does,
       popular: n => { const p = POPULAR.find(x => x.n === n), box = document.getElementById('mcp'); Object.assign(pl, { from: p.link || '', hint: p.h || '', needs: null }); st.drafts.mcp = box.value = p.t || ''; draw(); box.closest('.pg').scrollTo({ top: 0, behavior: Kit.calm() ? 'auto' : 'smooth' }); if (p.t) return BrokSettings.addServer(); box.focus({ preventScroll: true }); },
       mcpAdd: () => BrokSettings.addServer(), mcpStop: () => { pl.needs = null; draw(); },
       srvBots: async (v, el) => { await plug('set', { name: el.dataset.name, bots: v ? [v] : [] }); load('plugins'); }, srvOn: async n => { await plug('set', { name: n, enabled: !D.plugins.servers.find(s => s.name === n).enabled }); load('plugins'); },

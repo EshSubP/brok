@@ -266,6 +266,7 @@ function renderRow(r) {
       const ap = m.approval, st = { approved: 'Allowed once', always: 'Always allowed', denied: 'Denied', expired: 'Expired' }[ap.status] || ap.status;
       return `<div class="row"><div class="chipcard" title="${esc(ap.command || ap.summary || '')}"><span class="ic">${ICON.shield}</span><b>Auto-review</b><span class="d">${esc(st)} · ${esc(ap.cardDescription || ap.summary || '')}</span></div></div>`;
     }
+    if (m.type === 'app-ask') return BrokApps.askHtml(r);
     const c = card(r); if (c) return `<div class="row" data-row="${esc(r.id)}">${c}</div>`;
     const who = b.author ? `<div class="who">${byId(b.author.id) ? face(byId(b.author.id), 's24') : ''}${esc(b.author.name)}</div>` : '';
     if (m.type === 'text') return `<div class="row">${who}<div class="msg text">${md(m.content)}</div>${readActs(r.id, m.content, b.author?.name)}</div>`;
@@ -322,6 +323,7 @@ const BUILDS = /\b(npm run build|pnpm build|yarn build|make\b|tsc\b|cargo build|
 const base = f => String(f || '').split('/').filter(Boolean).pop() || '';
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 function stepKind(b) {
+  if (b.name === 'useApp' || b.name === 'appTools') return 'app';
   const n = b.name || '', cmd = b.detail?.cmd || (n === 'runCommand' ? b.summary : '') || '';
   if (n === 'runCommand') return TESTS.test(cmd) ? 'test' : DOWNLOADS.test(cmd) ? 'down' : INSTALLS.test(cmd) ? 'install' : BUILDS.test(cmd) ? 'build' : 'run';
   if (/^(editFile|writeFile|editNotebook)$/.test(n)) return 'edit';
@@ -337,7 +339,7 @@ const KIND = {
   test: ['test', 'testing', 'Running', 'Ran'], down: ['down', 'downloading', 'Downloading with', 'Downloaded with'], install: ['down', 'installing', 'Installing with', 'Installed with'],
   build: ['build', 'building', 'Building with', 'Built with'], run: ['run', 'running commands', 'Running', 'Ran'], edit: ['edit', 'coding', 'Editing', 'Edited'],
   read: ['read', 'reading', 'Reading', 'Read'], search: ['search', 'looking through files', 'Searching', 'Searched'], websearch: ['search', 'researching', 'Searching the web for', 'Searched the web for'],
-  web: ['web', 'browsing', 'On', 'Visited'], talk: ['talk', 'checking with a Bot', 'Asking', 'Asked'], plan: ['plan', 'planning', 'Updating the plan', 'Updated the plan'], other: ['spark', 'working', '', ''],
+  web: ['web', 'browsing', 'On', 'Visited'], talk: ['talk', 'checking with a Bot', 'Asking', 'Asked'], plan: ['plan', 'planning', 'Updating the plan', 'Updated the plan'], other: ['spark', 'working', '', ''], app: ['spark', 'working in your apps', 'In', 'In'],
 };
 const human = n => String(n || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).toLowerCase().replace(/^./, c => c.toUpperCase());
 function stepText(b, now) {
@@ -349,6 +351,7 @@ function stepText(b, now) {
   if (k === 'web') return `${verb} ${esc(hostOf(d.url || b.summary) || human(b.name))}${(d.url || b.summary) && !hostOf(d.url || b.summary) ? ` <span class="dim">${esc(String(b.summary).slice(0, 60))}</span>` : ''}`;
   if (k === 'search') return `${verb} for ${code(d.query || b.summary)}`;
   if (k === 'plan') return verb;
+  if (k === 'app') return BrokApps.stepText(b, now);
   return `${esc(human(b.name))}${b.summary ? ` <span class="dim">${esc(String(b.summary).slice(0, 80))}</span>` : ''}`;
 }
 const durText = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`; };
@@ -433,6 +436,7 @@ function patchRows(parts, box = $('rows')) {
       const t = document.createElement('template'); t.innerHTML = html;
       const fresh = t.content.childElementCount === 1 ? t.content.firstElementChild : Object.assign(document.createElement('div'), { innerHTML: html });
       fresh._k = k; fresh._h = html;
+      if (el && fresh.dataset.morph && el.dataset.morph) { BrokApps.morph(el, fresh); el._h = html; have.delete(k); if (el === at) at = at.nextSibling; else box.insertBefore(el, at); continue; }
       if (el) { if (el === at) at = fresh; el.replaceWith(fresh); have.delete(k); }
       el = fresh;
     }
@@ -642,7 +646,7 @@ function connect() {
   });
   es.addEventListener('roster', () => refresh());
   es.addEventListener('meeting', e => BrokMeet.news(JSON.parse(e.data)));
-  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if (families.some(f => /task|automation/i.test(f))) { BrokTasks.news(); if (view === 'routines') openPage(view); } });
+  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if (families.includes('apps')) BrokApps.news(); if (families.some(f => /task|automation/i.test(f))) { BrokTasks.news(); if (view === 'routines') openPage(view); } });
   es.addEventListener('ping', e => { const d = JSON.parse(e.data); if (S.needs !== d.needs) BrokTasks.news(); S.needs = d.needs; S.unread = d.unread; renderList(); });
   es.addEventListener('hello', () => { if (connect.seen) { refresh(); if (view === 'chat' && cur) openAgent(cur); } connect.seen = true; });
 }

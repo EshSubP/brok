@@ -32,6 +32,7 @@ import * as MAC from './mac.mjs';
 import * as BG from './background.mjs';
 import * as NOTES from './notes.mjs';
 import * as AS from './aside.mjs';
+import * as APPS from './apps.mjs';
 import * as BM from './models.mjs';
 import * as J from './jobs.mjs';
 
@@ -78,6 +79,7 @@ function systemPrompt(agent, fresh = false, brain = null) {
     MEM.confirmed().length ? 'Things you remember about the user:\n' + MEM.confirmed().map(m => '- ' + m.text).join('\n') : '',
     IN.feedbackNote(agent.id),
     agent.reachRules ? `The user's own rules for messages you start yourself (notify_user, routine reports, scheduled finds; not replies to them). Follow them over your own judgement:\n${agent.reachRules}` : '',
+    agent.id ? APPS.promptNote(agent.id) : '',
     NOTES.promptNote(),
     BG.promptNote(agent),
   ].filter(Boolean).join('\n\n');
@@ -93,6 +95,7 @@ function toolDetail(n, i = {}) {
   if (i.command) d.cmd = cut(i.command, 400);
   if (i.file_path || i.notebook_path) d.file = cut(i.file_path || i.notebook_path, 300);
   if (i.url) d.url = cut(i.url, 300);
+  if (i.app) { d.app = cut(i.app, 60); d.act = cut(i.tool, 80).replace(/[_-]+/g, ' ').trim(); }
   if (i.query) d.query = cut(i.query, 200);
   if (n === 'Edit' && (i.old_string || i.new_string)) d.edit = { old: cut(i.old_string, 600), new: cut(i.new_string, 600) };
   if (n === 'MultiEdit' && i.edits?.[0]) d.edit = { old: cut(i.edits[0].old_string, 600), new: cut(i.edits[0].new_string, 600), more: i.edits.length - 1 };
@@ -100,7 +103,7 @@ function toolDetail(n, i = {}) {
   return Object.keys(d).length ? d : undefined;
 }
 function toolSummary(n, i = {}) {
-  const v = i.description || i.command || i.file_path || i.pattern || i.query || i.url || i.prompt || i.path || '';
+  const v = i.app ? [i.app, String(i.tool || '').replace(/[_-]+/g, ' ')].filter(Boolean).join(': ') : i.description || i.command || i.file_path || i.pattern || i.query || i.url || i.prompt || i.path || '';
   return String(v).split('\n')[0].slice(0, 200);
 }
 
@@ -259,7 +262,7 @@ function failAlert(agentId) {
 }
 
 const STALL_MS = Number(process.env.BROK_STALL_MS) || 20 * 60_000;
-const WAIT_TOOLS = new Set(['requestTakeover', 'askUser', 'askForm', 'requestSecret', 'approve']);
+const WAIT_TOOLS = new Set(['requestTakeover', 'askUser', 'askForm', 'requestSecret', 'connectApp', 'approve']);
 async function stallAlert(agentId, tx, info) {
   const agent = db.agents[agentId]; if (!agent) return;
   const procs = await AS.commands(info?.pid).catch(() => []);
@@ -314,7 +317,7 @@ function sayStandIn(agentId, tid, brain) {
 }
 
 const SECRET_DENY = () => {
-  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'claude-local')}/**`, `/${path.join(P.DATA, 'day')}/**`, `/${path.join(P.DATA, 'meetings')}/**`, `/${path.join(P.DATA, 'meeting-audio')}/**`, '~/.claude*/.credentials.json', '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
+  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc', 'apps.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'claude-local')}/**`, `/${path.join(P.DATA, 'day')}/**`, `/${path.join(P.DATA, 'meetings')}/**`, `/${path.join(P.DATA, 'meeting-audio')}/**`, '~/.claude*/.credentials.json', '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
   return [...files.flatMap(f => [`Read(${f})`, `Edit(${f})`]), ...['security find-generic-password', 'security find-internet-password', 'security dump-keychain', 'security export', 'secret-tool lookup', 'printenv'].map(c => `Bash(${c}:*)`)];
 };
 function afresh(asked, rows) {
@@ -401,7 +404,7 @@ function startClaude(agentId, agent, text, state, box, fresh, brain) {
   child.on('error', e => { err += `\nClaude Code could not start (${e.code || e.message})`; });
   child.on('close', code => {
     clearInterval(watch); open = false; state.steer = null;
-    finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId);
+    finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId); APPS.cancel(agentId);
     for (const row of tools.values()) if (row.body.status === 'pending') T.update(tx, row, { status: code ? 'failed' : 'completed', doneMs: Date.now() });
     if (code && code !== 130 && err.trim()) { T.append(tx, { kind: 'notice', text: 'Claude Code exited: ' + err.trim().split('\n').slice(-1)[0] }); if (!state.quiet) failAlert(agentId); }
     const ok = !code || code === 130;
@@ -441,7 +444,7 @@ function runApiTurn(agentId, agent, text, state, box, fresh, brain) {
     onToolDone: (row, ok, out) => T.update(tx, row, { status: ok ? 'completed' : 'failed', result: String(out).slice(0, 4000), doneMs: Date.now() }),
   }).then(() => true, e => { if (!ac.signal.aborted) { T.append(tx, { kind: 'notice', text: 'The Bot hit an error: ' + e.message }); failAlert(agentId); } return false; })
     .then(ok => {
-      finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId);
+      finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId); APPS.cancel(agentId);
       // keep history bounded, cutting only at user turns so tool calls stay paired
       while (history.length > 80) { const i = history.findIndex((m, k) => k > 0 && m.role === 'user' && typeof m.content === 'string'); if (i <= 0) break; history.splice(0, i); }
       save();
