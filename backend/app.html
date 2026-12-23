@@ -35,9 +35,16 @@ aside { background:var(--side); display:flex; flex-direction:column; min-height:
 .me-av:hover { background:var(--raise2); color:var(--text); }
 .pill { height:36px; border-radius:9999px; background:var(--raise); padding:0 16px; font-size:14px; font-weight:500; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 .pill:hover { background:var(--raise2); } .sf .pill { flex:1; }
-.updbar { margin:0 12px 8px; height:40px; border-radius:12px; background:#1884fc1f; color:#8cc4ff; font-size:13px; font-weight:500; display:flex; align-items:center; gap:8px; padding:0 12px; text-align:left; }
-.updbar:hover { background:#1884fc33; } .updbar svg { width:16px; height:16px; flex:none; } .updbar[hidden] { display:none; }
-.relnotes { white-space:pre-wrap; max-height:260px; overflow:auto; background:#ffffff08; border-radius:10px; padding:10px 12px; font-size:13px; color:var(--t66); margin:12px 0 16px; }
+.updbar { margin:0 16px; height:44px; display:flex; align-items:center; gap:8px; text-align:left; font-size:14px; font-weight:500; line-height:20px; transition:scale 150ms ease-out; } .updbar[hidden] { display:none; } .updbar:active { scale:.985; }
+.updbar .ic { width:36px; display:grid; place-items:center; flex:none; color:var(--t66); } .updbar .ic svg { width:18px; height:18px; }
+.updbar .ic i { width:14px; height:14px; border-radius:50%; border:1.5px solid var(--b18); border-top-color:var(--text); animation:spin .9s linear infinite; }
+.updbar .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.updbar .go { flex:none; height:28px; padding:0 12px; border-radius:9999px; background:var(--text); color:#121212; font-size:13px; display:grid; place-items:center; transition:background-color 120ms ease; }
+@media (hover:hover) { .updbar:hover .go { background:#fff; } }
+.upd h2 { margin:0; font-size:16px; font-weight:600; line-height:22px; } .upd .sub { color:var(--t54); font-size:13px; line-height:18px; margin:2px 0 0; }
+.upd .relnotes { max-height:300px; overflow:auto; overscroll-behavior:contain; margin:16px -20px 0; padding:14px 20px; border-block:1px solid var(--line); font-size:13px; line-height:19px; color:var(--t66); }
+.upd .relnotes b { color:var(--text); font-weight:500; } .upd .relnotes ul { margin:0 0 14px; padding-left:16px; } .upd .relnotes li { margin:0 0 7px; } .upd .relnotes li::marker { color:var(--t40); } .upd .relnotes p { margin:0 0 8px; } .upd .relnotes > :last-child { margin-bottom:0; }
+.upd .fine { color:var(--t54); font-size:12px; line-height:17px; margin:14px 0 16px; } .upd .acts { display:flex; gap:8px; justify-content:flex-end; }
 
 .face { width:36px; height:36px; flex:none; position:relative; }
 .face svg { width:100%; height:100%; display:block; overflow:visible; transform:scale(1.14); }

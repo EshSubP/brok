@@ -212,7 +212,7 @@ export async function handleMcp(req, res, body, token) {
     switch (m.method) {
       case 'initialize': return ok({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'brok', version: '1.0.0' } });
       case 'ping': return ok({});
-      case 'tools/list': return ok({ tools: TOOLS.map(({ run, ...t }) => t) });
+      case 'tools/list': return ok({ tools: offered().map(({ run, ...t }) => t) });
       case 'tools/call': {
         const t = TOOLS.find(t => t.name === m.params?.name);
         if (!t) return { jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'unknown tool' } };
@@ -245,7 +245,9 @@ function sendFile(agentId, { path: p, caption }) {
 }
 
 // Direct access for Brok's own API-mode agent (no MCP hop).
-export const toolSpecs = () => TOOLS.filter(t => t.name !== 'approve').map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+const NEEDS_MAC = new Set(['use_mac', 'ask_for_mac_step']);
+const offered = () => MAC.able() ? TOOLS : TOOLS.filter(t => !NEEDS_MAC.has(t.name));
+export const toolSpecs = () => offered().filter(t => t.name !== 'approve').map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 export async function callTool(agentId, name, args) {
   const t = TOOLS.find(t => t.name === name); if (!t) throw new Error('unknown tool ' + name);
   return fence(name, String(await t.run(agentId, args || {})));

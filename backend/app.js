@@ -255,8 +255,8 @@ function renderRow(r) {
   if (b.kind === 'message' && b.role === 'user') {
     if (b.replyTo) return '';
     if (b.fromAgent) { const f = byId(b.fromAgent.id); return `<div class="row"><div class="who">${f ? face(f, 's24') : ''}From ${esc(b.fromAgent.name)}</div><div class="msg text">${md(b.content)}</div></div>`; }
-    const q = splitQuote(b.content);
-    const bubble = b.content ? `<div class="msg">${q ? `<div class="q">${esc(q.quote)}</div>${esc(q.rest)}` : esc(b.content)}</div>` : '';
+    const said = b.content === INTERVIEW ? INTERVIEW_SUG : String(b.content || '').replace(/^\[voice\] /, ''), q = splitQuote(said);
+    const bubble = said ? `<div class="msg">${q ? `<div class="q">${esc(q.quote)}</div>${esc(q.rest)}` : esc(said)}</div>` : '';
     return `<div class="row me">${bubble}${b.waiting && isLive(cur) ? `<div class="waitnote">${esc(a?.name || 'The Bot')} reads this when its current step ends</div>` : ''}</div>`;
   }
   if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}${b.aside ? `<div class="who">Quick answer while ${esc(a?.name || 'it')} works</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${md(b.content) || (b.isStreaming ? '' : '')}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
@@ -653,7 +653,7 @@ async function send() {
   if (!dictating()) return sendNow();
   sending = true;
   const chat = cur;
-  try { if (await Dictate.stop() && cur === chat && view === 'chat') await sendNow(); } finally { sending = false; }
+  try { if (await Dictate.stop() && cur === chat && view === 'chat') return await sendNow(); } finally { sending = false; }
 }
 async function sendNow() {
   const box = $('input'), text = box.value.trim();
@@ -666,7 +666,8 @@ async function sendNow() {
   box.value = ''; pending = []; delete drafts[cur]; saveDraft(); drawChips(); grow(); renderComposer();
   const said = spots.length ? `${text}${text ? '\n\n' : ''}(Pointing at ${spots.join('; ')})` : text;
   const full = quote ? `> ${quote.who}: ${quote.text}\n\n${said}` : said;
-  try { await api('send', { agentId: cur, text: full, attachments }); forget(sentPending); } catch (e) { toast(e.message); box.value = text; pending = sentPending; drawChips(); renderComposer(); }
+  try { await api('send', { agentId: cur, text: full, attachments }); forget(sentPending); return true; } catch (e) { toast(e.message); box.value = text; pending = sentPending; drawChips(); renderComposer(); }
+  return false;
 }
 const spotName = s => `${s.label ? `${s.role ? s.role.toLowerCase() + ' ' : ''}“${s.label}”` : s.role ? s.role.toLowerCase() : 'this'} in ${s.app}`;
 async function pointAt() {
@@ -904,14 +905,20 @@ async function loadUpdate() {
   upd = await get('/brok/update').catch(() => upd);
   const b = $('updBtn'); if (!b || !upd) return;
   b.hidden = !upd.available;
-  b.innerHTML = upd.installing ? `${UPICON}<span>Updating Brok…</span>` : `${UPICON}<span>Update to Brok ${esc(upd.latest || '')}</span>`;
+  b.innerHTML = upd.installing
+    ? '<span class="ic"><i></i></span><span class="nm">Updating Brok…</span>'
+    : `<span class="ic">${UPICON}</span><span class="nm">Brok ${esc(upd.latest || '')}</span><span class="go">Update</span>`;
 }
 function updateDialog() {
   if (!upd) return;
-  const m = modal(`<div class="card"><div style="font-size:16px;font-weight:600">Brok ${esc(upd.latest)} is ready</div><div style="color:var(--t54);font-size:13px;margin-top:4px">You have ${esc(upd.current)}.</div>
-    ${upd.notes ? `<div class="relnotes">${esc(upd.notes)}</div>` : '<div style="height:14px"></div>'}
-    ${upd.canInstall ? '<div style="color:var(--t54);font-size:12px;margin-bottom:14px">Brok closes for a moment while it updates, then opens again. Your Bots, chats and settings stay as they are.</div>' : `<div style="color:var(--t54);font-size:12px;margin-bottom:14px">This copy of Brok was not set up with the installer. Run the install command again to update, or download it from <a href="${esc(upd.url)}" target="_blank" style="color:var(--blue)">the release page</a>.</div>`}
-    <div class="acts" style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-act="close">Later</button>${upd.canInstall ? '<button class="btn pri" id="updGo">Update now</button>' : ''}</div></div>`);
+  const notes = (upd.notes || '').replace(/^\s*\*\*New in Brok [^*]*\*\*\s*/, '');
+  const fine = upd.canInstall
+    ? 'Brok closes for a moment while it updates, then opens again. Your Bots, chats and settings stay as they are.'
+    : `This copy of Brok was not set up with the installer. Run the install command again to update, or download it from <a href="${esc(upd.url)}" target="_blank">the release page</a>.`;
+  const m = modal(`<div class="card upd"><h2>Brok ${esc(upd.latest)} is ready</h2><p class="sub">You have ${esc(upd.current)}</p>
+    ${notes ? `<div class="relnotes" tabindex="0" role="region" aria-label="What is new">${md(notes)}</div>` : ''}
+    <p class="fine">${fine}</p>
+    <div class="acts"><button class="btn" data-act="close">Later</button>${upd.canInstall ? '<button class="btn pri" id="updGo">Update now</button>' : ''}</div></div>`);
   const go = m.querySelector('#updGo');
   if (go) go.onclick = async () => { go.disabled = true; go.textContent = 'Updating…'; try { await post('/brok/update/install', {}); toast('Updating Brok. It will open again in a moment.'); closeModal(); loadUpdate(); } catch (e) { toast(e.message); go.disabled = false; go.textContent = 'Update now'; } };
 }
@@ -927,6 +934,11 @@ function meMenu(anchor) {
 
 function modal(html) { const m = $('modal'); m.classList.remove('dim'); m.innerHTML = html; m.classList.add('show'); return m; }
 const closeModal = () => { BrokSettings.leave(); $('modal').classList.remove('show'); leaveLook(); };
+async function interview() {
+  closeModal(); if (view !== 'chat' || cur !== S.main) await openAgent(S.main);
+  $('input').value = INTERVIEW; grow();
+  if (await send()) api('welcome-met').catch(() => {});
+}
 function facePicker(sel) {
   return `<div class="shapes">${SHAPES.map(k => `<button type="button" class="sh-opt${sel.shape === k ? ' on' : ''}" data-shape="${k}" aria-label="${k}" aria-pressed="${sel.shape === k}">${blob({ id: 'pick', shape: k, color: sel.color }, 'p' + faceN++)}</button>`).join('')}</div>
     <div class="colors">${Object.entries(COLORS).map(([k, v]) => `<button type="button" class="co-opt${sel.color === k ? ' on' : ''}" data-pick-color="${k}" aria-pressed="${sel.color === k}" style="background:${v}" title="${k}"></button>`).join('')}</div>`;
@@ -1007,7 +1019,8 @@ document.addEventListener('click', async e => {
     if (t.matches('.path')) { try { await api('reveal', { path: t.dataset.path, agentId: cur, open: !(e.metaKey || e.ctrlKey) }); } catch (er) { toast(er.message); } return; }
     if (t.dataset.agent) { if (searchHits) endSearch(); return openAgent(t.dataset.agent); }
     if (t.dataset.openAgent) return openAgent(t.dataset.openAgent);
-    if (t.dataset.sug) { $('input').value = t.dataset.sug === INTERVIEW_SUG ? INTERVIEW : t.dataset.sug; grow(); return send(); }
+    if (t.dataset.sug === INTERVIEW_SUG) return interview();
+    if (t.dataset.sug) { $('input').value = t.dataset.sug; grow(); return send(); }
     if (t.dataset.unchip) { return removeChip(+t.dataset.unchip); }
     if (t.dataset.tab) return openSide(t.dataset.tab);
     if (t.dataset.side) { if (view !== 'chat') await openAgent(cur || S.main); return sideMode === t.dataset.side ? closeSide() : openSide(t.dataset.side); }
@@ -1032,7 +1045,7 @@ document.addEventListener('click', async e => {
     if (act === 'skill-back') return skillBack(t);
     if (act === 'point-at') return pointAt();
     if (act === 'finish-setup') { closeMenu(); return BrokWelcome.open({ item: setupLeft[0] }); }
-    if (act === 'interview') { closeModal(); await openAgent(S.main); $('input').value = INTERVIEW; grow(); return send(); }
+    if (act === 'interview') return interview();
     if (act === 'grab-area') { closeMenu(); try { const g = await api('grab', {}); if (g.error) return toast(g.error); if (g.path) { pending.push({ path: g.path, name: 'Part of the screen' }); drawChips(); renderComposer(); $('input').focus(); } } catch (er) { toast(er.message); } return; }
     if (act === 'update') { return updateDialog(); }
     if (act === 'mobile') { closeMenu(); return toast('Brok for your phone is coming soon'); }

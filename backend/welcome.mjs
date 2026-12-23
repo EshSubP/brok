@@ -246,16 +246,7 @@ const PLANS = {
       }
     },
   },
-  notes: {
-    auto: [`Look for Obsidian on ${HERE}`, { you: 'Choose the folder your Bots may read', btn: 'Choose a folder', folder: true }, 'Count your notes'],
-    hand: [P.MAC ? 'No notes app yet? Install Obsidian from obsidian.md, or paste this into Terminal if you use Homebrew' : 'No notes app yet? Install Obsidian from obsidian.md', 'Make a vault, which is just a folder', 'Come back and choose it'],
-    cmd: P.MAC ? 'brew install --cask obsidian' : '', folder: true, note: 'Your Bots only read them. Any folder of text files works.',
-    async run(ctx) {
-      await ctx.rest(500);
-      await ctx.saved(1, v => NOTES.use(v), { vaults: NOTES.vaults().slice(0, 4) });
-    },
-    save: v => NOTES.use(v),
-  },
+  notes: { auto: [], hand: [], save: v => NOTES.use(v) },
   email: {
     auto: [{ you: 'Type your email address', btn: 'Next', text: 'Email address' }, 'Open the right page for it', { you: 'Make an app password there and paste it here', btn: 'Connect', key: 'App password' }, 'Test the connection'],
     hand: ['Make an app password in your email account\'s security settings', 'Type your address and paste it here'], address: true, key: 'App password', note: 'Nothing is ever sent for you.',
@@ -285,7 +276,7 @@ function start(item, input) {
   const id = planId(item, input.brain), plan = PLANS[id];
   if (!plan || !ITEMS.includes(item)) throw new Error('Unknown step');
   const steps = val(plan.auto);
-  if (!steps) throw new Error(val(plan.none) || 'Brok cannot do this one here. Choose “I will do it”.');
+  if (!steps?.length) throw new Error(val(plan.none) || 'Brok cannot do this one here. Choose “I will do it”.');
   jobs.get(item)?.stop();
   const ac = new AbortController(), ends = [];
   const job = { id, steps, at: 0, state: 'run', warn: '', after: '', error: '', extra: null, done: 0, total: 0, answer: null, stop() { ac.abort(); for (const f of ends.splice(0)) try { f(); } catch {} job.answer?.(null, true); if (jobs.get(item) === job) jobs.delete(item); } };
@@ -334,17 +325,17 @@ export async function state({ brain } = {}) {
     brain: using === 'local' ? `${C.get().apiModel} on ${HERE}` : using === 'key' ? 'Using your key' : using === 'claude' ? 'Using your Claude plan' : '',
     docker: box.imageReady ? 'Every Bot has a computer' : '', voice: DG.enabled() ? 'Brok can hear and speak' : '',
     mac: mac && ['microphone', 'accessibility', 'screen'].every(k => mac[k] === 'granted') ? 'All three are on' : '',
-    notes: notes && !notes.missing ? `${notes.name}, ${notes.count} notes` : '', email: mail.join(', '),
+    notes: notes && !notes.missing ? `${notes.name}, ${notes.count ? `${notes.count} ${notes.count === 1 ? 'note' : 'notes'}` : 'empty for now'}` : db.settings.metAt ? 'Brok asks you in the chat' : '', email: mail.join(', '),
   };
   if (box.imageReady && !(db.settings ??= {}).dockerWasReady) { db.settings.dockerWasReady = true; save(); }
   const items = Object.fromEntries(ITEMS.map(k => {
     const id = planId(k, brain), p = PLANS[id], j = jobs.get(k), mine = j && j.id === id ? j : null, auto = val(p.auto);
     const step = mine?.state === 'you' ? mine.steps[mine.at] : null, ok = (!!ready[k] && (k !== 'brain' || using === id)) || mine?.state === 'done';
     return [k, { ready: ok, any: !!ready[k] || ok, how: ok || k !== 'brain' ? ready[k] : '', auto: (mine?.steps || auto || []).map(s => s.you || s), hand: p.hand, cmd: val(p.cmd, ''), note: val(p.note, ''), none: auto ? '' : val(p.none) || 'Docker needs your password to install here, so this one is yours to do.',
-      cannot: !auto && !!p.none, key: p.key || '', folder: !!p.folder, address: !!p.address,
-      job: mine && mine.state !== 'done' ? { state: mine.state, at: mine.at, warn: mine.warn, error: mine.error, done: mine.done, total: mine.total, extra: mine.extra, ask: step && { btn: step.btn, key: step.key || '', text: step.text || '', folder: !!step.folder } } : null, after: mine?.after || '' }];
+      cannot: !auto && !!p.none, key: p.key || '', address: !!p.address,
+      job: mine && mine.state !== 'done' ? { state: mine.state, at: mine.at, warn: mine.warn, error: mine.error, done: mine.done, total: mine.total, extra: mine.extra, ask: step && { btn: step.btn, key: step.key || '', text: step.text || '' } } : null, after: mine?.after || '' }];
   }));
-  return { fresh: fresh(), welcomed: !!db.settings.welcomedAt, mac: P.MAC, here: HERE, brain: using || db.settings.welcomeBrain || 'claude', items, local: localPick() && Math.round(sizeOf(localPick())), mem: C.machine().memGB,
+  return { fresh: fresh(), welcomed: !!db.settings.welcomedAt, mac: P.MAC, here: HERE, brain: using || db.settings.welcomeBrain || 'claude', items, about: { folder: notes, vaults: NOTES.vaults().slice(0, 4), met: !!db.settings.metAt }, local: localPick() && Math.round(sizeOf(localPick())), mem: C.machine().memGB,
     providers: KEYS.SERVICES.filter(s => THINKERS.includes(s.id)).map(s => ({ id: s.id, name: s.name })), team: TEAM.map(({ id, name, color, shape }) => ({ id, name, color, shape, in: bots().some(a => a.name === name) })) };
 }
 
@@ -364,6 +355,7 @@ export const OPS = {
   'welcome-notch': async x => {
     try { const at = await (await mascotPost(`/tour?on=${x.on ? 1 : 0}`, {}, { timeoutMs: 3000 })).json(); return { shown: !!x.on && Number.isFinite(at.y), x: at.x, y: at.y }; } catch { return { shown: false }; }
   },
+  'welcome-met': () => { db.settings.metAt = now(); save(); return { ok: true }; },
   'welcome-done': () => finish(),
   notes: () => ({ notes: NOTES.out(), vaults: NOTES.vaults().slice(0, 6) }),
   'notes-use': async x => ({ notes: await NOTES.use(x.path) }),

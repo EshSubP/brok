@@ -7,7 +7,7 @@
     docker: ['Their own computers', 'Docker', 'M4 6h22v14H4zM11 25h8M15 20v5', 'Give every Bot its own screen', 'With Docker, each Bot gets a small computer and a browser of its own. It can work there while you carry on with yours, and you can look in or take over.'],
     voice: ['Ears and a voice', 'A Deepgram key', 'M15 4a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0V8a4 4 0 0 1 4-4zM7 14a8 8 0 0 0 16 0M15 22v4', 'Talk, and hear an answer', 'Speak to Brok, have replies read out, dictate into any app and get notes from your meetings.'],
     mac: ['A hand on your Mac', 'Three permissions', 'M7 5l16 8-7 2-3 7z', 'Let Brok help on your screen', 'Brok can see what you mean, click and type for you, and take dictation. It asks before it sends, buys or deletes anything.'],
-    notes: ['Your notes', 'Obsidian, or any folder', 'M8 4h10l5 5v17H8zM18 4v5h5M12 15h7M12 20h5', 'Let your Bots read your notes', 'They can look up your projects, your people and how you like things, so you explain less.'],
+    notes: ['Getting to know you', 'A short chat, or your notes', 'M8 4h10l5 5v17H8zM18 4v5h5M12 15h7M12 20h5', 'Let Brok get to know you', 'Then you explain less. Brok can ask you a few short questions, or read notes you already keep.'],
     email: ['Your email', 'Gmail, iCloud, Outlook and others', 'M4 7h22v16H4zM4 8l11 9 11-9', 'Wake up to a sorted inbox', 'Your Bots read new mail, tell you what needs an answer and write the drafts. You press send.'],
   };
   const ASKS = ['Plan my week with me', 'Find three good places for dinner on Friday', 'Tell me what is new in my field', INTERVIEW_SUG];
@@ -68,15 +68,28 @@
   }
 
   const order = () => Object.keys(SET).filter(k => w.items[k]);
-  const stateOf = k => { const i = w.items[k]; return i.job?.state === 'run' ? ['Working', ''] : i.job?.state === 'you' ? ['Your turn', 'you'] : i.job?.state === 'error' ? ['Try again', 'you'] : i.ready || i.any ? ['Ready', 'done'] : k === 'brain' ? ['Needed', 'must'] : s.later[k] ? ['Later', ''] : ['Optional', '']; };
-  const isReady = k => w.items[k].ready || w.items[k].any;
+  const stateOf = k => { const i = w.items[k]; return i.job?.state === 'run' ? ['Working', ''] : i.job?.state === 'you' ? ['Your turn', 'you'] : i.job?.state === 'error' ? ['Try again', 'you'] : k === 'notes' && s.meet && !i.ready ? ['At the end', 'done'] : i.ready || i.any ? ['Ready', 'done'] : k === 'brain' ? ['Needed', 'must'] : s.later[k] ? ['Later', ''] : ['Optional', '']; };
+  const isReady = k => w.items[k].ready || w.items[k].any || k === 'notes' && !!s.meet;
+  function knowHtml() {
+    const { folder: f, vaults, met } = w.about, on = f && !f.missing, chat = met || s.meet, b = (act, t, cls = '') => `<button class="b${cls}" data-w="${act}"${busy ? ' disabled' : ''}>${t}</button>`, tick = t => `<ol><li class="ok">${TICK}<span>${t}</span></li></ol>`;
+    const warn = s.warn || (f?.missing ? `The folder ${f.name} is not there any more. Choose it again, or let Brok ask you.` : '');
+    const say = t => `<p class="note say">${t}</p>`, open = vaults.length && !on && !chat;
+    const body = on ? tick(`Your Bots can read ${esc(f.name)}, in ${esc(f.where)}`) + say(f.count ? 'They only read it. Nothing in it is changed.' : 'It is empty for now. Your Bots read the text and Markdown files you put there, as soon as they are there.')
+      : chat ? tick(s.meet ? 'Brok asks you at the end, in the chat' : 'Brok asks you in the chat') + say('Six short questions. You can see and remove what it learns.')
+      : open ? `${say(`Obsidian is on ${w.here}. Choose a vault and your Bots can read it.`)}<div class="vaults">${vaults.map(v => `<button data-w="vault" data-v="${esc(v.path)}"><b>${esc(v.name)}</b><span>${esc(v.where)}</span></button>`).join('')}</div>`
+      : say('Six short questions in the chat, about a minute. You can see and remove what it learns.');
+    const acts = s.typing ? b('folder', 'Use this folder') + b('typed', 'Cancel', ' txt')
+      : on ? b('folder', 'Choose another folder', ' txt') + b('forget', 'Stop using it', ' txt')
+      : chat ? b('folder', 'I also have a notes folder', ' txt') + (s.meet ? b('unmeet', 'Do not ask me', ' txt') : '')
+      : b('meet', open ? 'Let Brok ask me instead' : 'Let Brok get to know me') + b('folder', open ? 'Another folder' : 'I already have a notes folder', ' txt') + b('later', 'Not now', ' txt');
+    return `<div class="how know">${body}${s.typing ? '<div class="key"><input id="obKey" data-k="notes" type="text" autocomplete="off" spellcheck="false" aria-label="Folder" placeholder="The folder, for example ~/Notes"></div>' : ''}${warn ? `<p class="warn" role="status">${esc(warn)}</p>` : ''}<div class="acts">${acts}</div></div>`;
+  }
   const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
   function setupHtml() {
     const ks = order(), i = w.items[s.item], j = i.job, S0 = SET[s.item], done = i.ready && !j, auto = s.auto && !i.none, steps = auto ? i.auto : i.hand, left = ks.filter(k => !isReady(k)), ask = j?.ask;
     const brains = [['claude', 'Your Claude subscription', 'The easiest. Uses the plan you already pay for.'], ['key', 'An API key', 'From Anthropic, OpenAI, Google and others. You pay for what you use.'], ['local', `A model on ${w.here}`, w.local ? `Free and private. A ${w.local} GB download, chosen for your ${w.mem} GB of memory.` : `Free and private, but it needs more memory than the ${w.mem} GB here.`]];
     const field = auto ? ask && (ask.key ? { t: 'password', l: ask.key } : ask.text ? { t: 'email', l: ask.text } : null) : i.key ? { t: 'password', l: i.key } : null;
-    const pickFolder = auto ? ask?.folder : i.folder, vaults = auto ? j?.extra?.vaults : null;
-    const main1 = done ? '' : auto ? !j ? ['run', 'Set it up'] : j.state === 'error' ? ['run', 'Try again'] : ask ? [pickFolder ? 'folder' : 'answer', ask.btn] : null : i.key ? ['save', 'Save'] : pickFolder ? ['folder', 'Choose a folder'] : ['check', 'Check again'];
+    const main1 = done ? '' : auto ? !j ? ['run', 'Set it up'] : j.state === 'error' ? ['run', 'Try again'] : ask ? ['answer', ask.btn] : null : i.key ? ['save', 'Save'] : ['check', 'Check again'];
     const li = steps.map((t, n) => { const ok = done || (auto && j && n < j.at), now = auto && j && !done && n === j.at; return `<li class="${ok ? 'ok' : now ? 'cur' : ''}">${ok ? TICK : now && j.state === 'run' ? '<span class="spin"></span>' : `<span class="n">${n + 1}</span>`}<span>${esc(t)}</span></li>${now && j.total ? `<div class="pull"><i style="--p:${(j.done / j.total).toFixed(3)}"></i><span>${size(j.done)} of ${size(j.total)}</span></div>` : ''}`; }).join('');
     const warn = s.warn || (auto ? j?.state === 'error' ? j.error : j?.warn : '');
     return `<main class="scr need" data-k="setup"><section>${title('h2', ['What your team <em>needs</em>'])}<p class="sub" data-in="fade">Only the first one is a must. Each of the others teaches your Bots something new, and you can add them any time.</p>
@@ -85,14 +98,13 @@
       <section class="pane" aria-live="polite"><div class="art" aria-hidden="true" data-own="${s.item}"><svg viewBox="0 0 320 190">${ART[s.item]()}</svg></div>
       <h3>${S0[3]}</h3><p class="g">${S0[4]}</p>
       ${s.item === 'brain' ? `<div class="opts" role="radiogroup" aria-label="What your Bots think with">${brains.map(([k, t, n]) => `<button class="opt" role="radio" aria-checked="${s.brain === k}" data-w="brain" data-v="${k}"><i></i><span><b>${t}</b><span>${n}</span></span></button>${k === 'key' && s.brain === 'key' && !done ? `<div class="prov" role="group" aria-label="Whose key">${w.providers.map(p => `<button data-w="prov" data-v="${p.id}" aria-pressed="${s.provider === p.id}">${p.name}</button>`).join('')}</div>` : ''}`).join('')}</div>` : ''}
-      ${done || i.cannot ? '' : `<div class="seg${auto ? '' : ' two'}" role="group" aria-label="How to set this up"><i></i><button aria-pressed="${auto}" aria-selected="${auto}" data-w="auto">Let Brok do it</button><button aria-pressed="${!auto}" aria-selected="${!auto}" data-w="hand">I will do it</button></div>`}
+      ${s.item === 'notes' ? knowHtml() + '</section></main>' : `${done || i.cannot ? '' : `<div class="seg${auto ? '' : ' two'}" role="group" aria-label="How to set this up"><i></i><button aria-pressed="${auto}" aria-selected="${auto}" data-w="auto">Let Brok do it</button><button aria-pressed="${!auto}" aria-selected="${!auto}" data-w="hand">I will do it</button></div>`}
       <div class="how">${done ? `<ol><li class="ok">${TICK}<span>${esc(i.how || 'All set.')}</span></li></ol>${i.after ? `<p class="warn">${esc(i.after)}</p>` : ''}` : `${i.none && (s.auto || i.cannot) ? `<p class="warn" style="margin:0 0 8px">${esc(i.none)}</p>` : ''}${i.cannot ? '' : `<ol>${li}</ol>`}`}
       ${!done && !auto && i.cmd && !i.cannot ? `<div class="cmd"><code>${esc(i.cmd)}</code><button class="b" data-w="copy">${s.copied ? 'Copied' : 'Copy'}</button></div>` : ''}
       ${!done && auto && j?.extra?.help ? `<ol class="help">${j.extra.help.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
-      ${!done && vaults?.length ? `<div class="vaults">${vaults.map(v => `<button data-w="vault" data-v="${esc(v.path)}"><b>${esc(v.name)}</b><span>${esc(v.where)}</span></button>`).join('')}</div>` : ''}
-      ${!done && (field || (!auto && i.address) || (pickFolder && !window.brokWindow?.pickFolders)) ? `<div class="key">${!auto && i.address ? '<input id="obAddr" type="email" autocomplete="off" spellcheck="false" aria-label="Email address" placeholder="Email address">' : ''}<input id="obKey" data-k="${s.item + (j?.at ?? '')}" type="${field?.t || 'text'}" autocomplete="off" spellcheck="false" aria-label="${field?.l || 'Folder'}" placeholder="${field?.l || 'The folder, for example ~/Notes'}"></div>` : ''}
+      ${!done && (field || (!auto && i.address)) ? `<div class="key">${!auto && i.address ? '<input id="obAddr" type="email" autocomplete="off" spellcheck="false" aria-label="Email address" placeholder="Email address">' : ''}<input id="obKey" data-k="${s.item + (j?.at ?? '')}" type="${field?.t || 'text'}" autocomplete="off" spellcheck="false" aria-label="${field?.l || ''}" placeholder="${field?.l || ''}"></div>` : ''}
       ${!done && warn ? `<p class="warn${j?.state === 'error' ? ' bad' : ''}" role="status">${esc(warn)}</p>` : ''}
-      ${done || i.cannot ? '' : `<div class="acts">${main1 ? `<button class="b" data-w="${main1[0]}"${busy ? ' disabled' : ''}>${main1[1]}</button>` : ''}${j && j.state !== 'error' ? '<button class="b txt" data-w="stop">Stop</button>' : s.item !== 'brain' ? '<button class="b txt" data-w="later">Not now</button>' : ''}${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</div>`}</div></section></main>`;
+      ${done || i.cannot ? '' : `<div class="acts">${main1 ? `<button class="b" data-w="${main1[0]}"${busy ? ' disabled' : ''}>${main1[1]}</button>` : ''}${j && j.state !== 'error' ? '<button class="b txt" data-w="stop">Stop</button>' : s.item !== 'brain' ? '<button class="b txt" data-w="later">Not now</button>' : ''}${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</div>`}</div></section></main>`}`;
   }
 
   const stops = () => TOUR.filter(t => w.mac || !t.notch);
@@ -197,7 +209,7 @@
     notch();
     paint(el, tour ? tourHtml() : nav() + (s.scr === 'team' ? teamHtml() : s.scr === 'setup' ? setupHtml() : firstHtml()));
   }
-  const remember = () => { if (!w.welcomed) localStorage.setItem(KEY, JSON.stringify({ scr: s.scr, t: s.t, add: s.add, item: s.item })); };
+  const remember = () => { if (!w.welcomed) localStorage.setItem(KEY, JSON.stringify({ scr: s.scr, t: s.t, add: s.add, item: s.item, meet: s.meet })); };
   async function look() { const n = await api('welcome', { brain: s.brain }).catch(() => null); if (n && el) { w = n; draw(); } return n; }
   function watch() {
     clearTimeout(poll);
@@ -207,22 +219,22 @@
     poll = setTimeout(async () => {
       await look();
       if (!el) return;
-      if (s.every) { const j = w.items[s.item].job; if (!j && isReady(s.item)) next(); else if (!j || j.state === 'error') s.every = false; draw(); }
+      if (s.every) { const j = w.items[s.item].job; if (!j && isReady(s.item)) next(); else if (j ? j.state === 'error' : s.item !== 'notes') s.every = false; draw(); }
       watch();
     }, 900);
   }
   function next() {
     const ks = order(), k = ks.slice(ks.indexOf(s.item) + 1).find(x => !isReady(x) && !s.later[x]);
     if (!k) { s.every = false; return draw(); }
-    choose(k); if (w.items[k].none) { s.auto = false; return draw(); } run();
+    choose(k); if (k === 'notes') return watch(); if (w.items[k].none) { s.auto = false; return draw(); } run();
   }
-  function choose(k) { const moved = s.item !== k; Object.assign(s, { item: k, auto: true, warn: '', copied: false }); draw(); const f = $('obKey'); if (f) f.value = ''; if (moved) scene(); }
+  function choose(k) { const moved = s.item !== k; Object.assign(s, { item: k, auto: true, warn: '', copied: false, typing: false }); draw(); const f = $('obKey'); if (f) f.value = ''; if (moved) scene(); }
   async function call1(fn) {
     if (busy) return; busy = true; s.warn = ''; draw();
     try { await fn(); } catch (e) { s.warn = e.message; } finally { busy = false; await look(); draw(); watch(); }
   }
   const run = () => call1(() => api('welcome-run', { item: s.item, brain: s.brain, provider: s.provider }));
-  const giveFolder = p => s.auto && w.items.notes.job ? call1(() => api('welcome-answer', { item: 'notes', value: p })) : call1(() => api('welcome-save', { item: 'notes', value: p }));
+  const giveFolder = p => call1(async () => { await api('welcome-save', { item: 'notes', value: p }); s.typing = false; });
 
   async function to(scr) {
     if (s.scr === 'team' && scr !== 'team' && w.fresh) { await api('welcome-team', { keep: TEAM.slice(1).map(b => b[0]).filter(id => s.add[id]) }).catch(e => toast(e.message)); await refresh(); }
@@ -247,7 +259,7 @@
   }
 
   const DO = {
-    to: v => to(v), back: () => { if (s.scr === 'setup') return to('team'); if (s.from === 'team' || s.from === 'setup') return to(s.from); s.t = stops().length - 1; to('tour'); }, skip: () => { const at = s.scr; to('first'); s.from = at; }, start: () => to('setup'), done: close,
+    to: v => to(v), back: () => { if (s.scr === 'setup') return to('team'); if (s.from === 'team' || s.from === 'setup') return to(s.from); s.t = stops().length - 1; to('tour'); }, skip: () => { const at = s.scr; to('first'); s.from = at; }, start: () => to('setup'), done: async () => { const ask = s.only && s.meet && isReady('brain') && !w.about.met; await close(); if (ask) await interview(); },
     bot: v => { s.hands = true; put({ bot: v }); swap($('obSay')); },
     keep: () => put({ add: { ...s.add, [s.bot]: !s.add[s.bot] } }),
     item: v => { s.every = false; choose(v); watch(); },
@@ -258,13 +270,22 @@
     answer: () => { const f = $('obKey'), v = f?.value.trim(); if (f && !v) return put({ warn: f.type === 'email' ? 'Type your address first.' : 'Paste it into the box first.' }); return call1(async () => { await api('welcome-answer', { item: s.item, value: v || '' }); if (f) f.value = ''; }); },
     save: () => { const v = $('obKey')?.value.trim(), address = $('obAddr')?.value.trim(); if (!v || ($('obAddr') && !address)) return put({ warn: address === '' ? 'Type your address first.' : 'Paste it into the box first.' }); return call1(async () => { await api('welcome-save', { item: s.item, brain: s.brain, provider: s.provider, value: v, address }); $('obKey').value = ''; }); },
     check: () => call1(async () => { const n = await api('welcome-check', { item: s.item, brain: s.brain }); if (!n.items[s.item].ready) throw new Error('Not there yet. Finish the steps above, then check again.'); }),
-    folder: async () => { if (window.brokWindow?.pickFolders) { const [p] = await window.brokWindow.pickFolders() || []; if (p) giveFolder(p); return; } const v = $('obKey')?.value.trim(); if (!v) return put({ warn: 'Type the folder first.' }); return giveFolder(v); },
-    vault: v => giveFolder(v),
+    folder: async () => { if (window.brokWindow?.pickFolders) { const [p] = await window.brokWindow.pickFolders() || []; if (p) giveFolder(p); return; } if (!s.typing) { put({ typing: true, warn: '' }); return $('obKey').focus(); } const v = $('obKey').value.trim(); if (!v) return put({ warn: 'Type the folder first.' }); return giveFolder(v); },
+    vault: v => giveFolder(v), typed: () => put({ typing: false, warn: '' }), forget: () => call1(() => api('notes-forget')),
+    meet: () => {
+      s.later.notes = false;
+      if (s.only && !s.every && isReady('brain')) { s.meet = true; return DO.done(); }
+      s.meet = true; s.msg = INTERVIEW_SUG; remember();
+      if (s.every) return next();
+      if (!s.only) return draw();
+      choose('brain'); put({ warn: 'Brok needs a way to think before it can ask you anything. Set this up, then close this screen and Brok asks.' });
+    },
+    unmeet: () => { s.meet = false; if (s.msg === INTERVIEW_SUG) s.msg = ASKS[0]; remember(); draw(); },
     later: () => { s.later[s.item] = true; if (s.every) return next(); const ks = order(), n = ks[ks.indexOf(s.item) + 1]; if (n) choose(n); else draw(); },
-    every: () => { const k = isReady(s.item) || s.later[s.item] ? order().find(x => !isReady(x)) : s.item; if (!k) return to('tour'); s.later = {}; s.every = true; const first = order().find(x => !isReady(x)); choose(first); if (w.items[first].job) return watch(); run(); },
+    every: () => { const k = isReady(s.item) || s.later[s.item] ? order().find(x => !isReady(x)) : s.item; if (!k) return to('tour'); s.later = {}; s.every = true; const first = order().find(x => !isReady(x)); choose(first); if (w.items[first].job || first === 'notes') return watch(); run(); },
     prev: () => step(s.t - 1), next: () => step(s.t + 1), think: () => { s.item = 'brain'; to('setup'); },
     ask: v => { put({ msg: v }); const f = $('obMsg'); f.value = v; f.focus(); },
-    send: async () => { const v = $('obMsg').value.trim(); if (!v) return $('obMsg').focus(); s.msg = v; try { await api('send', { agentId: S.main, text: v === INTERVIEW_SUG ? INTERVIEW : v }); } catch (e) { return toast(e.message); } put({ sent: true }); enter(); el.querySelector('.fin .b').focus(); },
+    send: async () => { const v = $('obMsg').value.trim(); if (!v) return $('obMsg').focus(); s.msg = v; try { await api('send', { agentId: S.main, text: v === INTERVIEW_SUG ? INTERVIEW : v }); if (v === INTERVIEW_SUG) { s.meet = false; api('welcome-met').catch(() => {}); } } catch (e) { return toast(e.message); } put({ sent: true }); enter(); el.querySelector('.fin .b').focus(); },
   };
 
   function keys(e) {
@@ -272,7 +293,7 @@
     if (s.scr === 'tour' && !e.metaKey && !e.ctrlKey && ['ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); return e.key === 'Escape' ? to('first') : step(s.t + (e.key === 'ArrowRight' ? 1 : -1)); }
     if (e.key === 'Enter' && e.target.id === 'obMsg' && !e.isComposing) { e.preventDefault(); DO.send(); }
     if (e.key === 'Enter' && (e.target.id === 'obKey' || e.target.id === 'obAddr')) { e.preventDefault(); el.querySelector('.acts [data-w]:not(.txt)')?.click(); }
-    if (e.key === 'Escape' && s.only) { e.preventDefault(); e.stopImmediatePropagation(); return close(); }
+    if (e.key === 'Escape' && s.only) { e.preventDefault(); e.stopImmediatePropagation(); return DO.done(); }
     if (e.key === 'Escape' || (e.metaKey && 'kfn,'.includes(e.key))) { e.preventDefault(); e.stopImmediatePropagation(); }
   }
   addEventListener('keydown', keys, true);
@@ -282,9 +303,9 @@
     if (el) return;
     back = document.activeElement; w = await api('welcome', {}); closeModal(); closeMenu(); closeSide();
     let was = null; if (!w.welcomed) try { was = JSON.parse(localStorage.getItem(KEY)); } catch {}
-    s = { scr: 'team', bot: w.fresh ? 'brok' : S.main, add: {}, item: 'brain', brain: w.brain, provider: 'anthropic', auto: true, later: {}, every: false, warn: '', copied: false, t: 0, msg: ASKS[0], sent: false };
+    s = { scr: 'team', bot: w.fresh ? 'brok' : S.main, add: {}, item: 'brain', brain: w.brain, provider: 'anthropic', auto: true, later: {}, every: false, warn: '', copied: false, t: 0, msg: ASKS[0], sent: false, meet: false, typing: false };
     if (w.fresh && w.team.some(t => t.in)) s.add = Object.fromEntries(w.team.filter(t => t.in).map(t => [t.id, true]));
-    if (was) Object.assign(s, { add: was.add || {}, item: w.items[was.item] ? was.item : 'brain', t: was.t || 0 });
+    if (was) Object.assign(s, { add: was.add || {}, item: w.items[was.item] ? was.item : 'brain', t: was.t || 0, ...(was.meet && !w.about.met ? { meet: true, msg: INTERVIEW_SUG } : {}) });
     if (was?.item === undefined) { const k = order().find(x => !isReady(x)); if (k) s.item = k; }
     if (item && w.items[item]) { s.only = true; s.item = item; }
     el = document.createElement('div'); el.className = 'ob'; el.tabIndex = -1; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Getting started with Brok');

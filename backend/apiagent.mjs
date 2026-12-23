@@ -129,7 +129,7 @@ export async function turn(userText, h) {
 }
 
 export function step(h, tools) {
-  const c = { ...C.get(), ...(h.model ? { apiModel: h.model } : {}) }, p = prov(c);
+  const c = { ...C.get(), ...h.brain, ...(h.model ? { apiModel: h.model } : {}) }, p = prov(c);
   return p.anthropic ? stepAnthropic(p, c, h, tools) : stepOpenAI(p, c, h, tools);
 }
 

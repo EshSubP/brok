@@ -80,7 +80,7 @@
       const right = m.ready ? `<span class="okay">${ICONS.tick()}${m.tools ? 'Ready' : 'Chat only'}</span>`
         : p && !p.error ? `<div class="g"><div class="bar"><i style="transform:scaleX(${p.total ? (p.done / p.total).toFixed(3) : 0})"></i></div><small class="num">${p.total ? `${(p.done / 1e9).toFixed(1)} of ${(p.total / 1e9).toFixed(1)} GB${minutes(p)}` : 'Starting…'}</small></div><button type="button" class="lnk" data-do="stopPull">Stop</button>`
         : never ? '<span class="dim">Needs more memory</span>' : button('pull', p?.error ? 'Try again' : 'Download', { v: m.id, off: !!O.pull && !O.pull.error });
-      return `<div class="rw hv" data-k="${esc(m.id)}" data-look="${esc(m.id)}">${logo(family(m.id))}<button type="button" class="g" data-do="look" data-v="${esc(m.id)}"><b>${esc(m.id)}</b><small${p?.error ? ' class="badt"' : ''}>${p?.error ? esc(p.error) : `${m.gb} GB. ${esc(m.note)}`}</small></button><span class="fit"><i class="dot ${t}"></i>${word}</span><div class="act1">${right}</div></div>`;
+      return `<div class="rw hv" data-k="${esc(m.id)}" data-fit="${esc(m.id)}">${logo(family(m.id))}<button type="button" class="g" data-do="look" data-v="${esc(m.id)}"><b>${esc(m.id)}</b><small${p?.error ? ' class="badt"' : ''}>${p?.error ? esc(p.error) : `${m.gb} GB. ${esc(m.note)}`}</small></button><span class="fit"><i class="dot ${t}"></i>${word}</span><div class="act1">${right}</div></div>`;
     }).join('');
     const memW = Math.min(100 - base / O.memGB * 100, look.need / O.memGB * 100).toFixed(1);
     return `<div class="mem" role="img" aria-label="Other apps about ${base} GB, ${esc(look.id)} about ${look.need} GB, of ${O.memGB} GB"><i style="width:${(base / O.memGB * 100).toFixed(1)}%;background:#3a3a3d">Other apps, ${base} GB</i><i style="width:${memW}%;background:${tone};color:#121212">${esc(look.id)}, about ${look.need} GB</i></div><p class="dim num" style="font-size:12.5px;margin-top:8px;min-height:20px">${esc(note)}</p><div style="margin-top:6px">${rows}</div>`;
@@ -108,7 +108,7 @@
   }
   page('models', {
     title: 'Models', sub: "What thinks for each Bot, and where it runs. Changes apply from the Bot's next turn.", needs: ['models', 'week', 'usage'], html: modelsHtml, enter: watchPull, leave: () => { pick.id = ''; clearInterval(poll); },
-    after: b => { if (b._look) return; b._look = 1; b.addEventListener('pointerover', e => { const id = e.target.closest('[data-look]')?.dataset.look; if (id && id !== st.look && BrokSettings.at('models')) { st.look = id; draw(); } }); },
+    after: b => { if (b._look) return; b._look = 1; b.addEventListener('pointerover', e => { const id = e.target.closest('[data-fit]')?.dataset.fit; if (id && id !== st.look && BrokSettings.at('models')) { st.look = id; draw(); } }); },
     keys: e => {
       if (!pick.id) return false;
       if (e.key === 'Escape') { shut(); return true; }

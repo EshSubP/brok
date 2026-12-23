@@ -186,3 +186,5 @@
 .ob .top .bk svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media (hover:hover){.ob .top button:hover{color:#f5f5f5;background:rgba(245,245,245,.06)}}
 .ob .grow{color:var(--soft);font-size:16px;line-height:24px;max-width:460px;text-align:center;text-wrap:balance}
+
+.ob .know{min-height:0}.ob .know .say{max-width:52ch;text-wrap:pretty;margin:0 0 4px;font-size:14px;line-height:21px}.ob .know ol+.say{margin-left:34px}.ob .know .acts{margin-top:18px}

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { db, now, rid } from './store.mjs';
 import * as C from './config.mjs';
 import * as API from './apiagent.mjs';
+import * as KEYS from './keys.mjs';
 import * as A from './approvals.mjs';
 import * as U from './usage.mjs';
 import * as BR from './brain.mjs';
@@ -371,7 +372,7 @@ async function screenBlocks({ look = false, changed = false } = {}) {
   if (job.screen.error) job.screen = { app: '', items: [], running: [] };
   const blocks = [{ type: 'text', text: fenced(describeScreen(job.screen)) }];
   const blind = !job.screen.offLimits && (job.screen.items || []).filter((i) => i.n !== undefined).length < FEW_CONTROLS;
-  if (!job.screen.offLimits && (look || blind) && C.get().apiProvider === 'anthropic') {
+  if (!job.screen.offLimits && (look || blind) && job.mind.apiProvider === 'anthropic') {
     const shot = await lookAt().catch((e) => ({ problem: e.message }));
     blocks.push(shot.problem ? { type: 'text', text: shot.problem } : picture(shot), ...(shot.problem ? [] : [{ type: 'text', text: `The picture is ${shot.width} by ${shot.height} pixels.` }]));
   }
@@ -392,21 +393,21 @@ const withoutMarks = (history) => JSON.parse(JSON.stringify(history, (k, v) => (
 
 let warmedAt = 0;
 export function warm() {
-  const c = C.get();
-  if (job || c.apiProvider !== 'anthropic' || !C.apiReady() || now() - warmedAt < 4 * 60_000) return false;
+  const c = mind();
+  if (job || c?.apiProvider !== 'anthropic' || now() - warmedAt < 4 * 60_000) return false;
   warmedAt = now();
-  const h = { model: c.macModel || c.apiModel, history: [{ role: 'user', content: 'Ready?' }], signal: AbortSignal.timeout(20_000), system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }], request: { max_tokens: 1 }, onText() {}, onTextEnd() {} };
+  const h = { brain: c, model: c.macModel || c.apiModel, history: [{ role: 'user', content: 'Ready?' }], signal: AbortSignal.timeout(20_000), system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }], request: { max_tokens: 1 }, onText() {}, onTextEnd() {} };
   API.step(h, DRIVER_TOOLS).catch(() => { warmedAt = 0; });
   return true;
 }
 
 async function think(history) {
-  const model = C.get().macModel || C.get().apiModel;
+  const model = job.mind.macModel || job.mind.apiModel;
   const thinking = /haiku-[5-9]/.test(model) ? { thinking: { type: 'disabled' } } : /sonnet-5-5/.test(model) ? { thinking: { type: 'between_tools' }, output_config: { effort: 'low' } } : {};
   const sent = withoutMarks(history), usage = {};
-  const h = { model, history: sent, signal: job.abort.signal, system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }], request: { max_tokens: 4096, cache_control: { type: 'ephemeral' }, ...thinking },
+  const h = { brain: job.mind, model, history: sent, signal: job.abort.signal, system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }], request: { max_tokens: 4096, cache_control: { type: 'ephemeral' }, ...thinking },
     onText() {}, onTextEnd() {}, onUsage: (m, u) => { for (const [k, v] of Object.entries(u)) if (typeof v === 'number') usage[k] = (usage[k] || 0) + v; } };
-  if (C.get().apiProvider !== 'anthropic') h.system = SYSTEM;
+  if (job.mind.apiProvider !== 'anthropic') h.system = SYSTEM;
   const t0 = now();
   const r = await API.step(h, DRIVER_TOOLS).catch((e) => { if (job.stopped || !/ (429|5\d\d):|fetch failed/.test(e.message)) throw e; return new Promise((ok) => setTimeout(ok, 1500)).then(() => API.step(h, DRIVER_TOOLS)); });
   job.thinkMs += now() - t0; job.rounds++;
@@ -416,7 +417,7 @@ async function think(history) {
   return r;
 }
 
-const result = (id, content, bad = false) => (C.get().apiProvider === 'anthropic' ? { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: bad ? content.filter((b) => b.type === 'text') : content, is_error: bad }] }
+const result = (id, content, bad = false) => (job.mind.apiProvider === 'anthropic' ? { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: bad ? content.filter((b) => b.type === 'text') : content, is_error: bad }] }
   : { role: 'tool', tool_call_id: id, content: content.map((b) => b.text || '').join('\n') });
 
 function pointedAt(p) {
@@ -431,7 +432,7 @@ async function drive() {
   first[0].screen = true;
   const rules = String(C.get().macRules || '').trim().slice(0, 2000);
   const opening = [{ type: 'text', text: `Goal from the user: ${job.goal}\nToday is ${new Date().toString()}.${pointedAt(job.pointed)}${rules ? `\nThe user's standing rules for using their Mac (follow them unless the goal says otherwise):\n${rules}` : ''}` }, ...first];
-  const history = [{ role: 'user', content: C.get().apiProvider === 'anthropic' ? opening : opening.map((b) => b.text).join('\n\n') }];
+  const history = [{ role: 'user', content: job.mind.apiProvider === 'anthropic' ? opening : opening.map((b) => b.text).join('\n\n') }];
   while (!job.stopped) {
     if (job.rounds >= MAX_ROUNDS || now() - job.startedAt > MAX_MS) return { done: false, report: `Ran out of time after ${job.rounds} rounds. Last thing: ${job.doing}. ${job.steps.slice(-4).join('; ')}` };
     const { text, calls } = await think(history);
@@ -466,11 +467,20 @@ function newDownloads(since) {
   } catch { return []; }
 }
 
+function mind() {
+  const c = C.get();
+  if (C.apiReady() && c.apiProvider !== 'ollama') return c;
+  const apiKey = KEYS.read('anthropic');
+  return apiKey ? { ...c, apiProvider: 'anthropic', apiModel: API.CLAUDE.haiku, macModel: '', apiKey } : null;
+}
+export const able = () => !!mind();
+const NO_KEY = "This is not switched on: using the user's Mac needs an Anthropic key, added by the user in Settings, Accounts and keys. It is a model key, the Mac itself has none. Never ask for the key in this chat. If they did not ask for something on their Mac, do not mention this and just answer them.";
 export async function useMac(agentId, goal) {
   if (job) return 'Already using the Mac for something else. Wait for that to finish.';
-  if (!C.apiReady()) return 'Using the Mac needs an API key in Brok setup, because it has to be fast. Tell the user.';
+  const brain = mind();
+  if (!brain) return NO_KEY;
   const startedAt = now();
-  job = { id: `${startedAt}`, agentId, goal: goal.slice(0, 4000), startedAt, doing: 'Looking at the screen', steps: [], steers: [], files: [], screen: {}, shot: null, line: '', linePid: 0, typed: false, rounds: 0, thinkMs: 0, waiting: false, stopped: '', abort: new AbortController(),
+  job = { id: `${startedAt}`, mind: brain, agentId, goal: goal.slice(0, 4000), startedAt, doing: 'Looking at the screen', steps: [], steers: [], files: [], screen: {}, shot: null, line: '', linePid: 0, typed: false, rounds: 0, thinkMs: 0, waiting: false, stopped: '', abort: new AbortController(),
     folder: path.join(CAPTURES, new Date(startedAt).toISOString().slice(0, 19).replace(/[:T]/g, '-')), use: { costUsd: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } };
   let end = null;
   try {
