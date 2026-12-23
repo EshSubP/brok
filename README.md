@@ -55,7 +55,13 @@ Brok checks for a new release every few hours. When one is out you get a message
 
 Each Bot thinks with Claude Code (your subscription) or any API key and model: Anthropic, OpenAI, OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI, local Ollama, or any OpenAI compatible endpoint.
 
+## Contributing
+
+Pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
 ## Making a release
+
+Only the maintainer makes releases.
 
 On the Mac that builds Brok:
 
