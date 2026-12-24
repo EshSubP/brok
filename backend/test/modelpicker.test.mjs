@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { load } from './browser.mjs';
+
+const P = load('kit.js', 'modelpicker.js').ModelPicker;
+const plain = v => JSON.parse(JSON.stringify(v));
+
+const CODEX = { name: 'Codex', logo: 'OpenAI', installed: true, ready: true, version: '1.2.3', note: 'ChatGPT plan', problem: '', fix: '', models: [{ id: 'gpt-a', name: 'GPT A', note: 'Big' }] };
+const state = (over = {}) => ({
+  claude: true, names: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' }, keys: [], server: { url: '', models: [] },
+  ollama: { running: true, memGB: 24, models: [{ id: 'gemma', ready: true, tools: true, need: 6 }, { id: 'tiny', ready: true, tools: false, need: 2 }, { id: 'big', ready: false, tools: true, need: 30 }] },
+  clis: { codex: CODEX }, bots: [{ id: 'b1', name: 'Brok', main: true, brain: { via: 'plan', model: 'sonnet', provider: '' } }], ...over,
+});
+const ids = list => plain(list.map(s => s.id));
+
+test('the sources are the plan, keys and this computer, then each agent CLI', () => {
+  assert.deepEqual(ids(P.sources(state())), ['plan', 'key', 'local', 'server', 'cli:codex']);
+  assert.deepEqual(ids(P.sources(state()).filter(s => s.there)), ['plan', 'key', 'local', 'cli:codex']);
+});
+
+test('a server shows once one is connected, and a CLI that is not installed cannot be picked from', () => {
+  const M = state({ server: { url: 'http://x', models: ['m'] }, clis: { codex: { ...CODEX, installed: false, ready: false, problem: 'Codex is not installed on this computer' } } });
+  const by = Object.fromEntries(P.sources(M).map(s => [s.id, s]));
+  assert.equal(by.server.there, true);
+  assert.equal(by['cli:codex'].there, false);
+  assert.equal(by['cli:codex'].state, 'Not installed');
+});
+
+test('each source says how it is doing right now', () => {
+  const by = Object.fromEntries(P.sources(state({ keys: [{ id: 'openai', name: 'OpenAI' }] }), { weekly: { percent: 4 } }).map(s => [s.id, s]));
+  assert.equal(by.plan.note, '96% left this week');
+  assert.equal(by.plan.state, 'Ready');
+  assert.equal(by.key.state, 'OpenAI');
+  assert.equal(by.local.state, '2 models ready');
+  assert.equal(by['cli:codex'].state, 'Ready');
+  assert.equal(P.sources(state({ claude: false }))[0].state, 'Not connected');
+  assert.equal(P.sources(state({ ollama: { running: false, models: [] } }))[2].state, 'Ollama is not running');
+});
+
+test('a model belongs to the source it runs through', () => {
+  assert.equal(P.sourceOf({ via: 'plan' }), 'plan');
+  assert.equal(P.sourceOf({ via: 'cli', provider: 'codex' }), 'cli:codex');
+  assert.equal(P.sourceOf({ via: 'local' }), 'local');
+  assert.equal(P.sourceOf(null), 'plan');
+});
+
+test('the plan offers each Claude model, or says what is missing', () => {
+  assert.deepEqual(plain(P.choices(state(), 'plan').map(o => o.b)), [{ via: 'plan', model: 'opus' }, { via: 'plan', model: 'sonnet' }, { via: 'plan', model: 'haiku' }]);
+  const none = P.choices(state({ claude: false }), 'plan');
+  assert.equal(none.length, 1);
+  assert.ok(none[0].off);
+});
+
+test('an agent CLI offers its usual model first, then its own list', () => {
+  const list = P.choices(state(), 'cli:codex');
+  assert.deepEqual(plain(list.map(o => o.b)), [{ via: 'cli', provider: 'codex', model: '' }, { via: 'cli', provider: 'codex', model: 'gpt-a' }]);
+  assert.equal(list[1].name, 'GPT A');
+  assert.equal(list[1].src, 'logo:OpenAI');
+});
+
+test('an agent CLI that is not signed in says how to fix it and offers nothing', () => {
+  const list = P.choices(state({ clis: { codex: { ...CODEX, ready: false, problem: 'Codex is not signed in', fix: 'Run codex login in a terminal' } } }), 'cli:codex');
+  assert.equal(list.length, 1);
+  assert.ok(list[0].off);
+  assert.equal(list[0].name, 'Codex is not signed in');
+  assert.match(list[0].note, /Run codex login in a terminal/);
+});
+
+test('this computer offers downloaded models, and only those that can use tools', () => {
+  const list = P.choices(state(), 'local');
+  assert.deepEqual(plain(list.map(o => [o.name, !!o.off])), [['gemma', false], ['tiny', true]]);
+  assert.ok(P.choices(state({ ollama: { running: false, models: [] } }), 'local')[0].off);
+});
+
+test('keys offer Claude models straight away and other services one step in', () => {
+  const M = state({ keys: [{ id: 'anthropic', name: 'Anthropic' }, { id: 'openai', name: 'OpenAI' }] });
+  const list = P.choices(M, 'key');
+  assert.deepEqual(plain(list.map(o => o.svc || o.b.model)), ['opus', 'sonnet', 'haiku', 'openai']);
+  const found = P.choices(M, 'key', { svc: 'openai', list: ['gpt-big', 'gpt-small', 'other'], q: 'GPT' });
+  assert.deepEqual(plain(found.map(o => o.b)), [{ via: 'key', provider: 'openai', model: 'gpt-big' }, { via: 'key', provider: 'openai', model: 'gpt-small' }]);
+});
+
+test('the chosen model is told apart by source, service and model', () => {
+  assert.ok(P.same({ via: 'plan', model: 'claude-sonnet-5-6', provider: '' }, { via: 'plan', model: 'sonnet' }));
+  assert.ok(P.same({ via: 'cli', model: '', provider: 'codex' }, { via: 'cli', provider: 'codex', model: '' }));
+  assert.ok(!P.same({ via: 'cli', model: 'gpt-a', provider: 'codex' }, { via: 'cli', provider: 'codex', model: '' }));
+  assert.ok(!P.same({ via: 'cli', model: 'gpt-a', provider: 'codex' }, { via: 'cli', provider: 'opencode', model: 'gpt-a' }));
+  assert.ok(!P.same(null, { via: 'plan', model: 'sonnet' }));
+});
+
+test('a model shows the logo of what runs it', () => {
+  assert.equal(P.mark({ via: 'plan', model: 'sonnet' }), 'logo:Claude');
+  assert.equal(P.mark({ via: 'cli', provider: 'codex', logo: 'OpenAI', model: '' }), 'logo:OpenAI');
+  assert.equal(P.mark({ via: 'cli', provider: 'opencode', logo: '', model: '' }), '');
+  assert.equal(P.mark({ via: 'cli', provider: 'opencode', logo: '', model: 'ollama/qwen3' }), 'logo:Qwen');
+  assert.equal(P.mark({ via: 'key', provider: 'openai', model: 'gpt-x' }), 'logo:OpenAI');
+  assert.match(P.icon('', 'opencode'), />OP</);
+});
+
+test('the picker draws one rail button per usable source and ticks the chosen model', () => {
+  const M = state({ bots: [{ id: 'b1', brain: { via: 'cli', provider: 'codex', model: 'gpt-a' } }] });
+  const p = P.create({ data: () => M, week: () => null, current: () => M.bots[0].brain, redraw() {}, choose() {} });
+  p.open();
+  const html = p.html();
+  assert.equal(html.match(/class="rl"/g).length, 4);
+  assert.match(html, /data-v="cli:codex" aria-pressed="true"/);
+  assert.match(html, /<b>Codex<\/b><small>ChatGPT plan<\/small>/);
+  assert.equal(html.match(/class="ck"/g).length, 1);
+});
+
+test('the picker waits in words while it has nothing to show', () => {
+  const p = P.create({ data: () => null, week: () => null, current: () => null, redraw() {}, choose() {} });
+  assert.match(p.html(), /Looking at what you have/);
+});
+
+test('choosing hands back the model, or nothing for the option that clears the choice', () => {
+  const got = [], M = state();
+  const p = P.create({ data: () => M, week: () => null, current: () => null, none: () => ({ name: 'Same as the Bot', note: '' }), redraw() {}, choose: b => got.push(plain(b)) });
+  p.open();
+  assert.match(p.html(), /Same as the Bot/);
+  p.does.choose('same');
+  p.does.choose(JSON.stringify({ via: 'plan', model: 'opus' }));
+  assert.deepEqual(got, [null, { via: 'plan', model: 'opus' }]);
+});

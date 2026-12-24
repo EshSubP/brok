@@ -194,7 +194,7 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 .frame[data-voice=listening] #mic { background:var(--text); color:#121212; } .frame[data-voice=listening] #mic .bars { opacity:1; transform:none; filter:none; } .frame[data-voice=listening] #mic .mic-icon { opacity:0; transform:scale(.25); filter:blur(4px); }
 .frame[data-voice=polishing] #mic { opacity:.4; }
 @media (prefers-reduced-motion:reduce) { #attach svg, #mic > * { transition:opacity 200ms ease-out; } #mic .bars, .frame[data-voice=listening] #mic .mic-icon { transform:none; filter:none; } #ghost .w.in { animation:fade 200ms ease-out; } .frame[data-voice=polishing] #ghost > span:nth-child(2), .frame[data-voice=listening] #ghost:not(.waiting) > span:nth-child(2)::after { animation:none; } .cb { transition:opacity 150ms ease-out, background-color 150ms ease-out; } } @keyframes fade { from { opacity:0; } }
-.modelpill { height:28px; border-radius:999px; padding:0 8px; font-size:13px; color:var(--t66); display:inline-flex; align-items:center; gap:3px; flex:none; } .modelpill:hover { color:var(--text); background:var(--b04); } .modelpill svg { width:10px; height:10px; }
+.modelpill { height:28px; border-radius:999px; padding:0 8px; font-size:13px; color:var(--t66); display:inline-flex; align-items:center; gap:5px; flex:none; } .modelpill img { opacity:.85; } .modelpill:hover { color:var(--text); background:var(--b04); } .modelpill svg { width:10px; height:10px; }
 .chips .chip.spot { align-self:center; } .row.files { gap:6px; }
 .chips { flex:0 0 100%; display:flex; gap:8px; flex-wrap:wrap; max-height:164px; overflow-y:auto; overscroll-behavior:contain; padding-bottom:4px; } .chips:empty { display:none; }
 .chip { display:inline-flex; align-items:center; gap:6px; background:var(--b08); border-radius:10px; padding:4px 4px 4px 10px; font-size:12px; max-width:240px; }
@@ -414,6 +414,7 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 @keyframes wcell { from { opacity:0; transform:scaleY(.2); } }
 @media (prefers-reduced-motion:reduce) { .work *, .work *::before, .work { animation:none !important; } }
 </style><link rel="stylesheet" href="/brok/kit.css">
+<link rel="stylesheet" href="/brok/modelpicker.css">
 <link rel="stylesheet" href="/brok/settings.css">
 <link rel="stylesheet" href="/brok/voicecheck.css">
 <link rel="stylesheet" href="/brok/meeting.css">
@@ -475,6 +476,7 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 <script src="/brok/logos.js"></script>
 <script src="/brok/applogos.js"></script>
 <script src="/brok/kit.js"></script>
+<script src="/brok/modelpicker.js"></script>
 <script src="/brok/attach.js"></script>
 <script src="/brok/ears.js"></script>
 <script src="/brok/voice.js"></script>

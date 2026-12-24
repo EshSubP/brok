@@ -1,15 +1,10 @@
 (() => {
-  const { esc, ICONS, seg, button, row, fold, face, toggle } = Kit, { D, st, page, load, draw, go, problem, draft } = BrokSettings, G = BrokLogos;
-  const img = (src, n = 15) => `<img src="${src}" width="${n}" height="${n}" alt="">`;
+  const { esc, ICONS, seg, button, row, fold, face, toggle } = Kit, { D, st, page, load, draw, go, problem, draft } = BrokSettings, G = BrokLogos, MP = ModelPicker;
+  const { SERVICE, img, family, mark } = MP;
   const logo = src => `<div class="logo">${src ? img(src, 18) : '<span>?</span>'}</div>`;
-  const SERVICE = { anthropic: 'Anthropic', deepgram: 'Deepgram', google: 'Google Gemini', openai: 'OpenAI', openrouter: 'OpenRouter', groq: 'Groq', xai: 'xAI', fal: 'fal', replicate: 'Replicate' };
-  const family = m => /qwen/i.test(m) ? G.Qwen : /gpt|^o\d/i.test(m) ? G.OpenAI : /gem(ma|ini)/i.test(m) ? G['Google Gemini'] : /grok/i.test(m) ? G.xAI : /claude|opus|sonnet|haiku/i.test(m) ? G.Anthropic : G.Ollama;
-  const cliLogo = (id, model = '') => G[D.models.clis?.[id]?.logo] || family(model);
-  const mark = b => b.via === 'plan' ? G.Claude : b.via === 'cli' ? cliLogo(b.provider, b.model) : b.via === 'key' ? G[SERVICE[b.provider]] : b.via === 'server' ? G['LM Studio'] : family(b.model);
-  const MODEL_NOTE = { opus: 'Smartest, uses the plan fastest', sonnet: 'Strong at most work, lighter', haiku: 'Fast, for short jobs' };
   const day = ms => new Date(ms).toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
-  const PICK_ROW = 57, POLL_MS = 1000;
-  const pick = st.pick = { id: '', rail: 'plan', svc: '', list: null, err: '', q: '', sw: '' };
+  const PICK_ROW = 57, POLL_MS = 1000, SWAP_MS = 130, FOCUS_MS = 60;
+  const pick = st.pick = { id: '', box: '', y: 0, sw: '' };
   let opener = null, poll = 0;
 
   const share = () => {
@@ -17,63 +12,30 @@
     for (const d of (D.usage?.days ?? []).slice(-30)) for (const [id, v] of Object.entries(d.bots)) { sum[id] = (sum[id] || 0) + v; all += v; }
     return id => all && sum[id] ? (sum[id] / all < .01 ? 'under 1% of usage' : `${Math.round(sum[id] / all * 100)}% of usage`) : '';
   };
-  const pill = (id, b, none) => `<button type="button" class="mp${pick.sw === id ? ' sw' : ''}" data-do="pick" data-v="${id}" aria-haspopup="dialog" aria-expanded="${pick.id === id}"><span class="lb">${b ? `${img(mark(b))}<span class="el">${esc(b.name)} <span class="dim">${esc(b.where)}</span></span>` : `<span>${none}</span>`}</span>${ICONS.chev()}</button>`;
-  const RAIL = () => [['plan', 'Claude plan', D.week?.weekly ? `${100 - D.week.weekly.percent}% left this week` : 'Included in your plan'], ['key', 'API keys', 'Pay for what you use'], ['local', 'This computer', 'Free and private'], ...(D.models.server.url ? [['server', 'Your server', 'Its own models']] : []),
-    ...Object.entries(D.models.clis || {}).filter(([, c]) => c.installed).map(([id, c]) => [`cli:${id}`, c.name, c.note])];
+  const pill = (id, b, none) => `<button type="button" class="mp${pick.sw === id ? ' sw' : ''}" data-do="pick" data-v="${id}" aria-haspopup="dialog" aria-expanded="${pick.id === id}"><span class="lb">${b ? `${MP.icon(mark(b), b.harness, 15)}<span class="el">${esc(b.name)} <span class="dim">${esc(b.where)}</span></span>` : `<span>${none}</span>`}</span>${ICONS.chev()}</button>`;
   const current = () => pick.id === 'routines' ? D.models.routines : D.models.bots.find(b => b.id === pick.id)?.brain;
-  function cliChoices(id, c) {
-    if (!c.ready) return [{ off: 1, name: c.problem, note: `${c.fix}, then come back`, src: cliLogo(id) }];
-    const usual = { b: { via: 'cli', provider: id, model: '' }, name: 'Its usual model', note: `The one ${c.name} itself is set to use`, src: cliLogo(id) };
-    return [usual, ...c.models.map(m => ({ b: { via: 'cli', provider: id, model: m.id }, name: m.name, note: m.note, src: cliLogo(id, m.id) }))];
-  }
-  function choices() {
-    const M = D.models, names = Object.entries(M.names), isMain = M.bots.find(b => b.id === pick.id)?.main;
-    if (pick.rail === 'plan') return M.claude ? names.map(([m, t]) => ({ b: { via: 'plan', model: m }, name: t, note: MODEL_NOTE[m], src: G.Claude })) : [{ off: 1, name: 'Claude Code is not installed', note: 'Install it to use a Claude plan', src: G.Claude }];
-    if (pick.rail.startsWith('cli:')) return cliChoices(pick.rail.slice(4), M.clis[pick.rail.slice(4)]);
-    if (pick.rail === 'server') return M.server.models.map(m => ({ b: { via: 'server', model: m }, name: m, note: 'On your server', src: G['LM Studio'] }));
-    if (pick.rail === 'local') {
-      const have = M.ollama.models.filter(m => m.ready);
-      if (!M.ollama.running) return [{ off: 1, name: 'Ollama is not running', note: 'Open Ollama, then come back', src: G.Ollama }];
-      return have.length ? have.map(m => ({ b: { via: 'local', model: m.id }, off: !m.tools, name: m.id, note: m.tools ? (m.need > M.ollama.memGB - 7 ? `Uses tools. Tight on ${M.ollama.memGB} GB` : 'Uses tools. Runs on this computer') : 'Cannot use tools, so a Bot could only chat', src: family(m.id) })) : [{ off: 1, name: 'No open models yet', note: 'Download one below', src: G.Ollama }];
-    }
-    if (pick.svc) return (pick.list || []).filter(m => m.toLowerCase().includes(pick.q.toLowerCase())).slice(0, 60).map(m => ({ b: { via: 'key', provider: pick.svc, model: m }, name: m, note: '', src: G[SERVICE[pick.svc]] }));
-    return M.keys.flatMap(k => k.id === 'anthropic' ? names.map(([m, t]) => ({ b: { via: 'key', provider: 'anthropic', model: m }, name: t, note: 'Anthropic', src: G.Anthropic }))
-      : [{ svc: k.id, name: k.name, note: isMain ? 'Choose any model on your key' : 'Files, commands and web. No browser of its own', src: G[SERVICE[k.id]] }]);
-  }
-  const chosen = b => { const c = current(); return c && b && c.via === b.via && (c.model === b.model || (b.via !== 'cli' && c.model.includes(b.model))) && (c.provider || '') === (b.provider || ''); };
-  function picker() {
-    const rail = RAIL(), at = Math.max(0, rail.findIndex(r => r[0] === pick.rail)), list = choices();
-    const top = pick.svc ? `<div class="back"><button type="button" class="lnk" data-do="svcBack">${esc(SERVICE[pick.svc])}</button><input class="fld" id="svcq" placeholder="Find a model" aria-label="Find a model" data-in="svcFind" value="${esc(pick.q)}"></div>` : '';
-    const wait = pick.svc && !pick.list ? `<p class="dim none">${pick.err ? esc(pick.err) : 'Asking for the list…'}</p>` : '';
-    const same = pick.id === 'routines' && pick.rail === 'plan' ? `<button type="button" class="op1" data-do="choose" data-v="same"><span class="g">The same model as each Bot<small>What most people want</small></span>${!D.models.routines ? ICONS.tick() : ''}</button>` : '';
-    return `<div class="rail"><div class="glide" style="transform:translateY(${at * 48}px)"></div>${rail.map(([id, t, n]) => `<button type="button" class="rl" data-do="rail" data-v="${id}" aria-pressed="${id === pick.rail}">${t}<small>${esc(n)}</small></button>`).join('')}</div>
-      <div class="opts" data-k="${pick.rail}${pick.svc}">${top}${wait}${same}${list.map(o => `<button type="button" class="op1" data-k="${esc(o.svc || o.name)}" ${o.off ? 'disabled' : ''} data-do="${o.svc ? 'svc' : 'choose'}" data-v="${esc(o.svc || JSON.stringify(o.b || {}))}">${img(o.src, 18)}<span class="g">${esc(o.name)}${o.note ? `<small>${esc(o.note)}</small>` : ''}</span>${chosen(o.b) ? ICONS.tick() : ''}</button>`).join('')}${pick.rail === 'key' && !pick.svc ? `<button type="button" class="op1 dim" data-do="go" data-v="keys"><span class="g">Add another key</span></button>` : ''}</div>`;
-  }
+  const picker = MP.create({
+    data: () => D.models, week: () => D.week, current, main: () => !!D.models.bots.find(b => b.id === pick.id)?.main, redraw: draw, choose, addKey: () => go('keys'),
+    none: () => pick.id === 'routines' && { name: 'The same model as each Bot', note: 'What most people want' },
+  });
   function openPick(id, el) {
     if (pick.id === id) return shut();
     opener = el;
-    const c = id === 'routines' ? D.models.routines : D.models.bots.find(b => b.id === id)?.brain;
-    Object.assign(pick, { id, rail: c?.via === 'cli' ? `cli:${c.provider}` : c?.via || 'plan', svc: '', list: null, q: '' });
-    const box = el.closest('.rows'); pick.y = el.closest('.rw').offsetTop + PICK_ROW - 5; pick.box = box.dataset.k;
+    Object.assign(pick, { id, box: el.closest('.rows').dataset.k, y: el.closest('.rw').offsetTop + PICK_ROW - 5 }); picker.open();
     draw();
-    setTimeout(() => { const p = document.querySelector('.bset .pick.open'); p?.scrollIntoView({ block: 'nearest', behavior: Kit.calm() ? 'auto' : 'smooth' }); p?.querySelector('.op1:not(:disabled)')?.focus({ preventScroll: true }); }, 60);
+    setTimeout(() => { const p = document.querySelector('.bset .pick.open'); p?.scrollIntoView({ block: 'nearest', behavior: Kit.calm() ? 'auto' : 'smooth' }); p?.querySelector('.op1:not(:disabled)')?.focus({ preventScroll: true }); }, FOCUS_MS);
   }
   function shut() { const o = opener; pick.id = ''; draw(); o?.focus({ preventScroll: true }); }
-  async function openService(id) {
-    Object.assign(pick, { svc: id, list: null, err: '', q: '' }); draw();
-    try { const r = await api('key-models', { id }); if (pick.svc === id) pick.list = r.models; } catch (e) { pick.err = e.message; }
-    draw(); setTimeout(() => document.getElementById('svcq')?.focus({ preventScroll: true }), 30);
-  }
-  async function choose(v) {
-    const id = pick.id, brain = v === 'same' ? null : JSON.parse(v);
+  async function choose(brain) {
+    const id = pick.id;
     shut(); pick.sw = id; draw();
     try {
       if (id === 'routines') D.models.routines = (await api('model-routines', { brain })).routines;
       else D.models.bots.find(b => b.id === id).brain = (await api('model-choose', { agentId: id, brain })).brain;
-    } finally { setTimeout(() => { pick.sw = ''; draw(); }, 130); }
+    } finally { setTimeout(() => { pick.sw = ''; draw(); }, SWAP_MS); }
     if (id === cur) window.modelChanged?.();
   }
-  const popover = key => `<div class="pick${pick.id && pick.box === key ? ' open' : ''}"${pick.id && pick.box === key ? '' : ' inert'} style="top:${pick.y || 0}px" role="dialog" aria-label="Choose a model">${pick.id && pick.box === key ? picker() : ''}</div>`;
+  const popover = key => { const on = pick.id && pick.box === key; return `<div class="pick${on ? ' open' : ''}"${on ? '' : ' inert'} style="top:${pick.y}px" role="dialog" aria-label="Choose a model">${on ? picker.html() : ''}</div>`; };
   const scrim = () => pick.id ? '<button type="button" class="scrim" data-do="shut" aria-label="Close the model list" tabindex="-1"></button>' : '';
 
   const OUT = { wait: ['Bots wait until it is back', 'Routines are skipped. Brok still answers you.'], key: ['Bots carry on with your Anthropic key', 'You pay for each run until the plan is back.'], local: ['Bots carry on with', 'Free and slower. They go back to Claude by themselves.'], account: ['Bots carry on with another Claude account', 'Their chats move with them, and they go back by themselves.'] };
@@ -97,40 +59,61 @@
     const on = M.planOut.accounts || [];
     return `<div class="rows" data-k="covers">${(M.covers || []).map(c => row(c.name, on.includes(c.id) ? 'Steps in when another account runs out' : c.current ? 'Your Bots run on this one. It does not step in for the others.' : 'Does not step in', toggle('cover', on.includes(c.id), `${c.name} steps in`, c.id), { key: 'cv' + c.id, left: logo(G.Claude) })).join('')}</div>${on.length ? '' : '<p class="dim" style="font-size:12.5px;margin-top:8px">Turn on at least one account, or Bots will wait.</p>'}`;
   }
-  function modelsHtml() {
-    const M = D.models; if (!M) return problem('models') || '<p class="dim" style="margin-top:22px">Looking at what you have…</p>';
-    const w = D.week?.weekly, ready = M.ollama.models.filter(m => m.ready).length, pct = share(), out = M.planOut, localName = out.model || M.ollama.models.find(m => m.ready && m.tools)?.id;
-    const src = `<div class="src"><div><span>${img(G.Claude)}Claude plan</span><b class="num">${M.claude ? w ? `${100 - w.percent}% of the week left` : 'Ready' : 'Not connected'}</b><small>${w?.resetAt ? `Back to full ${day(w.resetAt)}` : M.claude ? 'Through Claude Code on this computer' : 'Install Claude Code to use a plan'}</small></div>
-      <div><span>${img(G.Anthropic)}API keys</span><b class="el">${esc(M.keys.map(k => k.name).slice(0, 2).join(', ') || 'None yet')}</b><small>You pay each service for what you use</small></div>
-      <div><span>${img(G.Ollama)}This computer, with Ollama</span><b class="num">${M.ollama.running ? `${ready} ${ready === 1 ? 'model' : 'models'} ready` : 'Not running'}</b><small>Free, private, works offline</small></div></div>`;
-    const bots = M.bots.map(b => `<div class="rw" data-k="${b.id}">${face(b, M.bots.find(x => x.main)?.id, 32)}<div class="g"><b>${esc(b.name)}</b><small class="el">${esc(b.purpose)}</small></div><span class="dim num shr">${pct(b.id)}</span>${pill(b.id, b.brain)}</div>`).join('');
-    const title = out.how === 'local' ? `${OUT.local[0]} ${localName || 'an open model'} on this computer` : OUT[out.how][0];
-    const O = M.ollama;
-    return `${scrim()}${src}<div class="sec"><h3>Each Bot</h3><div class="rows" data-k="bots">${bots}${popover('bots')}</div></div>
+  const ABOUT = {
+    '': "What thinks for each Bot, and where it runs. Changes apply from the Bot's next turn.",
+    plan: 'What your Bots do when the plan is used up, and whether they run through Claude Code.',
+    local: 'Open models that run on this computer, or on a model server of your own.',
+    cli: name => `${name} runs on this computer with its own sign in. Brok starts it for each Bot you give it to.`,
+  };
+  const OPENS = { key: 'keys', server: 'models/local' };
+  const view = () => { const s = st.sub && D.models && MP.sources(D.models, D.week).find(x => x.id === st.sub); return s && !OPENS[s.id] ? s : null; };
+  function sourceRows(M) {
+    return MP.sources(M, D.week).filter(s => s.there || s.id.startsWith('cli:')).map(s => `<button type="button" class="rw hv" data-k="${esc(s.id)}" data-do="go" data-v="${esc(OPENS[s.id] || `models/${s.id}`)}"><div class="logo">${MP.badge(s)}</div><div class="g"><b>${esc(s.name)}</b><small>${esc(s.note)}</small></div><span class="dim stat">${esc(s.state)}</span><span class="fwd">${ICONS.chev(12)}</span></button>`).join('');
+  }
+  function overview(M) {
+    const pct = share(), main = M.bots.find(x => x.main)?.id;
+    const bots = M.bots.map(b => `<div class="rw" data-k="${b.id}">${face(b, main, 32)}<div class="g"><b>${esc(b.name)}</b><small class="el">${esc(b.purpose)}</small></div><span class="dim num shr">${pct(b.id)}</span>${pill(b.id, b.brain)}</div>`).join('');
+    return `${scrim()}<div class="sec"><h3>Each Bot</h3><div class="rows" data-k="bots">${bots}${popover('bots')}</div></div>
       <div class="sec"><h3>Every Bot</h3><div class="rows" data-k="every">${row('Routines', 'Scans and scheduled jobs. A lighter model here saves the most.', pill('routines', M.routines, 'Same as the Bot'), { key: 'rt' })}${popover('every')}</div>
         ${row('Bots without a choice of their own', 'New Bots start with this on your plan', seg('defModel', Object.entries(M.names), M.defaultModel, 'Model for new Bots'))}</div>
+      <div class="sec"><h3>Where models come from</h3><p>Open one to set it up.</p><div class="rows srcs" data-k="srcs">${sourceRows(M)}</div></div>`;
+  }
+  function planView(M) {
+    const w = D.week?.weekly, out = M.planOut, localName = out.model || M.ollama.models.find(m => m.ready && m.tools)?.id;
+    const title = out.how === 'local' ? `${OUT.local[0]} ${localName || 'an open model'} on this computer` : OUT[out.how][0];
+    const now = row(M.claude ? w ? `${100 - w.percent}% of the week left` : 'Ready' : 'Not connected', w?.resetAt ? `Back to full ${day(w.resetAt)}` : M.claude ? 'Through Claude Code on this computer' : 'Install Claude Code to use a plan', button('go', 'Accounts and keys', { v: 'keys' }), { left: logo(G.Claude) });
+    return `<div class="sec"><h3>This week</h3>${now}</div>
       <div class="sec"><h3>When the plan runs out</h3>${row(title, OUT[out.how][1], seg('planOut', [['wait', 'Wait'], ['key', 'Use a key'], ['local', 'This computer'], ['account', 'Other account']], out.how, 'When the plan runs out'))}${out.how === 'account' ? coverRows(M) : ''}</div>
-      <div class="sec"><div class="shd"><div><h3>Open models on this computer</h3><p>Pick one to see how it fits in your ${O.memGB} GB of memory before you download it.</p></div>${O.running ? `<span class="dim stat"><i class="dot"></i>Ollama ${esc(O.version)} is running</span>` : '<a class="b" href="https://ollama.com/download" target="_blank">Get Ollama</a>'}</div>${O.running ? localModels() : '<p class="dim" style="margin-top:14px">Ollama runs open models on this computer. Install it and open it, then come back here.</p>'}
-        <div class="rw">${logo(G['LM Studio'])}<div class="g"><b>Another model server</b><small>${M.server.url ? `Connected, ${M.server.models.length} ${M.server.models.length === 1 ? 'model' : 'models'}` : 'LM Studio, llama.cpp, vLLM and others'}</small></div><input class="fld" id="srv" style="width:230px" placeholder="http://127.0.0.1:1234/v1" aria-label="Server address" data-in="keep" value="${draft('srv', M.server.url)}"><input class="fld" id="srvKey" type="password" autocomplete="off" style="width:130px" placeholder="Key, if needed" aria-label="Server key" data-in="keep" value="${draft('srvKey', '')}">${button('connect', st.srvBusy ? 'Looking…' : M.server.url && (st.drafts.srv ?? M.server.url) === M.server.url ? 'Check again' : 'Connect', { off: st.srvBusy })}</div></div>
-      ${M.claude ? `<div class="sec"><h3>Without Claude Code</h3>${row('Run every Bot straight on a key', "Bots lose their plugins and connectors. Only for when you don't want Claude Code.", Kit.toggle('agentMode', M.mode === 'api', 'Run every Bot straight on a key'))}</div>` : ''}`;
+      ${M.claude ? `<div class="sec"><h3>Without Claude Code</h3>${row('Run every Bot straight on a key', "Bots lose their plugins and connectors. Only for when you don't want Claude Code.", toggle('agentMode', M.mode === 'api', 'Run every Bot straight on a key'))}</div>` : ''}`;
+  }
+  function localView(M) {
+    const O = M.ollama, n = M.server.models.length;
+    return `<div class="sec"><div class="shd"><div><h3>Open models</h3><p>Pick one to see how it fits in your ${O.memGB} GB of memory before you download it.</p></div>${O.running ? `<span class="dim stat"><i class="dot"></i>Ollama ${esc(O.version)} is running</span>` : '<a class="b" href="https://ollama.com/download" target="_blank">Get Ollama</a>'}</div>${O.running ? localModels() : '<p class="dim" style="margin-top:14px">Ollama runs open models on this computer. Install it and open it, then come back here.</p>'}</div>
+      <div class="sec"><h3>A model server of your own</h3><div class="rw">${logo(G['LM Studio'])}<div class="g"><b>Another model server</b><small>${M.server.url ? `Connected, ${n} ${n === 1 ? 'model' : 'models'}` : 'LM Studio, llama.cpp, vLLM and others'}</small></div><input class="fld" id="srv" style="width:230px" placeholder="http://127.0.0.1:1234/v1" aria-label="Server address" data-in="keep" value="${draft('srv', M.server.url)}"><input class="fld" id="srvKey" type="password" autocomplete="off" style="width:130px" placeholder="Key, if needed" aria-label="Server key" data-in="keep" value="${draft('srvKey', '')}">${button('connect', st.srvBusy ? 'Looking…' : M.server.url && (st.drafts.srv ?? M.server.url) === M.server.url ? 'Check again' : 'Connect', { off: st.srvBusy })}</div></div>`;
+  }
+  function cliView(M, s) {
+    const id = s.id.slice(4), c = M.clis[id], users = M.bots.filter(b => b.brain.via === 'cli' && b.brain.provider === id).map(b => b.name);
+    const how = c.ready ? [c.note, c.version && `Version ${c.version}`].filter(Boolean).join('. ') : c.installed ? `${c.fix}, then come back` : `Install ${c.name}, then come back`;
+    const status = row(c.ready ? 'Ready to use' : c.problem, how, c.ready ? `<span class="okay">${ICONS.tick()}Ready</span>` : '', { left: `<div class="logo">${MP.badge(s)}</div>` });
+    const models = c.models.map(m => row(m.name, m.note, '', { key: m.id })).join('');
+    return `<div class="sec"><h3>On this computer</h3><div class="rows">${status}${row('Bots that use it', users.join(', ') || 'None yet')}${row('What it costs', `Whatever your ${c.name} sign in is billed. Brok adds nothing.`)}</div></div>
+      ${models ? `<div class="sec"><h3>Its models</h3><p>Choose one for a Bot under Each Bot on the Models page.</p><div class="rows">${models}</div></div>` : ''}`;
+  }
+  function modelsHtml() {
+    const M = D.models; if (!M) return problem('models') || '<p class="dim" style="margin-top:22px">Looking at what you have…</p>';
+    const s = view();
+    return !s ? overview(M) : s.id === 'plan' ? planView(M) : s.id === 'local' ? localView(M) : cliView(M, s);
   }
   function watchPull() {
     clearInterval(poll);
     poll = setInterval(() => { if (!BrokSettings.at('models')) return clearInterval(poll); if (D.models?.ollama.pull && !D.models.ollama.pull.error) load('models'); }, POLL_MS);
   }
   page('models', {
-    title: 'Models', sub: "What thinks for each Bot, and where it runs. Changes apply from the Bot's next turn.", needs: ['models', 'week', 'usage'], html: modelsHtml, enter: watchPull, leave: () => { pick.id = ''; clearInterval(poll); },
+    title: () => view()?.name || 'Models', sub: () => { const s = view(); return !s ? ABOUT[''] : s.id.startsWith('cli:') ? ABOUT.cli(s.name) : ABOUT[s.id]; }, needs: ['models', 'week', 'usage'], html: modelsHtml, enter: watchPull, leave: () => { pick.id = ''; clearInterval(poll); },
     after: b => { if (b._look) return; b._look = 1; b.addEventListener('pointerover', e => { const id = e.target.closest('[data-fit]')?.dataset.fit; if (id && id !== st.look && BrokSettings.at('models')) { st.look = id; draw(); } }); },
-    keys: e => {
-      if (!pick.id) return false;
-      if (e.key === 'Escape') { shut(); return true; }
-      const box = e.target.closest('.opts, .rail'), all = box && [...box.querySelectorAll('button:not(:disabled)')];
-      if (all && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); all[(all.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus(); return true; }
-      if (box && /^Arrow(Left|Right)$/.test(e.key) && e.target.nodeName !== 'INPUT') { e.preventDefault(); box.closest('.pick').querySelector(e.key === 'ArrowLeft' ? '.rl[aria-pressed=true]' : '.op1:not(:disabled)')?.focus(); return true; }
-      return false;
-    },
+    keys: e => { if (!pick.id) return false; if (e.key === 'Escape') { shut(); return true; } return picker.keys(e); },
     does: {
-      pick: openPick, shut, choose, svc: openService, svcBack: () => { pick.svc = ''; draw(); }, svcFind: v => { pick.q = v; draw(); }, rail: v => { Object.assign(pick, { rail: v, svc: '' }); draw(); },
+      pick: openPick, shut, ...picker.does,
       look: v => { st.look = v; draw(); }, stopPull: async () => { await api('ollama-stop'); load('models'); },
       pull: async v => { st.look = v; await api('ollama-get', { id: v }); await load('models'); },
       planOut: async v => { D.models.planOut = await api('plan-out', { how: v }); draw(); },

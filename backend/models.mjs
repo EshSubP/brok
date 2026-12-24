@@ -45,7 +45,7 @@ export const covered = (id, { routine = false } = {}) => { const c = wishOf(id, 
 const label = c => c.via === 'cli' ? c.model || 'Its usual model' : c.via === 'plan' || c.provider === 'anthropic' ? NAMES[known(c.model) || familyOf(c.model)] || c.model : String(c.model).split('/').pop();
 const VIA = { plan: 'on your plan', key: 'on a key', local: P.MAC ? 'on this Mac' : 'on this computer', server: 'on your server' };
 const otherAccount = id => { const name = AC.nameOf(id); return `on your other Claude account${name ? ` (${name})` : ''}`; };
-export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : c.via === 'cli' ? `with ${H.nameOf(c.provider)}` : VIA[c.via] });
+export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : c.via === 'cli' ? `with ${H.nameOf(c.provider)}` : VIA[c.via], harness: c.via === 'cli' ? H.nameOf(c.provider) : '', logo: c.via === 'cli' ? H.logoOf(c.provider) : '' });
 
 const asApi = (provider, model, key = '', baseUrl) => ({ kind: 'api', brain: { apiProvider: provider, apiModel: model, apiKey: key, apiBaseUrl: baseUrl } });
 async function localEnv(model) {
@@ -93,14 +93,6 @@ function clean(c) {
   if (c.via === 'server' && !C.get().serverUrl) throw new Error('Connect the model server first.');
   return { via: c.via, model, ...(c.via === 'key' ? { provider: c.provider } : {}), ...(c.account ? { account: c.account } : {}) };
 }
-
-export function quick(id) {
-  const c = choiceOf(id);
-  if (c.via === 'plan' || c.provider === 'anthropic') return c;
-  return isMain(id) && KEYS.read('anthropic') ? { via: 'key', provider: 'anthropic' } : isMain(id) ? null : { via: 'plan' };
-}
-
-export const quickModel = id => { const c = choiceOf(id); return c.via === 'plan' || c.provider === 'anthropic' ? c.model : ''; };
 
 export async function choose(id, wish) {
   const a = db.agents[id]; if (!a) throw new Error('No such Bot');
