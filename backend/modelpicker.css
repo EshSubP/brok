@@ -1,7 +1,7 @@
 .mtag { display:inline-grid; place-items:center; width:18px; height:18px; flex:none; font-size:10px; font-weight:650; letter-spacing:.03em; }
 .mpk {
   display:grid; grid-template-columns:52px minmax(0,1fr); width:372px; max-width:calc(100vw - 16px); background:#1b1b1c; border-radius:16px; box-shadow:0 0 0 1px #ffffff1f,0 24px 60px #000c; overflow:hidden;
-  &.one { grid-template-columns:minmax(0,1fr); padding:8px; }
+  &.one { grid-template-columns:minmax(0,1fr); place-items:center; height:392px; }
   .rail { position:relative; display:flex; flex-direction:column; gap:4px; padding:8px; background:#151516; border-inline-end:1px solid var(--rule); }
   .rail .glide { position:absolute; inset-inline:8px; top:8px; height:36px; border-radius:9px; background:#f5f5f517; transition:transform 250ms var(--glide); }
   .rl { position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border-radius:9px; color:var(--dim); transition:color 120ms ease; } .rl img { opacity:.6; transition:opacity 120ms ease; }
