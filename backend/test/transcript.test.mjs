@@ -93,14 +93,37 @@ test('drop removes a chat and leaves the others', () => {
   assert.equal(T.count(other), 1);
 });
 
-test('every walks one kind of row across chats and lets the walker update them', () => {
-  const a = chat(), b = chat();
-  T.append(a, { kind: 'send-message', message: { type: 'widget', mark: 'every-test' } });
-  say(a, 'not this'); T.append(b, { kind: 'send-message', message: { type: 'widget', mark: 'every-test' } });
-  const mine = [];
-  for (const [id, row] of T.every('send-message')) if (row.body.message.mark === 'every-test') { mine.push(id); T.update(id, row, { done: true }); }
-  assert.deepEqual(mine.sort(), [a, b].sort());
-  assert.equal(T.latest(a, r => r.kind === 'send-message').body.done, true);
+test('cards walks every card of one type across chats and lets the walker update them', () => {
+  const a = chat(), b = chat(), card = (id, type) => T.append(id, { kind: 'send-message', message: { type, status: 'open' } });
+  card(a, 'cards-test'); say(a, 'not this'); card(a, 'other-card'); card(b, 'cards-test');
+  const seen = [];
+  for (const [id, row] of T.cards('cards-test')) { seen.push(id); T.update(id, row, { message: { ...row.body.message, status: 'closed' } }); }
+  assert.deepEqual(seen, [a, b]);
+  assert.equal(T.latest(a, r => r.body.message?.type === 'cards-test').body.message.status, 'closed');
+  assert.equal(T.latest(a, r => r.body.message?.type === 'other-card').body.message.status, 'open');
+  assert.deepEqual([...T.cards('cards-test')].map(([, row]) => row.body.message.status), ['closed', 'closed']);
+});
+
+test('many cards are all walked, also when each is changed on the way', () => {
+  const id = chat();
+  for (let i = 0; i < 1203; i++) T.append(id, { kind: 'send-message', message: { type: 'many-cards', i } });
+  let n = 0;
+  for (const [, row] of T.cards('many-cards')) { T.update(id, row, { seen: true }); n++; }
+  assert.equal(n, 1203);
+});
+
+test('a row read twice is the same object, so its holder sees a change made through another read', () => {
+  const id = chat(), kept = T.append(id, { kind: 'send-message', message: { type: 'widget' }, status: 'pending' });
+  assert.equal(T.find(id, kept.entryId), kept);
+  T.update(id, T.list(id, 0, 1)[0], { status: 'answered' });
+  assert.equal(kept.body.status, 'answered');
+});
+
+test('a missing chat or entry id reads as nothing', () => {
+  assert.equal(T.find(undefined, undefined), null);
+  assert.deepEqual(T.tail(undefined, 3), []);
+  assert.equal(T.count(null), 0);
+  assert.equal(T.find(chat(), undefined), null);
 });
 
 test('after returns rows of a kind written since a moment, oldest first', () => {

@@ -113,7 +113,7 @@ const dlog = (...a) => fs.appendFileSync(new URL('./calls.log', import.meta.url)
 const SECRET_FILES = new Set([...BROK_FILES, '.credentials.json', 'keychain.pass']);
 const PRIVATE_DIRS = BROK_DIRS;
 const SECRET_TEXT = [
-  /\b(brok-db\.json|keys\.json|team\.key|mascot\.token|keychain\.pass|logins\.enc|apps\.enc)\b/i,
+  /\b(brok-db\.json|brok-chats\.db|keys\.json|team\.key|mascot\.token|keychain\.pass|logins\.enc|apps\.enc)\b/i,
   /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA)[\\'"}]*\/config\.json|\.\.\/\.\.\/config\.json/i,
   /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA)[\\'"\/}]*(\s|&&|;)[\s\S]*(^|[\s'"=])config\.json/i,
   /\bclaude-accounts\b|\.claude[\w.-]*\/\.credentials\.json/i,
@@ -201,7 +201,7 @@ export function expireFor(agentId) {
 }
 
 // After a restart nothing can be waiting on old cards: mark leftover pending ones expired.
-for (const [agentId, row] of T.every('send-message')) {
-  const a = row.body.kind === 'send-message' && row.body.message?.type === 'auto-review-approval' && row.body.message.approval;
+for (const [agentId, row] of T.cards('auto-review-approval')) {
+  const a = row.body.message.approval;
   if (a && a.status === 'pending') T.update(agentId, row, { message: { ...row.body.message, approval: { ...a, status: 'expired' } } });
 }

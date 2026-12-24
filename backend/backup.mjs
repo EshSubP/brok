@@ -6,6 +6,7 @@ import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { db, save, now, rid, freeze } from './store.mjs';
 import * as P from './platform.mjs';
 import * as KS from './keystore.mjs';
+import * as CDB from './chatdb.mjs';
 
 const HOME = os.homedir();
 const APP = path.relative(HOME, P.DATA);
@@ -14,9 +15,10 @@ const MAGIC = Buffer.from('BROKBAK1');
 const KEEP = 7;
 const DAY = 24 * 60 * 60_000;
 const KEYCHAIN = 'Brok Backup';
+const CHATS = path.basename(CDB.FILE);
 
 function targets() {
-  const rel = [`${APP}/brok-db.json`, `${APP}/config.json`, `${APP}/dictation.json`, `${APP}/bots`, `${APP}/uploads`, `${APP}/meetings`, 'Brok/library'];
+  const rel = [`${APP}/brok-db.json`, `${APP}/${CHATS}`, `${APP}/config.json`, `${APP}/dictation.json`, `${APP}/bots`, `${APP}/uploads`, `${APP}/meetings`, 'Brok/library'];
   const acc = path.join(HOME, APP, 'claude-accounts');
   if (fs.existsSync(acc)) for (const a of fs.readdirSync(acc)) {
     const p = path.join(acc, a, 'projects');
@@ -34,15 +36,16 @@ async function write(file, pass) {
   const tmp = file + '.part';
   const out = fs.createWriteStream(tmp);
   out.write(Buffer.concat([MAGIC, salt, iv]));
-  const tar = spawn('/usr/bin/tar', ['-czf', '-', '-C', HOME, ...targets()], { stdio: ['ignore', 'pipe', 'ignore'] });
-  await new Promise((res, rej) => {
+  // The chat database is packed as its one main file, so it is held whole and still until tar has read it.
+  await CDB.whole(() => new Promise((res, rej) => {
+    const tar = spawn('/usr/bin/tar', ['-czf', '-', '-C', HOME, ...targets()], { stdio: ['ignore', 'pipe', 'ignore'] });
     tar.on('error', rej); out.on('error', rej);
     tar.stdout.on('data', c => { if (!out.write(cipher.update(c))) { tar.stdout.pause(); out.once('drain', () => tar.stdout.resume()); } });
     tar.on('close', code => {
       if (code) return rej(new Error('Could not pack the backup.'));
       out.end(Buffer.concat([cipher.final(), cipher.getAuthTag()]), e => e ? rej(e) : res());
     });
-  });
+  }));
   fs.renameSync(tmp, file);
   return { file, bytes: fs.statSync(file).size };
 }
@@ -91,6 +94,9 @@ export async function restore({ file, pass, auto }) {
   const tgz = decrypt(src, auto ? autoKey() : pass);
   await autoBackup().catch(() => {});
   freeze();
+  // The chats in the backup replace the ones here. A backup from before the chat database has them in brok-db.json,
+  // and they are moved in on the next start.
+  CDB.close(); for (const f of CDB.FILES) fs.rmSync(f, { force: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brok-restore-'));
   const tarFile = path.join(tmp, 'b.tgz'); fs.writeFileSync(tarFile, tgz);
   const out = path.join(tmp, 'x'); fs.mkdirSync(out);
@@ -107,7 +113,7 @@ export async function restore({ file, pass, auto }) {
 }
 
 function walkTop(root) {
-  const want = new Set(['brok-db.json', 'config.json', 'dictation.json', 'bots', 'uploads', 'meetings', 'library']);
+  const want = new Set(['brok-db.json', CHATS, 'config.json', 'dictation.json', 'bots', 'uploads', 'meetings', 'library']);
   const hits = [];
   const walk = (rel, depth) => {
     for (const d of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {

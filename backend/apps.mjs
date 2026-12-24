@@ -231,7 +231,7 @@ export async function landing(q) {
   return { ok: r.ok, title: r.ok ? `${name} is connected` : 'Nothing was connected', text: r.ok ? 'You can close this page and go back to Brok.' : r.text };
 }
 
-for (const [agentId, row] of T.every('send-message')) {
+for (const [agentId, row] of T.cards('app-ask')) {
   const m = row.body.message;
-  if (m?.type === 'app-ask' && ['ask', 'wait', 'choose'].includes(m.ask?.status)) T.update(agentId, row, { message: { ...m, ask: { ...m.ask, status: 'gone' } } });
+  if (['ask', 'wait', 'choose'].includes(m.ask?.status)) T.update(agentId, row, { message: { ...m, ask: { ...m.ask, status: 'gone' } } });
 }
