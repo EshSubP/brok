@@ -41,10 +41,11 @@ function standIn(id, wish, account) {
 const wishOf = (id, routine) => (routine && !isMain(id) && C.get().routineBrain) || choiceOf(id);
 export const covered = (id, { routine = false } = {}) => { const c = wishOf(id, routine); return c.via !== 'plan' || !AC.isOut(payer(id, c)) || !!standIn(id, c); };
 
-const label = c => c.via === 'cli' ? c.model || 'Its usual model' : c.via === 'plan' || c.provider === 'anthropic' ? CM.nameOf(c.model) || c.model : String(c.model).split('/').pop();
+const isClaude = c => c.via === 'plan' || c.provider === 'anthropic';
+const label = c => c.via === 'cli' ? c.model || 'Its usual model' : isClaude(c) ? CM.nameOf(c.model) || c.model : String(c.model).split('/').pop();
 const VIA = { plan: 'on your plan', key: 'on a key', local: P.MAC ? 'on this Mac' : 'on this computer', server: 'on your server' };
 const otherAccount = id => { const name = AC.nameOf(id); return `on your other Claude account${name ? ` (${name})` : ''}`; };
-export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : c.via === 'cli' ? `with ${H.nameOf(c.provider)}` : VIA[c.via], harness: c.via === 'cli' ? H.nameOf(c.provider) : '', logo: c.via === 'cli' ? H.logoOf(c.provider) : '' });
+export const describe = c => ({ via: c.via, model: (isClaude(c) && CM.idOf(c.model)) || c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : c.via === 'cli' ? `with ${H.nameOf(c.provider)}` : VIA[c.via], harness: c.via === 'cli' ? H.nameOf(c.provider) : '', logo: c.via === 'cli' ? H.logoOf(c.provider) : '' });
 
 const asApi = (provider, model, key = '', baseUrl) => ({ kind: 'api', brain: { apiProvider: provider, apiModel: model, apiKey: key, apiBaseUrl: baseUrl } });
 async function localEnv(model) {
@@ -114,7 +115,7 @@ export async function choose(id, wish) {
   if (c?.via === 'local' && !(await OL.look(true)).models.find(m => m.id === c.model)?.tools) throw new Error('That model is not on this computer, or it cannot use tools.');
   delete a.brain;
   if (isMain(id)) {
-    if (c.via === 'key' && c.provider === 'anthropic' && C.get().apiProvider === 'anthropic') a.model = familyOf(c.model) || c.model;
+    if (c.via === 'key' && c.provider === 'anthropic' && C.get().apiProvider === 'anthropic') a.model = CM.idOf(c.model) || familyOf(c.model) || c.model;
     else { a.brain = c; if (known(c.model)) a.model = c.model; }
   } else if (c.via === 'plan' || (c.via === 'key' && c.provider === 'anthropic')) {
     const account = c.account || (c.via === 'key' ? AC.accountForKey(KEYS.read('anthropic')) : AC.isKey(AC.accountFor(id)) ? AC.planAccount() : AC.accountFor(id));
@@ -161,9 +162,9 @@ export async function state() {
   return {
     ollama, plan, clis, accounts, claude: !!C.claudeBin(), mode: C.mode(),
     bots: bots.map(({ a, brain }) => ({ id: a.id, name: a.name, purpose: a.purpose || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', main: isMain(a.id), brain })),
-    defaultModel: CM.onPlan(c.botModel) ? c.botModel : 'opus', routines: c.routineBrain ? describe(c.routineBrain) : null,
+    defaultModel: CM.forEveryBot(c.botModel) ? c.botModel : 'opus', routines: c.routineBrain ? describe(c.routineBrain) : null,
     planOut: { how: c.planOut || 'wait', model: c.planOutModel || '', accounts: c.planOutAccounts || [] }, covers, server: { url: c.serverUrl || '', models: c.serverModels || [] },
-    keys: KEYS.SERVICES.filter(s => s.does.includes('thinking') && KEYS.read(s.id)).map(s => ({ id: s.id, name: s.name })), families: CM.shown(),
+    keys: KEYS.SERVICES.filter(s => s.does.includes('thinking') && KEYS.read(s.id)).map(s => ({ id: s.id, name: s.name })), claudeModels: CM.shown(),
   };
 }
 

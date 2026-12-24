@@ -23,3 +23,10 @@ test('a Claude model is named the same whether it is chosen by its short name or
   assert.equal(M.describe({ via: 'key', provider: 'anthropic', model: 'claude-fable-5-2' }).name, 'Fable 5.2');
   assert.equal(M.describe({ via: 'key', provider: 'anthropic', model: 'claude-of-tomorrow' }).name, 'claude-of-tomorrow');
 });
+
+test('a Claude model is told to the app by the one name the picker lists it under', () => {
+  assert.equal(M.describe({ via: 'key', provider: 'anthropic', model: 'claude-sonnet-5-6' }).model, 'sonnet');
+  assert.equal(M.describe({ via: 'plan', model: 'claude-opus-5-5' }).model, 'claude-opus-5-5');
+  assert.equal(M.describe({ via: 'plan', model: 'claude-opus-5-5' }).name, 'Opus 5.5');
+  assert.equal(M.describe({ via: 'key', provider: 'openrouter', model: 'anthropic/claude-sonnet-5-6' }).model, 'anthropic/claude-sonnet-5-6');
+});
