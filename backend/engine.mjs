@@ -35,8 +35,8 @@ import * as AS from './aside.mjs';
 import * as APPS from './apps.mjs';
 import * as BM from './models.mjs';
 import * as J from './jobs.mjs';
-import * as CX from './codex.mjs';
-import * as AX from './acp.mjs';
+import * as H from './harnesses.mjs';
+import { BROK_FILES, BROK_DIRS } from './offlimits.mjs';
 
 import { WORK } from './skills.mjs';
 // Bundled browser tool, run with Brok's own Node (the background service has no node/npx on PATH).
@@ -307,7 +307,7 @@ function runTurn(agentId, text, done = [], fresh = false, tid = null) {
     if (brain.standIn) sayStandIn(agentId, tid, brain);
     const merged = fresh ? text : BM.catchUp(agent, brain.lane, HV.withRecent(agent, withRoutineNotes(agent, state.asked)));
     if (brain.kind === 'api') return runApiTurn(agentId, agent, merged, state, box, fresh, brain);
-    if (brain.kind === 'codex' || brain.kind === 'acp') return runCliTurn(agentId, agent, merged, state, box, fresh, brain);
+    if (brain.kind === 'cli') return runCliTurn(agentId, agent, merged, state, box, fresh, brain);
     startClaude(agentId, agent, merged, state, box, fresh, brain);
   });
 }
@@ -320,7 +320,7 @@ function sayStandIn(agentId, tid, brain) {
 }
 
 const SECRET_DENY = () => {
-  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc', 'apps.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'claude-local')}/**`, `/${path.join(P.DATA, 'day')}/**`, `/${path.join(P.DATA, 'meetings')}/**`, `/${path.join(P.DATA, 'meeting-audio')}/**`, '~/.claude*/.credentials.json', ...AC.folders().map(d => `/${path.join(d, '.credentials.json')}`), '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
+  const files = BROK_FILES.map(f => `/${path.join(P.DATA, f)}`).concat(BROK_DIRS.map(d => `/${path.join(P.DATA, d)}/**`), '~/.claude*/.credentials.json', ...AC.folders().map(d => `/${path.join(d, '.credentials.json')}`), '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
   return [...files.flatMap(f => [`Read(${f})`, `Edit(${f})`]), ...['security find-generic-password', 'security find-internet-password', 'security dump-keychain', 'security export', 'secret-tool lookup', 'printenv'].map(c => `Bash(${c}:*)`)];
 };
 function afresh(asked, rows) {
@@ -457,10 +457,10 @@ function runApiTurn(agentId, agent, text, state, box, fresh, brain) {
     });
 }
 
-// ---- Turn on another agent CLI: Codex, or one that speaks ACP -------------------------------------------------------
+// ---- Turn on another agent CLI (see harnesses.mjs) ----------------------------------------------------------------
 function runCliTurn(agentId, agent, text, state, box, fresh, brain) {
-  const tx = state.tid || agentId, codex = brain.kind === 'codex', cli = codex ? 'Codex' : AX.CLIS[brain.cli].name;
-  const thread = fresh ? '' : codex ? agent.codexThread : agent.cliSessions?.[brain.cli];
+  const tx = state.tid || agentId, harness = H.get(brain.cli);
+  const thread = fresh ? '' : agent.cliSessions?.[brain.cli];
   clearWaiting(agentId);
   const cwd = path.join(WORK, agentId); fs.mkdirSync(cwd, { recursive: true });
   let cur = null, said = '', lastAct = now();
@@ -473,7 +473,7 @@ function runCliTurn(agentId, agent, text, state, box, fresh, brain) {
   const opts = { id: agentId, cwd, text, model: brain.model, thread, path: PL.toolPath(), env: { ...SEC.load(agentId) }, mcp, blocked,
     system: systemPrompt(agent, fresh, brain) + (box?.cdp ? '\n\n' + boxPrompt(agentId) : ''), hide: AC.folders().map(d => path.join(d, '.credentials.json')) };
   const hooks = {
-    onThread: id => { if (fresh || id === thread) return; if (codex) agent.codexThread = id; else (agent.cliSessions ??= {})[brain.cli] = id; save(); },
+    onThread: id => { if (fresh || id === thread) return; (agent.cliSessions ??= {})[brain.cli] = id; save(); },
     onText: d => { lastAct = now(); if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.update(tx, cur, { content: cur.body.content + d }); },
     onTextEnd: finishText,
     onTool: (id, name, input) => {
@@ -485,7 +485,7 @@ function runCliTurn(agentId, agent, text, state, box, fresh, brain) {
     approve: (tool, input) => blocked.includes(tool) ? { behavior: 'deny', message: 'This tool is switched off for this Bot.' } : A.decide(agentId, tool, input),
     onUsage: (model, u) => { use.input += u.input_tokens || 0; use.cacheRead += u.cache_read_input_tokens || 0; use.output += u.output_tokens || 0; },
   };
-  const run = codex ? CX.turn(opts, hooks) : AX.turn(brain.cli, opts, hooks);
+  const run = harness.turn(opts, hooks);
   state.child = { kill: () => run.stop() }; running.set(agentId, state);
   state.steer = state.quiet || fresh ? null : t => { if (!run.steer(t)) return false; state.asked += '\n\n' + t; return true; };
   state.info = () => ({ pid: run.pid, startedAt: started, lastActAt: lastAct, task: A.taskOf(agentId),
@@ -495,10 +495,10 @@ function runCliTurn(agentId, agent, text, state, box, fresh, brain) {
     state.steer = null;
     finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId); APPS.cancel(agentId);
     for (const row of rows.values()) if (row.body.status === 'pending') T.update(tx, row, { status: r.ok && !r.stopped ? 'completed' : 'failed', doneMs: Date.now() });
-    if (!r.ok && r.error) { T.append(tx, { kind: 'notice', text: r.limit ? `Out of ${cli} usage for now: ${r.error} Choose another model in Settings to keep going.` : 'The Bot hit an error: ' + r.error }); if (!state.quiet) failAlert(agentId); }
+    if (!r.ok && r.error) { T.append(tx, { kind: 'notice', text: r.limit ? `Out of ${harness.name} usage for now: ${r.error} Choose another model in Settings to keep going.` : 'The Bot hit an error: ' + r.error }); if (!state.quiet) failAlert(agentId); }
     if (!fresh) BM.markLane(agent, brain.lane);
     state.failed = !r.ok;
-    if (use.input || use.output) U.record({ ...use, account: codex ? 'codex' : brain.cli, via: codex ? 'codex' : 'acp', ms: now() - started, ok: r.ok });
+    if (use.input || use.output) U.record({ ...use, account: brain.cli, via: 'cli', ms: now() - started, ok: r.ok });
     finish(agentId, state, r.ok, said);
   });
 }
