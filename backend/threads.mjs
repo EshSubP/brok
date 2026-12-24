@@ -3,13 +3,14 @@
 // its threads. A Bot's first thread is its main chat and has the Bot's id, so a Bot's id still names its main chat.
 //
 // A thread is one object: { id, bot, title, kind, createdAt, activeAt, archivedAt, pinned } plus what its model
-// sessions need (SESSION below). Change it, then keep() it.
+// sessions need (SESSION below). Change it, then keep() it. kind is 'main', 'chat' for one the user started, or
+// 'routine' for the chat a routine's runs show in (routines.mjs).
 import { db, save, now, rid } from './store.mjs';
 import * as C from './chatdb.mjs';
 import * as T from './transcript.mjs';
 
 // What a model needs to carry on a chat. These lived on the Bot when a Bot had one chat.
-export const SESSION = ['sessionId', 'localSession', 'cliSessions', 'contextTokens', 'handover', 'pastSessions', 'wantsFresh', 'handoverTriedAt', 'lane', 'laneSeen', 'sessionHome'];
+export const SESSION = ['sessionId', 'localSession', 'cliSessions', 'contextTokens', 'handover', 'pastSessions', 'wantsFresh', 'handoverTriedAt', 'lane', 'laneSeen', 'sessionHome', 'routineNotes'];
 // The lanes that keep their own message history here, by the key the old store used after the Bot's id.
 const HISTORY_LANES = { '': 'api', ':open': 'api:open' };
 const TITLE_CHARS = 60;
@@ -52,9 +53,9 @@ export function list(bot) {
   const rank = t => isMain(t) ? 2 : t.pinned ? 1 : 0;
   return C.all('SELECT * FROM threads WHERE bot = ?', bot).map(known).sort((a, b) => rank(b) - rank(a) || b.activeAt - a.activeAt);
 }
-export function create(bot, { title = '' } = {}) {
+export function create(bot, { title = '', kind = 'chat' } = {}) {
   if (!get(bot) || db.agents[bot]?.kind === 2) return null;
-  const t = make(rid('th_'), bot, 'chat', titleOf(title), now());
+  const t = make(rid('th_'), bot, kind, titleOf(title), now());
   changed(bot);
   return t;
 }
@@ -82,10 +83,10 @@ export function remove(id) {
   return true;
 }
 // Give a thread to another Bot. Its messages go with it. What the first Bot's model remembered of it does not: a
-// session belongs to the Bot that made it. The main chat stays with its Bot, and so does a thread the Bot is in.
+// session belongs to the Bot that made it. Only a chat the user started moves, and not while its Bot is in it.
 export function move(id, bot) {
   const t = get(id), from = t?.bot;
-  if (!t || isMain(t) || from === bot || !get(bot) || db.agents[bot].kind === 2 || at.get(from) === id) return null;
+  if (t?.kind !== 'chat' || from === bot || !get(bot) || db.agents[bot].kind === 2 || at.get(from) === id) return null;
   forget(id);
   for (const k of SESSION) delete t[k];
   Object.assign(t, { bot, activeAt: now(), archivedAt: 0, pinned: false });

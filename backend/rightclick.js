@@ -95,15 +95,16 @@ function chatMenu() {
     { label: 'Fresh start', icon: 'fresh', risky: true, run: freshChat(cur, curThread) },
   ] };
 }
-// One thread in a Bot's list.
+// One thread in a Bot's list. A routine's chat is named after its routine and stays with its Bot.
 function threadMenu(a, t) {
+  const own = t.kind === 'chat';
   const set = (op, body, done) => async () => { await api(op, { thread: t.id, ...body }); await refresh(); toast(done); };
   return { title: threadName(t), items: [
     { label: 'Open', icon: 'chat', run: () => openAgent(a.id, t.id) },
-    { label: 'Rename', icon: 'edit', run: () => renameChat(t) },
+    own ? { label: 'Rename', icon: 'edit', run: () => renameChat(t) } : null,
     t.archivedAt ? null : { label: t.pinned ? 'Unpin' : 'Pin to the top', icon: 'pin', run: set('thread-pin', { on: !t.pinned }, t.pinned ? 'Unpinned' : 'Pinned') },
     { label: t.archivedAt ? 'Bring back from the archive' : 'Archive', icon: 'folder', run: set('thread-archive', { on: !t.archivedAt }, t.archivedAt ? 'Back in the list' : 'Archived. Show all brings it back into view') },
-    S.agents.some(o => o.id !== a.id && !o.room) ? { label: 'Move to another Bot', icon: 'reply', off: liveIn(a, t.id), run: () => moveChat(a, t) } : null,
+    own && S.agents.some(o => o.id !== a.id && !o.room) ? { label: 'Move to another Bot', icon: 'reply', off: liveIn(a, t.id), run: () => moveChat(a, t) } : null,
     { label: 'Fresh start', icon: 'fresh', risky: true, run: freshChat(a.id, t.id) },
     { label: 'Delete with its messages', icon: 'trash', risky: true, off: liveIn(a, t.id), run: async () => { await api('thread-delete', { thread: t.id }); await refresh(); toast('Chat deleted'); } },
   ] };

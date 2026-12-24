@@ -238,3 +238,57 @@ test('a thread moved to another Bot is carried on there, in a session of that Bo
   assert.match(told, /moved this chat to you from Brok, another Bot/);
   assert.match(told, /Brok \([^)]*\): echo: the oven is at 220/);
 });
+
+test('a routine runs in a chat of its own, and the Bot is told what it reported', async t => {
+  const first = await boot(t);
+  await first.ask('hello main');
+  await first.idle(); await first.stop();
+  const file = path.join(first.home, 'data/brok-db.json'), store = JSON.parse(fs.readFileSync(file, 'utf8'));
+  store.routines.rt_weather = { id: 'rt_weather', agentId: first.bot, name: 'Weather', prompt: 'Check the weather', schedule: '@webhook', triggerDescription: 'When its web link is called', isEnabled: true, createdAt: Date.now(), runs: [] };
+  fs.writeFileSync(file, JSON.stringify(store));
+  const b = await boot(t, { home: first.home });
+  const chats = async () => (await b.me()).threads.filter(x => x.kind === 'routine');
+  const run = async n => { await b.api('routine-run', { id: 'rt_weather' }); await until(async () => { const [c] = await chats(); return c && (await b.said(c.id)).filter(x => x === 'bot: echo: Check the weather').length === n; }, `run ${n} to answer`); await b.idle(); };
+  await run(1);
+  const [chat] = await chats();
+  assert.equal(chat.title, 'Weather');
+  assert.deepEqual((await b.rows(chat.id)).map(r => r.kind === 'notice' ? r.text : r.content), ['Running routine “Weather”', 'echo: Check the weather']);
+  assert.deepEqual(await b.said(b.bot), ['user: hello main', 'bot: echo: hello main'], 'nothing lands in the main chat');
+  assert.equal(b.runs().at(-1).resumed, false, 'a run is a session of its own');
+  await run(2);
+  assert.deepEqual((await chats()).map(c => c.id), [chat.id], 'the next run goes to the same chat');
+
+  await b.ask('anything new?');
+  assert.match(b.heard().find(x => x.includes('anything new?')), /your routines ran in their own sessions, each in a chat of its own, and reported this:\n- “Weather” \([^)]*\): echo: Check the weather\n- “Weather”/);
+  await b.ask('and now?');
+  assert.doesNotMatch(b.heard().find(x => x.includes('and now?')), /your routines ran/, 'told once');
+  await b.ask('tell me more', chat.id);
+  assert.match(b.heard().find(x => x.includes('tell me more')), /the routine of this chat ran here in its own sessions and reported this:\n- “Weather”/);
+  await b.idle();
+
+  assert.match((await b.api('thread-move', { thread: chat.id, to: b.bot })).error, /cannot be moved/);
+  assert.deepEqual(await b.api('thread-delete', { thread: chat.id }), { ok: true });
+  await run(1);
+  const [next] = await chats();
+  assert.notEqual(next.id, chat.id, 'a deleted chat is made again on the next run');
+});
+
+test('while a routine runs the Bot is shown in the routine\'s chat, and a message in the main chat waits for it', async t => {
+  const first = await boot(t);
+  await first.ask('hi');
+  await first.idle(); await first.stop();
+  const file = path.join(first.home, 'data/brok-db.json'), store = JSON.parse(fs.readFileSync(file, 'utf8'));
+  store.routines.rt_slow = { id: 'rt_slow', agentId: first.bot, name: 'Digest', prompt: 'a slow digest', schedule: '@webhook', triggerDescription: 'When its web link is called', isEnabled: true, createdAt: Date.now(), runs: [] };
+  fs.writeFileSync(file, JSON.stringify(store));
+  const b = await boot(t, { home: first.home });
+  await b.api('routine-run', { id: 'rt_slow' });
+  const me = await until(async () => { const a = await b.me(); return a.threads.some(x => x.kind === 'routine') && a; }, 'the routine chat');
+  const chat = me.threads.find(x => x.kind === 'routine');
+  assert.equal((await b.me()).at, chat.id);
+  assert.match((await b.api('thread-delete', { thread: chat.id })).error, /working in this chat/);
+  await b.ask('hello while you work');
+  await b.idle();
+  assert.deepEqual(await b.said(b.bot), ['user: hi', 'bot: echo: hi', 'user: hello while you work', 'bot: echo: hello while you work']);
+  assert.deepEqual(await b.said(chat.id), ['bot: echo: a slow digest']);
+  assert.equal((await b.me()).at, b.bot);
+});

@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { db, save, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as EM from './email.mjs';
 import * as BM from './models.mjs';
 import * as IN from './inbox.mjs';
@@ -129,13 +130,22 @@ export function wake() {
   return n;
 }
 const outOfUsage = agentId => !BM.covered(agentId, { routine: true });
+// A routine's runs show in a chat of their own under its Bot, named after the routine and made on its first run. If
+// that chat was deleted, or the routine has gone to another Bot, a new one is made. A room has no chats but its own.
+function chatOf(r) {
+  let t = r.thread ? TH.get(r.thread) : null;
+  if (t?.bot !== r.agentId) { t = TH.create(r.agentId, { title: r.name, kind: 'routine' }); r.thread = t?.id; save(); }
+  else if (t.title !== r.name) TH.rename(t.id, r.name);
+  return t?.id ?? r.agentId;
+}
 export function runNow(id, why = 'manual', extra = '') {
   const r = db.routines[id]; if (!r || !runTurn) return;
   if (why !== 'manual' && (outOfUsage(r.agentId) || CTL.blocked(r.agentId))) { r.lastCheck = now(); save(); return 'skipped'; }
   if (why !== 'manual' && r.runs.some(x => x.status === 'running' && now() - x.startedAt < STALE_RUN_MS)) { r.lastCheck = now(); save(); return 'busy'; }
   const run = { id: rid('run_'), startedAt: now(), reason: why, status: 'running' };
   r.runs.push(run); r.lastCheck = now(); save(); changed(r.agentId);
-  T.append(r.agentId, { kind: 'notice', text: `Running routine “${r.name}”` });
+  const chat = chatOf(r);
+  T.append(chat, { kind: 'notice', text: `Running routine “${r.name}”` });
   runTurn(r.agentId, seed(r, why, extra), (ok, said) => {
     run.status = ok ? 'completed' : 'failed'; run.finishedAt = now();
     r.recent = [...(r.recent || []), { at: run.startedAt, ok, said: (said || '').slice(0, RECENT_CHARS) }].slice(-RECENT_RUNS);
@@ -144,8 +154,8 @@ export function runNow(id, why = 'manual', extra = '') {
     else if (why !== 'manual' && !CTL.blocked(r.agentId) && !outOfUsage(r.agentId) && giveUp(r)) { save(); changed(r.agentId); return; }
     if (!ok && why !== 'retry' && why !== 'manual' && !CTL.blocked(r.agentId) && !outOfUsage(r.agentId)) setTimeout(() => db.routines[id]?.isEnabled && runNow(id, 'retry', extra), RETRY_MS).unref();
     if (ok) IN.add({ botId: r.agentId, section: 'done', title: r.name, message: String(said || 'Finished.').split('\n').find(l => l.trim()) || 'Finished.', key: `routine:${r.id}` });
-    save(); changed(r.agentId); onReport?.(r.agentId, r.name, said);
-  });
+    save(); changed(r.agentId); onReport?.(r.agentId, r.name, said, chat);
+  }, chat);
 }
 function giveUp(r) {
   const s = r.failStreak ??= { since: now(), count: 0 };
@@ -155,7 +165,7 @@ function giveUp(r) {
   r.isEnabled = false;
   const bot = db.agents[r.agentId]?.name || 'A Bot';
   const message = `${bot} paused “${r.name}” after it failed ${s.count} times in a row since ${new Date(s.since).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}. Turn it back on in Routines once it is fixed.`;
-  T.append(r.agentId, { kind: 'notice', text: message });
+  T.append(chatOf(r), { kind: 'notice', text: message });
   IN.add({ botId: r.agentId, section: 'heads', level: 'attention', title: `Paused “${r.name}”`, message, key: `routine-paused:${r.id}` });
   AT.pushAlert({ botId: r.agentId, botName: bot, title: `Paused “${r.name}”`, message: 'It kept failing, so it is paused for now.', kind: 'info', level: 'attention' });
   return true;

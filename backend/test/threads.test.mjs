@@ -187,3 +187,21 @@ test('idle threads are archived, but not pinned ones, main chats, or one a Bot i
   assert.equal(TH.archiveIdle(30 * day), 0, 'nothing left to put away');
   TH.leave(a);
 });
+
+test('a routine\'s chat is a thread of its own kind: it stays with its Bot and is not put away for being idle', () => {
+  const a = bot(), b = bot(), t = TH.create(a, { title: 'Morning news', kind: 'routine' });
+  assert.deepEqual([t.kind, t.title, TH.botOf(t.id)], ['routine', 'Morning news', a]);
+  assert.deepEqual(TH.list(a).map(x => x.kind), ['main', 'routine']);
+  assert.equal(TH.move(t.id, b), null);
+  t.activeAt = Date.now() - 400 * 86_400_000; TH.keep(t);
+  TH.archiveIdle(86_400_000); assert.equal(t.archivedAt, 0);
+  assert.ok(TH.archive(t.id, true).archivedAt, 'the user can still put it away');
+  assert.equal(TH.remove(t.id), true);
+});
+
+test('routine notes an older Brok left on a Bot move to its main chat', () => {
+  const a = bot({ routineNotes: [{ name: 'News', at: 5, said: 'Three stories.' }] });
+  assert.equal(TH.moveIn({ [a]: db.agents[a] }, {}), 1);
+  assert.equal(db.agents[a].routineNotes, undefined);
+  assert.deepEqual(TH.get(a).routineNotes, [{ name: 'News', at: 5, said: 'Three stories.' }]);
+});

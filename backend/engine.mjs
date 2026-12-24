@@ -129,6 +129,11 @@ const waitingBots = [];
 // The thread a turn (running or waiting) belongs to, and the chat its rows go to.
 const threadOf = (agentId, x) => x.thread || agentId;
 const txOf = (agentId, x) => x.tid || threadOf(agentId, x);
+// A turn that writes somewhere other than the Bot's own chats: its answer in a room, or a hand-over.
+const aside = (agentId, x) => !!x.tid && TH.botOf(x.tid) !== agentId;
+// The thread a turn shows in. A fresh turn has no thread of its own, but the chat it writes to may be one of the
+// Bot's, as a routine's is.
+const shownIn = (agentId, x) => x.thread || (x.tid && !aside(agentId, x) ? x.tid : agentId);
 export function sendUserMessage(agentId, text, onDone, opts = {}) {
   const thread = opts.thread || agentId, r = running.get(agentId), here = r && threadOf(agentId, r) === thread;
   if (opts.rowId && (r || waitingBots.some(w => w.agentId === agentId))) { const row = T.find(thread, opts.rowId); if (row) T.update(thread, row, { waiting: true }); }
@@ -140,7 +145,7 @@ export function sendUserMessage(agentId, text, onDone, opts = {}) {
   runTurn(agentId, text, onDone ? [onDone] : [], false, null, thread);
 }
 // What is waiting to run for a Bot, as thread ids. A thread that has work waiting cannot be deleted.
-export const waitingIn = agentId => waitingBots.filter(w => w.agentId === agentId).map(w => threadOf(agentId, w));
+export const waitingIn = agentId => waitingBots.filter(w => w.agentId === agentId).map(w => shownIn(agentId, w));
 // Give a thread to another Bot, which is told what was said in it. Not while its Bot has work in it.
 export function moveThread(thread, bot) {
   const t = TH.get(thread), from = db.agents[t?.bot];
@@ -204,7 +209,7 @@ function finish(agentId, state, ok, said) {
   running.delete(agentId); TH.leave(agentId); T.setLive(agentId, false); MCPT.routineRuns.delete(agentId);
   if (!state.queue.length && !waitingBots.some(w => w.agentId === agentId && threadOf(agentId, w) === home)) clearWaiting(home);
   if (ok) IN.recovered(agentId);
-  if (!state.quiet && !state.tid) J.turnEnd(agentId, ok && !state.failed, said);
+  if (!state.quiet && !aside(agentId, state)) J.turnEnd(agentId, ok && !state.failed, said);
   for (const f of state.done) try { f(ok, said); } catch {}
   if (state.queue.length) runTurn(agentId, state.queue.join('\n\n'), state.later, false, null, home);
   else if (!state.quiet && ok && HV.isDue(TH.get(home)) && startHandover(agentId, home)) return;
@@ -236,16 +241,18 @@ export function startHandover(agentId, thread = agentId) {
   }, () => { running.set(agentId, state); finish(agentId, state, false); });
   return true;
 }
+// A routine runs in a session of its own, so the Bot's other sessions are told what it reported: the main chat's,
+// and the one of the routine's own chat, should the user write there.
 const NOTES_MAX = 5;
-export function noteRoutine(agentId, name, said) {
-  const agent = db.agents[agentId]; if (!agent || !said) return;
-  (agent.routineNotes ??= []).push({ name, at: now(), said: said.slice(0, 1200) });
-  agent.routineNotes = agent.routineNotes.slice(-NOTES_MAX); save();
+export function noteRoutine(agentId, name, said, chat = agentId) {
+  if (!db.agents[agentId] || !said) return;
+  const note = { name, at: now(), said: said.slice(0, 1200) };
+  for (const t of new Set([TH.get(agentId), TH.botOf(chat) === agentId ? TH.get(chat) : null])) if (t) { t.routineNotes = [...(t.routineNotes ?? []), note].slice(-NOTES_MAX); TH.keep(t); }
 }
-function withRoutineNotes(agent, text) {
-  const notes = agent.routineNotes; if (!notes?.length) return text;
-  delete agent.routineNotes; save();
-  return '[Brok system] While you were away, your routines ran in their own sessions and reported this in your chat:\n' +
+function withRoutineNotes(mem, text) {
+  const notes = mem.routineNotes; if (!notes?.length) return text;
+  delete mem.routineNotes; TH.keep(mem);
+  return `[Brok system] While you were away, ${mem.id === mem.bot ? 'your routines ran in their own sessions, each in a chat of its own, and reported this' : 'the routine of this chat ran here in its own sessions and reported this'}:\n` +
     notes.map(n => `- “${n.name}” (${new Date(n.at).toLocaleString()}): ${n.said}`).join('\n') + '\n\n' + text;
 }
 
@@ -317,7 +324,11 @@ function runTurn(agentId, text, done = [], fresh = false, tid = null, thread = n
   if (stop) { CTL.refuse(agentId, tid || home, stop); J.refused(agentId, text, stop.kind); T.setLive(agentId, false); for (const f of done) try { f(false); } catch {} return nextWaiting(); }
   // hold the slot while the Bot's computer wakes up
   const hold = { waking: true, child: { kill() {} }, queue: [], done, later: [], thread: fresh ? null : home }; running.set(agentId, hold); T.setLive(agentId, true);
-  if (fresh) MCPT.routineRuns.add(agentId); else { J.turnStart(agentId, text); TH.enter(agentId, home); TH.touch(home); }
+  // What the Bot shows or asks during the turn goes to the chat the turn shows in. A fresh turn in the main chat
+  // does not count as the chat being used.
+  const shown = shownIn(agentId, { thread, tid });
+  TH.enter(agentId, shown); if (!fresh || shown !== agentId) TH.touch(shown);
+  if (fresh) MCPT.routineRuns.add(agentId); else J.turnStart(agentId, text);
   const boxP = (db.settings.mainAgentId === agentId || text.startsWith(REFLECT)) ? Promise.resolve(null) : BX.ensure(agentId).catch(() => null);
   const focusP = !fresh && db.settings.mainAgentId === agentId && /^\[voice\]/.test(text) ? FOCUS.voiceNote().catch(() => '') : Promise.resolve('');
   const brainP = BM.resolve(agentId, { routine: fresh }).catch(e => ({ error: e.message }));
@@ -330,8 +341,7 @@ function runTurn(agentId, text, done = [], fresh = false, tid = null, thread = n
     if (brain.error) { T.append(tid || home, { kind: 'notice', text: 'The Bot hit an error: ' + brain.error }); running.set(agentId, state); failAlert(agentId); return finish(agentId, state, false); }
     state.asked = [text, ...hold.queue].join('\n\n');
     if (brain.standIn) sayStandIn(agentId, tid || home, brain);
-    // Routines report in the main chat, so their notes are handed to the next turn there.
-    const merged = fresh ? text : BM.catchUp(mem, brain.lane, HV.withRecent(mem, home === agentId ? withRoutineNotes(agent, state.asked) : state.asked));
+    const merged = fresh ? text : BM.catchUp(mem, brain.lane, HV.withRecent(mem, withRoutineNotes(mem, state.asked)));
     if (brain.kind === 'api') return runApiTurn(agentId, agent, merged, state, box, fresh, brain);
     if (brain.kind === 'cli') return runCliTurn(agentId, agent, merged, state, box, fresh, brain);
     startClaude(agentId, agent, merged, state, box, fresh, brain);

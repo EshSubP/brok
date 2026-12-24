@@ -582,7 +582,7 @@ function threadRows(a) {
   const all = showAll.has(a.id), { rows: shown, more, total } = ChatList.shown(a, { open: a.id === cur ? curThread : null, all });
   const row = t => {
     const dot = liveIn(a, t.id) ? 'work' : unseen.has(t.id) ? 'new' : '';
-    return `<div class="item thread${a.id === cur && t.id === curThread && view === 'chat' ? ' on' : ''}${t.archivedAt ? ' arch' : ''}" data-k="${t.id}" data-agent="${a.id}" data-thread="${t.id}">${t.pinned ? `<span class="pin">${ICON.pin}</span>` : ''}<div class="nm">${esc(threadName(t))}</div>${dot ? `<span class="tdot" data-dot="${dot}"></span>` : ''}</div>`;
+    return `<div class="item thread${a.id === cur && t.id === curThread && view === 'chat' ? ' on' : ''}${t.archivedAt ? ' arch' : ''}" data-k="${t.id}" data-agent="${a.id}" data-thread="${t.id}">${t.pinned ? `<span class="pin">${ICON.pin}</span>` : ''}${t.kind === 'routine' ? `<span class="pin" title="A routine's runs">${ICON.clock}</span>` : ''}<div class="nm">${esc(threadName(t))}</div>${dot ? `<span class="tdot" data-dot="${dot}"></span>` : ''}</div>`;
   };
   return shown.map(row).join('') + (more ? `<div class="item thread more" data-k="more:${a.id}" data-act="all-chats" data-bot="${a.id}">${all ? 'Show fewer' : `Show all ${total}`}</div>` : '');
 }
