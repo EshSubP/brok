@@ -67,7 +67,6 @@ export function finish() {
   return { ok: true };
 }
 
-const dockerApp = '/Applications/Docker.app';
 const roomFor = async bytes => { const s = await fs.promises.statfs(P.HOME); return s.bavail * s.bsize > bytes; };
 const localPick = () => { const mem = Number(process.env.BROK_MEM_GB) || C.machine().memGB; return mem >= 24 ? 'gpt-oss:20b' : mem >= 12 ? 'qwen3:8b' : ''; };
 const sizeOf = id => OL.CATALOGUE.find(c => c.id === id)?.gb || 0;
@@ -194,9 +193,9 @@ const PLANS = {
     async check() { const s = await OL.look(true), hit = s.models.find(m => m.id === localPick()) || s.models.find(m => m.tools && m.thinks); if (!hit) return; useLocal(hit.id); db.settings.welcomeBrain = 'local'; save(); },
   },
   docker: {
-    auto: () => (P.MAC || BX.installed()) && ['Download Docker Desktop', 'Open it', { you: 'Accept the terms in Docker, and type your password if it asks', btn: 'I have accepted' }, 'Build the Bots\' computer, about 1 GB'],
+    auto: () => { const have = BX.runtime(); return (P.MAC || !!have) && [have ? `Use ${have}, which is already here` : 'Download Docker Desktop', 'Open it', have ? { you: `Finish setting up ${have}, if it asks`, btn: 'It is running' } : { you: 'Accept the terms in Docker, and type your password if it asks', btn: 'I have accepted' }, 'Build the Bots\' computer, about 1 GB']; },
     hand: P.MAC ? ['Install Docker Desktop from docker.com, or paste this into Terminal if you use Homebrew', 'Open Docker and accept its terms', 'Come back here'] : ['Paste this into a terminal', 'Log out and in again', 'Come back here'],
-    cmd: P.MAC ? 'brew install --cask docker-desktop' : 'curl -fsSL https://get.docker.com | sh && sudo usermod -aG docker $USER', note: 'Free for personal use.',
+    cmd: P.MAC ? 'brew install --cask docker-desktop' : 'curl -fsSL https://get.docker.com | sh && sudo usermod -aG docker $USER', note: `Free for personal use. Any of ${BX.choices} will do.`,
     async run(ctx) {
       if (!BX.installed()) await withTemp(async dir => {
         if (!(await roomFor(6 * GB))) throw new Error('There is not enough free disk space. Docker needs about 6 GB.');
@@ -206,10 +205,10 @@ const PLANS = {
         try { await putApp(path.join(at, 'Docker.app'), '9BNSXJN65R'); } finally { await sh('/usr/bin/hdiutil', ['detach', '-force', at]).catch(() => {}); }
       });
       ctx.step(1);
-      if (!(await BX.up()) && P.MAC && fs.existsSync(dockerApp)) await sh('/usr/bin/open', ['-g', dockerApp]).catch(() => {});
+      if (!(await BX.up())) BX.start();
       for (let i = 0; i < 6 && !(await BX.up()); i++) await ctx.rest(2000);
       ctx.step(2);
-      while (!(await BX.up())) { await ctx.you({ until: BX.up }); if (!(await BX.up())) ctx.warn('Docker is not running yet. It can take a minute after you accept.'); }
+      while (!(await BX.up())) { await ctx.you({ until: BX.up }); if (!(await BX.up())) ctx.warn(`${BX.runtime()} is not running yet. It can take a minute.`); }
       ctx.step(3);
       C.set({ boxes: true });
       if (!(await BX.info()).imageReady) {

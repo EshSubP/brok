@@ -168,7 +168,7 @@ const OPS = {
   transcribe: x => call('AiService/TranscribeAudio', { audio: Buffer.from(x.audio || '', 'base64'), mimeType: x.mime || 'audio/webm', language: '' }),
   speak: async x => { const r = await call('AiService/TextToSpeech', { text: String(x.text || ''), voiceId: x.voiceId || '' }); return { mime: r.mimeType || 'audio/mpeg', audio: Buffer.from(r.audio || []).toString('base64') }; },
   'box-hold': async x => { (await import('./box.mjs')).hold(x.agentId); return {}; },
-  box: async x => (await import('./box.mjs')).status(x.agentId, !!x.wake),
+  box: async x => { const BX = await import('./box.mjs'); return await BX.status(x.agentId, !!x.wake) || { needs: BX.needs() }; },
   'bot-files': x => botFiles(x.agentId),
   remember: async x => ({ text: (await import('./memory.mjs')).propose(String(x.agentId || ''), String(x.text || '').slice(0, 600), true) }),
   'task-add': async x => {
