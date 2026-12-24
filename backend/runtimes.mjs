@@ -18,6 +18,9 @@ import * as P from './platform.mjs';
 const home = (...parts) => path.join(P.HOME, ...parts);
 const sh = (bin, args, timeout) => new Promise((ok, no) => execFile(bin, args, { timeout }, e => e ? no(e) : ok()));
 const openApp = r => { const at = '/Applications/' + r.app; return sh('/usr/bin/open', fs.existsSync(at) ? ['-g', at] : ['-ga', r.name], 30_000); };
+// OrbStack's app can stay open with its engine stopped, and opening it again does not start the engine. Its own
+// orbctl, which sits beside its docker command, starts both.
+const orbStart = r => sh(path.join(path.dirname(real(r.bin)), '../bin/orbctl'), ['start'], 60_000).catch(() => openApp(r));
 const DOCKER_UP = ['info', '--format', '{{.ServerVersion}}'];
 // The box image runs as its own user, id 1000. Rootless Podman maps that to nobody on this computer, so the shared
 // library folder would be read only: keep-id makes it the person running Brok instead.
@@ -26,7 +29,7 @@ const PODMAN_USER = ['--userns=keep-id:uid=1000,gid=1000'];
 export const ALL = [
   { id: 'docker', name: 'Docker', cli: 'docker', app: 'Docker.app', up: DOCKER_UP, start: P.MAC ? openApp : null,
     spots: ['/usr/local/bin/docker', '/opt/homebrew/bin/docker', '/usr/bin/docker', home('.docker/bin/docker'), '/Applications/Docker.app/Contents/Resources/bin/docker'] },
-  { id: 'orbstack', name: 'OrbStack', cli: 'docker', app: 'OrbStack.app', up: DOCKER_UP, start: P.MAC ? openApp : null,
+  { id: 'orbstack', name: 'OrbStack', cli: 'docker', app: 'OrbStack.app', up: DOCKER_UP, start: P.MAC ? orbStart : null,
     spots: [home('.orbstack/bin/docker'), '/Applications/OrbStack.app/Contents/MacOS/xbin/docker'] },
   { id: 'podman', name: 'Podman', cli: 'podman', up: ['info', '--format', '{{.Version.Version}}'], extra: PODMAN_USER,
     start: P.MAC ? r => sh(r.bin, ['machine', 'start'], 180_000) : null,
