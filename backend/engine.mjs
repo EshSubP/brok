@@ -35,6 +35,7 @@ import * as AS from './aside.mjs';
 import * as APPS from './apps.mjs';
 import * as BM from './models.mjs';
 import * as J from './jobs.mjs';
+import * as CX from './codex.mjs';
 
 import { WORK } from './skills.mjs';
 // Bundled browser tool, run with Brok's own Node (the background service has no node/npx on PATH).
@@ -305,6 +306,7 @@ function runTurn(agentId, text, done = [], fresh = false, tid = null) {
     if (brain.standIn) sayStandIn(agentId, tid, brain);
     const merged = fresh ? text : BM.catchUp(agent, brain.lane, HV.withRecent(agent, withRoutineNotes(agent, state.asked)));
     if (brain.kind === 'api') return runApiTurn(agentId, agent, merged, state, box, fresh, brain);
+    if (brain.kind === 'codex') return runCodexTurn(agentId, agent, merged, state, box, fresh, brain);
     startClaude(agentId, agent, merged, state, box, fresh, brain);
   });
 }
@@ -452,4 +454,47 @@ function runApiTurn(agentId, agent, text, state, box, fresh, brain) {
       if (use.input || use.output) U.record({ ...use, account: 'api', via: brain.via, provider: brain.provider, ms: now() - started, ok });
       finish(agentId, state, ok, said);
     });
+}
+
+// ---- Codex turn -------------------------------------------------------------------------------------------------
+function runCodexTurn(agentId, agent, text, state, box, fresh, brain) {
+  const tx = state.tid || agentId;
+  clearWaiting(agentId);
+  const cwd = path.join(WORK, agentId); fs.mkdirSync(cwd, { recursive: true });
+  let cur = null, said = '', lastAct = now();
+  const rows = new Map();
+  const finishText = () => { if (cur) { if (cur.body.content.trim()) said = cur.body.content.trim(); T.update(tx, cur, { isStreaming: false }); cur = null; } };
+  const use = { agentId, source: U.sourceOf(text, fresh), costUsd: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, started = now();
+  const blocked = PL.blockedTools(agentId);
+  const mcp = { brok: { type: 'http', url: urlFor(agentId, PORT) },
+    ...(box?.cdp ? { browser: { command: process.execPath, args: [PLAYWRIGHT_MCP, '--cdp-endpoint', `http://127.0.0.1:${box.cdp}`], env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}), ...PL.forBot(agentId) };
+  const run = CX.turn({ cwd, text, model: brain.model, thread: fresh ? '' : agent.codexThread, path: PL.toolPath(), env: { ...SEC.load(agentId) }, mcp, blocked,
+    system: systemPrompt(agent, fresh, brain) + (box?.cdp ? '\n\n' + boxPrompt(agentId) : ''), hide: AC.folders().map(d => path.join(d, '.credentials.json')) }, {
+    onThread: id => { if (!fresh && agent.codexThread !== id) { agent.codexThread = id; save(); } },
+    onText: d => { lastAct = now(); if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.update(tx, cur, { content: cur.body.content + d }); },
+    onTextEnd: finishText,
+    onTool: (id, name, input) => {
+      lastAct = now(); finishText();
+      rows.set(id, T.append(tx, { kind: 'tool-call', name: toolName(name), summary: toolSummary(name, input), toolCallId: id, status: 'pending', detail: toolDetail(name, input) }));
+      BR.step(agentId, toolName(name), toolSummary(name, input), input?.command);
+    },
+    onToolDone: (id, ok, out) => { lastAct = now(); const row = rows.get(id); if (row) T.update(tx, row, { status: ok ? 'completed' : 'failed', result: String(out).slice(0, 4000), doneMs: Date.now() }); },
+    approve: (tool, input) => blocked.includes(tool) ? { behavior: 'deny', message: 'This tool is switched off for this Bot.' } : A.decide(agentId, tool, input),
+    onUsage: (model, u) => { use.input += u.input_tokens || 0; use.cacheRead += u.cache_read_input_tokens || 0; use.output += u.output_tokens || 0; },
+  });
+  state.child = { kill: () => run.stop() }; running.set(agentId, state);
+  state.steer = state.quiet || fresh ? null : t => { if (!run.steer(t)) return false; state.asked += '\n\n' + t; return true; };
+  state.info = () => ({ pid: run.pid, startedAt: started, lastActAt: lastAct, task: A.taskOf(agentId),
+    pending: [...rows.values()].filter(r => r.body.status === 'pending').map(r => ({ name: r.body.name, summary: r.body.summary, since: r.body.timestampMs || started })) });
+  T.setLive(agentId, true);
+  run.done.then(r => {
+    state.steer = null;
+    finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId); APPS.cancel(agentId);
+    for (const row of rows.values()) if (row.body.status === 'pending') T.update(tx, row, { status: r.ok && !r.stopped ? 'completed' : 'failed', doneMs: Date.now() });
+    if (!r.ok && r.error) { T.append(tx, { kind: 'notice', text: r.limit ? `Out of Codex usage for now: ${r.error} Choose another model in Settings to keep going.` : 'The Bot hit an error: ' + r.error }); if (!state.quiet) failAlert(agentId); }
+    if (!fresh) BM.markLane(agent, brain.lane);
+    state.failed = !r.ok;
+    if (use.input || use.output) U.record({ ...use, account: 'codex', via: 'codex', ms: now() - started, ok: r.ok });
+    finish(agentId, state, r.ok, said);
+  });
 }

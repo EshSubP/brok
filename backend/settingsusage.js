@@ -100,11 +100,11 @@
   function paidHtml() {
     const P = D.paid; if (!P) return '';
     const names = ids => { const n = ids.map(i => botOf(i).name).filter(x => x !== 'Deleted'); return n.length > 4 ? `${n.slice(0, 4).join(', ')} and ${n.length - 4} more` : n.join(', '); };
-    const order = r => r.id === 'plan' ? 0 : r.id === 'local' ? 2 : 1;
+    const order = r => r.id === 'plan' ? 0 : r.id === 'local' ? 2 : 1, codex = r => r.id === 'codex';
     return `<div class="sec"><h3>What you pay for</h3><p>The dollar amounts above are the same work at Claude's API prices. This is what is really billed.</p><div style="margin-top:6px">${[...P.paid].sort((a, b) => order(a) - order(b)).map(r => {
-      const s = r.id.startsWith('key:') && SERVICE[r.id.slice(4)], logo = `<div class="logo"><img src="${s ? G[s] : r.id === 'local' ? G.Ollama : G.Claude}" width="18" height="18" alt=""></div>`;
-      const right = r.id === 'plan' ? 'Included in your plan' : r.id === 'local' ? 'Free' : r.id === 'key:anthropic' ? `${usd(r.usd)} in 30 days` : `Billed by ${s}`;
-      return row(r.id === 'plan' ? 'Claude plan' : r.id === 'local' ? 'This computer' : `${s} key`, names(r.bots), `<span class="num">${right}</span>`, { key: r.id, left: logo });
+      const s = r.id.startsWith('key:') && SERVICE[r.id.slice(4)], logo = `<div class="logo"><img src="${s ? G[s] : r.id === 'local' ? G.Ollama : codex(r) ? G.OpenAI : G.Claude}" width="18" height="18" alt=""></div>`;
+      const right = r.id === 'plan' ? 'Included in your plan' : r.id === 'local' ? 'Free' : codex(r) ? 'Billed by your Codex sign in' : r.id === 'key:anthropic' ? `${usd(r.usd)} in 30 days` : `Billed by ${s}`;
+      return row(r.id === 'plan' ? 'Claude plan' : r.id === 'local' ? 'This computer' : codex(r) ? 'Codex' : `${s} key`, names(r.bots), `<span class="num">${right}</span>`, { key: r.id, left: logo });
     }).join('')}${D.keys?.find(k => k.id === 'deepgram')?.last4 ? row('Deepgram key', 'Listening and reading aloud', '<a href="https://console.deepgram.com" target="_blank" style="font-size:13px">See it on Deepgram</a>', { key: 'dg', left: `<div class="logo"><img src="${G.Deepgram}" width="18" height="18" alt=""></div>` }) : ''}</div></div>`;
   }
   function limitsHtml() {
