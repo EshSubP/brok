@@ -122,3 +122,45 @@ test('choosing hands back the model, or nothing for the option that clears the c
   p.does.choose(JSON.stringify({ via: 'plan', model: 'opus' }));
   assert.deepEqual(got, [null, { via: 'plan', model: 'opus' }]);
 });
+
+const TWO = [{ id: 'default', name: 'me@home.example', short: 'me', plan: 'pro', current: false, out: false }, { id: 'dir_1', name: 'me@work.example', short: 'work', plan: 'team', current: true, out: true }];
+
+test('with one Claude login the plan offers its models and names no account', () => {
+  const list = P.choices(state({ accounts: [TWO[0]] }), 'plan');
+  assert.deepEqual(plain(list.map(o => o.b)), [{ via: 'plan', model: 'opus' }, { via: 'plan', model: 'sonnet' }, { via: 'plan', model: 'haiku' }]);
+});
+
+test('with several Claude logins the plan lists each one with its own models', () => {
+  const list = P.choices(state({ accounts: TWO }), 'plan');
+  assert.deepEqual(plain(list.map(o => o.head || `${o.b.account}/${o.b.model}`)), ['me@home.example', 'default/opus', 'default/sonnet', 'default/haiku', 'me@work.example', 'dir_1/opus', 'dir_1/sonnet', 'dir_1/haiku']);
+  assert.equal(list[0].note, 'Pro plan');
+  assert.equal(list[4].note, 'Team plan. Used up for now');
+});
+
+test('logins are left out where a choice is not for one Bot', () => {
+  assert.equal(P.choices(state({ accounts: TWO }), 'plan', { accounts: false }).length, 3);
+});
+
+test('the same model on another login is a different choice', () => {
+  const cur = { via: 'plan', model: 'claude-sonnet-5-6', provider: '', account: 'dir_1' };
+  assert.ok(P.same(cur, { via: 'plan', model: 'sonnet', account: 'dir_1' }));
+  assert.ok(!P.same(cur, { via: 'plan', model: 'sonnet', account: 'default' }));
+  assert.ok(P.same(cur, { via: 'plan', model: 'sonnet' }));
+});
+
+test('the picker shows each login as a heading and ticks only the model on the login in use', () => {
+  const M = state({ accounts: TWO, bots: [{ id: 'b1', brain: { via: 'plan', model: 'sonnet', provider: '', account: 'dir_1' } }] });
+  const p = P.create({ data: () => M, week: () => null, current: () => M.bots[0].brain, redraw() {}, choose() {} });
+  p.open();
+  const html = p.html();
+  assert.equal(html.match(/class="acct"/g).length, 2);
+  assert.equal(html.match(/class="ck"/g).length, 1);
+  assert.equal(new Set(html.match(/data-k="[^"]*"/g)).size, html.match(/data-k="[^"]*"/g).length);
+});
+
+test('a model is named by what runs it, and by the login when there are several', () => {
+  assert.equal(P.title({ via: 'plan', name: 'Sonnet 5.6', who: '' }), 'Sonnet 5.6');
+  assert.equal(P.title({ via: 'plan', name: 'Sonnet 5.6', who: 'work' }), 'Sonnet 5.6 · work');
+  assert.equal(P.title({ via: 'cli', name: 'Its usual model', harness: 'Codex', model: '' }), 'Codex');
+  assert.equal(P.title({ via: 'cli', name: 'gpt-a', harness: 'Codex', model: 'gpt-a' }), 'gpt-a');
+});

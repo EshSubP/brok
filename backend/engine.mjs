@@ -337,7 +337,8 @@ function startClaude(agentId, agent, text, state, box, fresh, brain) {
       ...(box?.cdp ? { browser: { command: process.execPath, args: [PLAYWRIGHT_MCP, '--cdp-endpoint', `http://127.0.0.1:${box.cdp}`], env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}), ...PL.forBot(agentId) } })];
   args.push('--settings', JSON.stringify({ permissions: { deny: SECRET_DENY() } }));
   if (PL.blockedTools(agentId).length) args.push('--disallowedTools', ...PL.blockedTools(agentId));
-  if (brain.account && !fresh) { AC.carrySession(agentId, agent.sessionId, agent.sessionHome || brain.account, brain.account); agent.sessionHome = brain.account; }
+  if (brain.account && !fresh) AC.carrySession(agentId, agent.sessionId, brain.account, agent.sessionHome);
+  if (brain.account) agent.sessionHome = brain.account;
   const local = brain.lane === 'local', session = local ? agent.localSession : agent.sessionId;
   if (local) args.push('--strict-mcp-config', '--tools', LOCAL_TOOLS);
   else if (C.get().useChrome) args.push('--chrome');

@@ -550,7 +550,7 @@ function renderComposer() {
   send.title = stops ? 'Stop' : 'Send';
   send.disabled = !stops && !has;
   const mb = $('modelBtn');
-  if (model?.brain && !a?.room) { const b = model.brain, name = b.harness && !b.model ? b.harness : b.name; mb.hidden = false; mb.innerHTML = `${ModelPicker.icon(ModelPicker.mark(b), b.harness, 14)}<span class="em">${esc(name)}</span>${ICON.chev}`; mb.setAttribute('aria-label', `Model: ${b.name} ${b.where}. Change it`); }
+  if (model?.brain && !a?.room) { const b = model.brain; mb.hidden = false; mb.innerHTML = `${ModelPicker.icon(ModelPicker.mark(b), b.harness, 14)}<span class="em">${esc(ModelPicker.title(b))}</span>${ICON.chev}`; mb.setAttribute('aria-label', `Model: ${b.name} ${b.where}${b.who ? `, ${b.who}` : ''}. Change it`); }
   else mb.hidden = true;
 }
 
@@ -702,7 +702,7 @@ function modelMenu(anchor) {
   const bot = byId(cur), S = BrokSettings, mine = () => S.D.models?.bots.find(b => b.id === bot.id);
   ModelPicker.show(anchor, {
     label: `Model for ${bot.name}`, data: () => S.D.models, week: () => S.D.week, load: () => S.load('models'), current: () => mine()?.brain ?? model.brain, main: () => !!mine()?.main,
-    choose: async brain => { const r = await api('model-choose', { agentId: bot.id, brain }); if (mine()) mine().brain = r.brain; if (cur === bot.id) { model = { brain: r.brain }; renderComposer(); } toast(`${bot.name} now thinks with ${r.brain.harness && !r.brain.model ? r.brain.harness : r.brain.name}`); },
+    choose: async brain => { const r = await api('model-choose', { agentId: bot.id, brain }); if (mine()) mine().brain = r.brain; if (cur === bot.id) { model = { brain: r.brain }; renderComposer(); } toast(`${bot.name} now thinks with ${ModelPicker.title(r.brain)}`); },
     addKey: () => openSettings('keys'), more: () => openSettings('models'),
   });
 }

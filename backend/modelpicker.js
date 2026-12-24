@@ -1,7 +1,7 @@
 // One model picker for the chat and for Settings: a rail of sources, and the models of the one you are on.
 //   sources(M, week) -> [{ id, name, note, state, logo, glyph, tag, there }], everywhere a model can come from; badge(source) draws its icon
-//   choices(M, source, { svc, list, q, main }) -> [{ b, name, note, src, tag, off, svc }], what that source offers
-//   create(o) -> { open(), html(), does, keys(e) }, with o: { data(), week(), current(), main(), none(), redraw(), choose(brain), addKey(), more() }
+//   choices(M, source, { svc, list, q, main, accounts }) -> [{ b, name, note, src, tag, off, svc } or { head, note }], what that source offers
+//   create(o) -> { open(), html(), does, keys(e) }, with o: { data(), week(), current(), main(), none(), accounts(), redraw(), choose(brain), addKey(), more() }
 //   show(anchor, o) opens it as a popover; o also takes label and load()
 window.ModelPicker = (() => {
   const { esc, ICONS, paint, wire } = Kit, G = BrokLogos;
@@ -18,7 +18,9 @@ window.ModelPicker = (() => {
   const family = m => /qwen/i.test(m) ? G.Qwen : /gpt|^o\d/i.test(m) ? G.OpenAI : /gem(ma|ini)/i.test(m) ? G['Google Gemini'] : /grok/i.test(m) ? G.xAI : /claude|opus|sonnet|haiku/i.test(m) ? G.Anthropic : G.Ollama;
   const mark = b => b.via === 'plan' ? G.Claude : b.via === 'cli' ? G[b.logo] || (b.model ? family(b.model) : '') : b.via === 'key' ? G[SERVICE[b.provider]] : b.via === 'server' ? G['LM Studio'] : family(b.model);
   const sourceOf = b => b?.via === 'cli' ? `cli:${b.provider}` : b?.via || 'plan';
-  const same = (a, b) => !!a && !!b && a.via === b.via && (a.model === b.model || (b.via !== 'cli' && a.model.includes(b.model))) && (a.provider || '') === (b.provider || '');
+  const same = (a, b) => !!a && !!b && a.via === b.via && (a.model === b.model || (b.via !== 'cli' && a.model.includes(b.model))) && (a.provider || '') === (b.provider || '') && (b.account === undefined || (a.account || '') === b.account);
+  const title = b => `${b.harness && !b.model ? b.harness : b.name}${b.who ? ` · ${b.who}` : ''}`;
+  const planNote = a => [a.plan && `${a.plan[0].toUpperCase()}${a.plan.slice(1)} plan`, a.out && 'Used up for now'].filter(Boolean).join('. ');
 
   function sources(M, week) {
     const w = week?.weekly, ready = M.ollama.models.filter(m => m.ready).length;
@@ -42,9 +44,14 @@ window.ModelPicker = (() => {
     if (!have.length) return [{ off: 1, name: 'No open models yet', note: 'Download one in Settings, Models', src: G.Ollama }];
     return have.map(m => ({ b: { via: 'local', model: m.id }, off: !m.tools, name: m.id, note: !m.tools ? 'Cannot use tools, so a Bot could only chat' : m.need > O.memGB - 7 ? `Uses tools. Tight on ${O.memGB} GB` : 'Uses tools. Runs on this computer', src: family(m.id) }));
   }
-  function choices(M, source, { svc = '', list = null, q = '', main = false } = {}) {
+  function planChoices(M, logins) {
+    if (!M.claude) return [{ off: 1, name: 'Claude Code is not installed', note: 'Install it to use a Claude plan', src: G.Claude }];
+    const of = account => Object.entries(M.names).map(([m, t]) => ({ b: { via: 'plan', model: m, ...(account ? { account } : {}) }, name: t, note: MODEL_NOTE[m], src: G.Claude }));
+    return logins.length > 1 ? logins.flatMap(a => [{ head: a.name, note: planNote(a) }, ...of(a.id)]) : of('');
+  }
+  function choices(M, source, { svc = '', list = null, q = '', main = false, accounts = true } = {}) {
     const names = Object.entries(M.names);
-    if (source === 'plan') return M.claude ? names.map(([m, t]) => ({ b: { via: 'plan', model: m }, name: t, note: MODEL_NOTE[m], src: G.Claude })) : [{ off: 1, name: 'Claude Code is not installed', note: 'Install it to use a Claude plan', src: G.Claude }];
+    if (source === 'plan') return planChoices(M, accounts ? M.accounts || [] : []);
     if (source.startsWith('cli:')) return cliChoices(source.slice(4), M.clis[source.slice(4)]);
     if (source === 'server') return M.server.models.map(m => ({ b: { via: 'server', model: m }, name: m, note: 'On your server', src: G['LM Studio'] }));
     if (source === 'local') return localChoices(M.ollama);
@@ -56,7 +63,7 @@ window.ModelPicker = (() => {
   function create(o) {
     const s = { src: 'plan', svc: '', list: null, err: '', q: '' };
     const open = () => Object.assign(s, { src: sourceOf(o.current()), svc: '', list: null, err: '', q: '' });
-    const option = (opt, cur) => `<button type="button" class="op1" data-k="${esc(opt.svc || opt.name)}" ${opt.off ? 'disabled' : ''} data-do="${opt.svc ? 'svc' : 'choose'}" data-v="${esc(opt.svc || JSON.stringify(opt.b || {}))}">${icon(opt.src, opt.tag)}<span class="g">${esc(opt.name)}${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</span>${same(cur, opt.b) ? ICONS.tick() : ''}</button>`;
+    const option = (opt, cur) => opt.head ? `<div class="acct" data-k="${esc(`login ${opt.head}`)}"><b>${esc(opt.head)}</b>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</div>` : `<button type="button" class="op1" data-k="${esc(`${opt.b?.account || ''} ${opt.svc || opt.name}`)}" ${opt.off ? 'disabled' : ''} data-do="${opt.svc ? 'svc' : 'choose'}" data-v="${esc(opt.svc || JSON.stringify(opt.b || {}))}">${icon(opt.src, opt.tag)}<span class="g">${esc(opt.name)}${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</span>${same(cur, opt.b) ? ICONS.tick() : ''}</button>`;
     function html() {
       const M = o.data();
       if (!M) return '<div class="mpk one"><p class="dim none">Looking at what you have…</p></div>';
@@ -69,7 +76,7 @@ window.ModelPicker = (() => {
       const add = on.id === 'key' && !s.svc && o.addKey ? '<button type="button" class="op1 dim" data-k="addKey" data-do="addKey"><span class="g">Add another key</span></button>' : '';
       const more = o.more ? '<button type="button" class="op1 dim ft" data-do="more"><span class="g">Model settings</span></button>' : '';
       return `<div class="mpk"><div class="rail" role="group" aria-label="Where the model comes from"><div class="glide" style="transform:translateY(${at * RAIL_STEP}px)"></div>${rail}</div>
-        <div class="pane">${head}<div class="opts" data-k="${esc(on.id + s.svc)}">${wait}${clear}${choices(M, on.id, { ...s, main: !!o.main?.() }).map(x => option(x, cur)).join('')}${add}</div>${more}</div></div>`;
+        <div class="pane">${head}<div class="opts" data-k="${esc(on.id + s.svc)}">${wait}${clear}${choices(M, on.id, { ...s, main: !!o.main?.(), accounts: o.accounts?.() !== false }).map(x => option(x, cur)).join('')}${add}</div>${more}</div></div>`;
     }
     async function service(id) {
       Object.assign(s, { svc: id, list: null, err: '', q: '' }); o.redraw();
@@ -113,5 +120,5 @@ window.ModelPicker = (() => {
     o.load?.().then(draw);
   }
 
-  return { SERVICE, img, icon, badge, family, mark, sourceOf, same, sources, choices, create, show, hide };
+  return { SERVICE, img, icon, badge, family, mark, sourceOf, same, title, planNote, sources, choices, create, show, hide };
 })();
