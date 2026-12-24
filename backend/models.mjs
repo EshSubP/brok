@@ -54,6 +54,12 @@ async function localEnv(model) {
     CLAUDE_CODE_SUBAGENT_MODEL: name, CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(OL.contextFor(model)), CLAUDE_CODE_ATTRIBUTION_HEADER: '0', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } };
 }
 
+export async function shown(id) {
+  const c = choiceOf(id); if (c.via !== 'plan') return describe(c);
+  const all = await AC.logins(), account = payer(id, c);
+  return { ...describe({ ...c, account }), who: all.length > 1 ? all.find(l => l.id === account)?.short || '' : '' };
+}
+
 const payer = (id, c) => { const a = c.account || AC.accountFor(id); return c.via === 'plan' && AC.isKey(a) ? AC.planAccount() : a; };
 
 async function ready(id, c) {
@@ -97,6 +103,7 @@ function clean(c) {
 export async function choose(id, wish) {
   const a = db.agents[id]; if (!a) throw new Error('No such Bot');
   const c = clean(wish);
+  if (c?.via === 'plan' && c.account) await AC.mustBePlan(c.account);
   if (c?.via === 'local' && !(await OL.look(true)).models.find(m => m.id === c.model)?.tools) throw new Error('That model is not on this computer, or it cannot use tools.');
   delete a.brain;
   if (isMain(id)) {
@@ -108,7 +115,7 @@ export async function choose(id, wish) {
     a.model = c.model;
   } else a.brain = c;
   a.updatedAtMs = now(); save();
-  return describe(choiceOf(id));
+  return shown(id);
 }
 
 export const setRoutines = wish => { const c = clean(wish); C.set({ routineBrain: c }); return c && describe(c); };
@@ -142,11 +149,11 @@ export async function connectServer(address, key) {
 }
 
 export async function state() {
-  const c = C.get(), [ollama, plan, covers, clis] = await Promise.all([OL.state(), Promise.resolve(AC.menuStatus()), AC.coverChoices(), H.state()]);
-  const bots = Object.values(db.agents).filter(a => a.kind !== 2);
+  const c = C.get(), [ollama, plan, covers, accounts, clis] = await Promise.all([OL.state(), Promise.resolve(AC.menuStatus()), AC.coverChoices(), AC.logins(), H.state()]);
+  const bots = await Promise.all(Object.values(db.agents).filter(a => a.kind !== 2).map(async a => ({ a, brain: await shown(a.id) })));
   return {
-    ollama, plan, clis, claude: !!C.claudeBin(), mode: C.mode(),
-    bots: bots.map(a => ({ id: a.id, name: a.name, purpose: a.purpose || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', main: isMain(a.id), brain: describe(choiceOf(a.id)) })),
+    ollama, plan, clis, accounts, claude: !!C.claudeBin(), mode: C.mode(),
+    bots: bots.map(({ a, brain }) => ({ id: a.id, name: a.name, purpose: a.purpose || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', main: isMain(a.id), brain })),
     defaultModel: known(c.botModel) || 'opus', routines: c.routineBrain ? describe(c.routineBrain) : null,
     planOut: { how: c.planOut || 'wait', model: c.planOutModel || '', accounts: c.planOutAccounts || [] }, covers, server: { url: c.serverUrl || '', models: c.serverModels || [] },
     keys: KEYS.SERVICES.filter(s => s.does.includes('thinking') && KEYS.read(s.id)).map(s => ({ id: s.id, name: s.name })), names: NAMES,

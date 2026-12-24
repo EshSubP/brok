@@ -187,7 +187,7 @@ const OPS = {
   model: async x => {
     const BM = await import('./models.mjs'); const a = db.agents[x.agentId];
     if (!a) throw new Error('No such Bot');
-    return { brain: BM.describe(BM.choiceOf(a.id)) };
+    return { brain: await BM.shown(a.id) };
   },
   board: async () => {
     const R = await import('./routines.mjs'), J = await import('./jobs.mjs'), list = Object.values(db.routines || {}), week = now() + 7 * 864e5;

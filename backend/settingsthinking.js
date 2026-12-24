@@ -12,11 +12,11 @@
     for (const d of (D.usage?.days ?? []).slice(-30)) for (const [id, v] of Object.entries(d.bots)) { sum[id] = (sum[id] || 0) + v; all += v; }
     return id => all && sum[id] ? (sum[id] / all < .01 ? 'under 1% of usage' : `${Math.round(sum[id] / all * 100)}% of usage`) : '';
   };
-  const pill = (id, b, none) => `<button type="button" class="mp${pick.sw === id ? ' sw' : ''}" data-do="pick" data-v="${id}" aria-haspopup="dialog" aria-expanded="${pick.id === id}"><span class="lb">${b ? `${MP.icon(mark(b), b.harness, 15)}<span class="el">${esc(b.name)} <span class="dim">${esc(b.where)}</span></span>` : `<span>${none}</span>`}</span>${ICONS.chev()}</button>`;
+  const pill = (id, b, none) => `<button type="button" class="mp${pick.sw === id ? ' sw' : ''}" data-do="pick" data-v="${id}" aria-haspopup="dialog" aria-expanded="${pick.id === id}"><span class="lb">${b ? `${MP.icon(mark(b), b.harness, 15)}<span class="el">${esc(b.name)} <span class="dim">${esc(b.where)}${b.who ? `, ${esc(b.who)}` : ''}</span></span>` : `<span>${none}</span>`}</span>${ICONS.chev()}</button>`;
   const current = () => pick.id === 'routines' ? D.models.routines : D.models.bots.find(b => b.id === pick.id)?.brain;
   const picker = MP.create({
     data: () => D.models, week: () => D.week, current, main: () => !!D.models.bots.find(b => b.id === pick.id)?.main, redraw: draw, choose, addKey: () => go('keys'),
-    none: () => pick.id === 'routines' && { name: 'The same model as each Bot', note: 'What most people want' },
+    none: () => pick.id === 'routines' && { name: 'The same model as each Bot', note: 'What most people want' }, accounts: () => pick.id !== 'routines',
   });
   function openPick(id, el) {
     if (pick.id === id) return shut();
@@ -82,7 +82,9 @@
     const w = D.week?.weekly, out = M.planOut, localName = out.model || M.ollama.models.find(m => m.ready && m.tools)?.id;
     const title = out.how === 'local' ? `${OUT.local[0]} ${localName || 'an open model'} on this computer` : OUT[out.how][0];
     const now = row(M.claude ? w ? `${100 - w.percent}% of the week left` : 'Ready' : 'Not connected', w?.resetAt ? `Back to full ${day(w.resetAt)}` : M.claude ? 'Through Claude Code on this computer' : 'Install Claude Code to use a plan', button('go', 'Accounts and keys', { v: 'keys' }), { left: logo(G.Claude) });
-    return `<div class="sec"><h3>This week</h3>${now}</div>
+    const on = a => M.bots.filter(b => b.brain.via === 'plan' && b.brain.account === a.id).map(b => b.name).join(', ');
+    const logins = (M.accounts || []).length > 1 ? `<div class="sec"><h3>Your Claude logins</h3><p>Choose one for a Bot where you choose its model.</p><div class="rows">${M.accounts.map(a => row(a.name, [MP.planNote(a), on(a) ? `Runs ${on(a)}` : 'No Bot runs on it'].filter(Boolean).join('. '), a.current ? '<span class="dim stat">For Bots without a choice</span>' : '', { key: a.id, left: logo(G.Claude) })).join('')}</div></div>` : '';
+    return `<div class="sec"><h3>This week</h3>${now}</div>${logins}
       <div class="sec"><h3>When the plan runs out</h3>${row(title, OUT[out.how][1], seg('planOut', [['wait', 'Wait'], ['key', 'Use a key'], ['local', 'This computer'], ['account', 'Other account']], out.how, 'When the plan runs out'))}${out.how === 'account' ? coverRows(M) : ''}</div>
       ${M.claude ? `<div class="sec"><h3>Without Claude Code</h3>${row('Run every Bot straight on a key', "Bots lose their plugins and connectors. Only for when you don't want Claude Code.", toggle('agentMode', M.mode === 'api', 'Run every Bot straight on a key'))}</div>` : ''}`;
   }

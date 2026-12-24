@@ -214,14 +214,19 @@ function copySessions(fromDir, toDir, agentId) {
   return n;
 }
 
-export function carrySession(agentId, sessionId, from, to) {
-  if (!sessionId || from === to || !usable(from)) return;
-  const src = path.join(dirOf(from) || DEFAULT_DIR, 'projects'), dst = path.join(dirOf(to) || DEFAULT_DIR, 'projects');
-  const home = fs.existsSync(src) && fs.readdirSync(src).find(d => BOT_DIRS.test(d) && d.endsWith(projectKey(agentId)));
-  if (!home) return;
+const projectsOf = id => path.join(dirOf(id) || DEFAULT_DIR, 'projects');
+function sessionFolder(id, agentId, sessionId) {
+  let dirs = []; try { dirs = fs.readdirSync(projectsOf(id)); } catch {}
+  return dirs.find(d => d.endsWith(projectKey(agentId)) && fs.existsSync(path.join(projectsOf(id), d, `${sessionId}.jsonl`))) || '';
+}
+export function carrySession(agentId, sessionId, to, last) {
+  if (!sessionId || last === to) return;
+  const has = id => usable(id) && sessionFolder(id, agentId, sessionId);
+  const from = last && has(last) ? last : has(to) ? '' : planIds().find(id => id !== to && has(id));
+  if (!from) return;
   for (const part of [`${sessionId}.jsonl`, sessionId]) {
-    const file = path.join(src, home, part);
-    if (fs.existsSync(file)) fs.cpSync(file, path.join(dst, home, part), { recursive: true });
+    const file = path.join(projectsOf(from), has(from), part);
+    if (fs.existsSync(file)) fs.cpSync(file, path.join(projectsOf(to), has(from), part), { recursive: true });
   }
 }
 
@@ -280,12 +285,14 @@ export async function addKey(key, label) {
   if (r.status === 401 || r.status === 403) throw new Error('Anthropic did not accept that key.');
   return keepKey(k, label);
 }
+async function mustWork(id) {
+  if (!usable(id)) throw new Error('Unknown account');
+  if (isKey(id) ? !readKey(id) : !(await authStatus(id)).loggedIn) throw new Error(isKey(id) ? 'That key is missing from the Keychain' : 'That account is not signed in');
+}
+export async function mustBePlan(id) { if (!isPlan(id)) throw new Error('Unknown account'); await mustWork(id); }
 export async function setBot(agentId, id) {
   const a = db.agents[agentId]; if (!a) throw new Error('No such bot');
-  if (id) {
-    if (!usable(id)) throw new Error('Unknown account');
-    if (isKey(id) ? !readKey(id) : !(await authStatus(id)).loggedIn) throw new Error(isKey(id) ? 'That key is missing from the Keychain' : 'That account is not signed in');
-  }
+  if (id) await mustWork(id);
   const from = dirOf(accountFor(agentId));
   a.account = id && id !== currentId() ? id : undefined;
   const to = dirOf(accountFor(agentId));
@@ -300,10 +307,14 @@ export async function choices() {
 }
 export function rename(id, label) { (db.accountLabels ??= {})[id] = String(label || '').slice(0, 40); save(); }
 export const nameOf = id => (db.accountLabels ?? {})[id] || statusCache.get(id)?.v.email || '';
+export async function logins() {
+  const cur = currentId(), rows = await Promise.all(planIds().filter(isPlan).map(async id => ({ id, status: await authStatus(id) })));
+  return rows.filter(r => r.status.loggedIn).map(r => ({ id: r.id, current: r.id === cur, short: shortName(r), plan: r.status.plan || '', out: isOut(r.id),
+    name: (db.accountLabels ?? {})[r.id] || r.status.email || (r.id === 'default' ? "This computer's Claude login" : 'Claude account') }));
+}
 export async function coverChoices() {
-  const on = C.get().planOutAccounts || [], cur = currentId();
-  const rows = await Promise.all(planIds().filter(isPlan).map(async id => ({ id, status: await authStatus(id) })));
-  return rows.filter(r => r.status.loggedIn).map(r => ({ id: r.id, current: r.id === cur, on: on.includes(r.id), name: (db.accountLabels ?? {})[r.id] || r.status.email || (r.id === 'default' ? "This computer's Claude login" : 'Claude account') }));
+  const on = C.get().planOutAccounts || [];
+  return (await logins()).map(({ id, current, name }) => ({ id, current, on: on.includes(id), name }));
 }
 export async function setCovers(ids) {
   const can = (await coverChoices()).map(c => c.id), keep = [...new Set(ids)].filter(id => can.includes(id));
