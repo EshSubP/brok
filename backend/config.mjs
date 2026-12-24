@@ -57,7 +57,7 @@ const which = (name, extra = []) => [...extra, `/opt/homebrew/bin/${name}`, `/us
 export function agents() {
   return {
     claude: which('claude'),
-    codex: which('codex'), gemini: which('gemini'), // detected for info; Brok's engine drives Claude Code
+    codex: which('codex'), gemini: which('gemini'),
   };
 }
 export const claudeBin = () => process.env.BROK_CLAUDE || agents().claude;
