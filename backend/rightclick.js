@@ -15,7 +15,8 @@ const quoteTo = async (a, who, text) => {
 const write = text => { $('input').value = text; grow(); renderComposer(); $('input').focus(); };
 const remember = text => ask('remember', { agentId: cur, text }, r => r.text);
 const asTask = text => ask('task-add', { agentId: cur, text }, 'Added to Tasks');
-const freshChat = id => async () => { await api('fresh', { agentId: id }); toast('New conversation'); openAgent(id); };
+// The menu asks before a risky item runs, so these are already confirmed.
+const freshChat = (id, thread = null) => () => freshStart(id, thread, true);
 
 function pathOf(el) {
   const held = el.closest('[data-path]')?.dataset.path; if (held) return held;
@@ -73,14 +74,15 @@ function botMenu(a, x, y) {
   if (a.room) return { title: a.name, items: [
     { label: 'Open the room', icon: 'chat', run: () => openAgent(a.id) },
     { label: 'About', icon: 'info', run: () => there(() => openSide('info')) },
-    { label: 'New conversation', icon: 'fresh', risky: true, run: freshChat(a.id) },
+    { label: 'Fresh start', icon: 'fresh', risky: true, run: freshChat(a.id) },
   ] };
   return { title: busy ? `${a.name} is working` : a.paused ? `${a.name} is paused` : a.name, items: [
     a.avatarUrl ? null : { label: 'Change its look', icon: 'edit', run: () => editLook(a) },
     { label: busy ? 'Watch what it is doing' : 'Open computer', icon: 'screen', run: () => there(() => openSide('computer')) },
     busy ? { label: 'Stop the job', icon: 'stop', risky: true, run: ask('interrupt', { agentId: a.id }, 'Stopped') } : { label: 'Run a routine now', icon: 'play', run: () => runRoutine(a, x, y) },
     main ? null : a.paused ? { label: 'Resume', icon: 'play', run: ask('bot-pause', { id: a.id, paused: false }, `${a.name} is back on`) } : { label: 'Pause', icon: 'pause', risky: busy, run: ask('bot-pause', { id: a.id, paused: true }, `${a.name} is paused`) },
-    { label: 'New conversation', icon: 'fresh', risky: true, run: freshChat(a.id) },
+    { label: 'New chat', icon: 'chat', run: () => newChat(a.id) },
+    { label: 'Fresh start in its main chat', icon: 'fresh', risky: true, run: freshChat(a.id) },
     { label: `About ${a.name}`, icon: 'info', run: () => there(() => openSide('info')) },
   ] };
 }
@@ -89,7 +91,20 @@ function chatMenu() {
     { label: 'Find in this chat', icon: 'search', hint: '⌘F', run: openFind },
     window.brokWindow ? { label: 'Point at something', icon: 'point', run: pointAt } : null,
     { label: 'Add files', icon: 'folder', run: () => $('file').click() },
-    { label: 'New conversation', icon: 'fresh', risky: true, run: freshChat(cur) },
+    byId(cur)?.room ? null : { label: 'New chat', icon: 'chat', hint: '⇧⌘N', run: () => newChat(cur) },
+    { label: 'Fresh start', icon: 'fresh', risky: true, run: freshChat(cur, curThread) },
+  ] };
+}
+// One thread in a Bot's list.
+function threadMenu(a, t) {
+  const set = (op, body, done) => async () => { await api(op, { thread: t.id, ...body }); await refresh(); toast(done); };
+  return { title: threadName(t), items: [
+    { label: 'Open', icon: 'chat', run: () => openAgent(a.id, t.id) },
+    { label: 'Rename', icon: 'edit', run: () => renameChat(t) },
+    t.archivedAt ? null : { label: t.pinned ? 'Unpin' : 'Pin to the top', icon: 'pin', run: set('thread-pin', { on: !t.pinned }, t.pinned ? 'Unpinned' : 'Pinned') },
+    { label: t.archivedAt ? 'Bring back from the archive' : 'Archive', icon: 'folder', run: set('thread-archive', { on: !t.archivedAt }, t.archivedAt ? 'Back in the list' : 'Archived. Show all brings it back into view') },
+    { label: 'Fresh start', icon: 'fresh', risky: true, run: freshChat(a.id, t.id) },
+    { label: 'Delete with its messages', icon: 'trash', risky: true, off: liveIn(a, t.id), run: async () => { await api('thread-delete', { thread: t.id }); await refresh(); toast('Chat deleted'); } },
   ] };
 }
 function boxMenu(box) {
@@ -107,7 +122,9 @@ function menuFor(t, x, y) {
   const path = pathOf(t); if (path) return fileMenu(path, t);
   const words = String(getSelection() || '').trim();
   if (words && t.closest('#rows') && getSelection().containsNode(t, true)) return pickedMenu(words);
-  const id = t.closest('#list [data-agent]')?.dataset.agent; if (id && byId(id)) return botMenu(byId(id), x, y);
+  const inList = t.closest('#list [data-agent]'), id = inList?.dataset.agent, thread = threadOf(byId(id), inList?.dataset.thread);
+  if (thread) return threadMenu(byId(id), thread);
+  if (id && byId(id)) return botMenu(byId(id), x, y);
   if (t.closest('#identBtn') && byId(cur)) return botMenu(byId(cur), x, y);
   if (view !== 'chat' || !t.closest('#chat')) return null;
   let top = t; while (top && top.parentElement?.id !== 'rows') top = top.parentElement;
