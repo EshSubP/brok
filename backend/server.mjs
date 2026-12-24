@@ -141,10 +141,10 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/media/set') { const M = await import('./media.mjs'); try { return json(M.setPrefs(input)); } catch (e) { return json({ error: e.message }, 400); } }
     if (p === '/brok/media/key') { const M = await import('./media.mjs'); try { return json(await M.setKey(input.provider, input.key)); } catch (e) { return json({ error: e.message }, 400); } }
     if (p === '/brok/bots/set' && input.boxMax !== undefined) { const n = Number(input.boxMax) || 0; if (n < 0 || n > 6) return json({ error: 'Pick 1 to 6' }, 400); C.set({ boxMax: n || null }); return json({ ok: true }); }
-    if (p === '/brok/bots/set' && input.defaultModel !== undefined) { const E = await import('./engine.mjs'); if (input.defaultModel && !E.MODELS.includes(input.defaultModel)) return json({ error: 'Unknown model' }, 400); C.set({ botModel: input.defaultModel || '' }); return json({ ok: true }); }
+    if (p === '/brok/bots/set' && input.defaultModel !== undefined) { const CM = await import('./claudemodels.mjs'); if (input.defaultModel && !CM.onPlan(input.defaultModel)) return json({ error: 'Unknown model' }, 400); C.set({ botModel: input.defaultModel || '' }); return json({ ok: true }); }
     if (p === '/brok/bots/set') { const { db, save } = await import('./store.mjs'); const E = await import('./engine.mjs'); const a = db.agents[input.id];
       if (!a) return json({ error: 'No such bot' }, 404);
-      if (input.model !== undefined && input.model && !E.MODELS.includes(input.model)) return json({ error: 'Unknown model' }, 400);
+      if (input.model !== undefined && input.model && !(await import('./claudemodels.mjs')).known(input.model)) return json({ error: 'Unknown model' }, 400);
       if (input.account !== undefined) { try { await (await import('./accounts.mjs')).setBot(a.id, input.account); } catch (e) { return json({ error: e.message }, 400); } }
       if (input.model !== undefined) a.model = input.model || undefined;
       if (input.notify !== undefined) { if (input.notify && !['all', 'important', 'mute'].includes(input.notify)) return json({ error: 'Unknown setting' }, 400); a.notify = input.notify && input.notify !== 'all' ? input.notify : undefined; }

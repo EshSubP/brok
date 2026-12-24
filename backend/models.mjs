@@ -6,15 +6,14 @@ import * as AC from './accounts.mjs';
 import * as KEYS from './keys.mjs';
 import * as OL from './ollama.mjs';
 import * as HV from './handover.mjs';
-import { CLAUDE, PROVIDERS, listModels } from './apiagent.mjs';
+import { PROVIDERS, listModels } from './apiagent.mjs';
+import * as CM from './claudemodels.mjs';
 import * as H from './harnesses.mjs';
 
-export const NAMES = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5' };
 export const PLAN_OUT = ['wait', 'key', 'local', 'account'];
 const LOCAL_DIR = path.join(P.DATA, 'claude-local');
 const isMain = id => id === db.settings.mainAgentId;
-const known = m => (NAMES[m] ? m : '');
-const familyOf = id => Object.keys(CLAUDE).find(k => String(id).includes(k)) || '';
+const { known, familyOf } = CM;
 
 function mainChoice(a) {
   const c = C.get();
@@ -42,7 +41,7 @@ function standIn(id, wish, account) {
 const wishOf = (id, routine) => (routine && !isMain(id) && C.get().routineBrain) || choiceOf(id);
 export const covered = (id, { routine = false } = {}) => { const c = wishOf(id, routine); return c.via !== 'plan' || !AC.isOut(payer(id, c)) || !!standIn(id, c); };
 
-const label = c => c.via === 'cli' ? c.model || 'Its usual model' : c.via === 'plan' || c.provider === 'anthropic' ? NAMES[known(c.model) || familyOf(c.model)] || c.model : String(c.model).split('/').pop();
+const label = c => c.via === 'cli' ? c.model || 'Its usual model' : c.via === 'plan' || c.provider === 'anthropic' ? CM.nameOf(c.model) || c.model : String(c.model).split('/').pop();
 const VIA = { plan: 'on your plan', key: 'on a key', local: P.MAC ? 'on this Mac' : 'on this computer', server: 'on your server' };
 const otherAccount = id => { const name = AC.nameOf(id); return `on your other Claude account${name ? ` (${name})` : ''}`; };
 export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : c.via === 'cli' ? `with ${H.nameOf(c.provider)}` : VIA[c.via], harness: c.via === 'cli' ? H.nameOf(c.provider) : '', logo: c.via === 'cli' ? H.logoOf(c.provider) : '' });
@@ -75,7 +74,7 @@ async function ready(id, c) {
     if (!key) throw new Error(`The ${PROVIDERS[c.provider]?.name || c.provider} key is missing. Add it in Settings, Accounts and keys.`);
     return { ...asApi(c.provider, c.model, key), lane: 'api:open' };
   }
-  if (c.via === 'key' && (isMain(id) || C.mode() === 'api')) return { ...asApi('anthropic', CLAUDE[c.model] || c.model, KEYS.read('anthropic')), lane: 'api' };
+  if (c.via === 'key' && (isMain(id) || C.mode() === 'api')) return { ...asApi('anthropic', CM.apiOf(c.model) || c.model, KEYS.read('anthropic')), lane: 'api' };
   const account = c.via === 'key' ? c.account || AC.accountForKey(KEYS.read('anthropic')) : payer(id, c);
   return { kind: 'claude', lane: 'claude', account, model: known(c.model) || 'opus', env: AC.envFor(id, account) };
 }
@@ -100,10 +99,18 @@ function clean(c) {
   return { via: c.via, model, ...(c.via === 'key' ? { provider: c.provider } : {}), ...(c.account ? { account: c.account } : {}) };
 }
 
+async function mustAfford(id, c) {
+  const model = c?.via === 'plan' && CM.get(c.model);
+  if (!model?.credits) return;
+  const login = (await AC.logins()).find(l => l.id === payer(id, c));
+  if (CM.lacksCredits(model.id, login)) throw new Error(`${model.name} needs usage credits, and ${login.name} has them turned off. Turn them on at claude.ai, or choose another model.`);
+}
+
 export async function choose(id, wish) {
   const a = db.agents[id]; if (!a) throw new Error('No such Bot');
   const c = clean(wish);
   if (c?.via === 'plan' && c.account) await AC.mustBePlan(c.account);
+  await mustAfford(id, c);
   if (c?.via === 'local' && !(await OL.look(true)).models.find(m => m.id === c.model)?.tools) throw new Error('That model is not on this computer, or it cannot use tools.');
   delete a.brain;
   if (isMain(id)) {
@@ -154,9 +161,9 @@ export async function state() {
   return {
     ollama, plan, clis, accounts, claude: !!C.claudeBin(), mode: C.mode(),
     bots: bots.map(({ a, brain }) => ({ id: a.id, name: a.name, purpose: a.purpose || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', main: isMain(a.id), brain })),
-    defaultModel: known(c.botModel) || 'opus', routines: c.routineBrain ? describe(c.routineBrain) : null,
+    defaultModel: CM.onPlan(c.botModel) ? c.botModel : 'opus', routines: c.routineBrain ? describe(c.routineBrain) : null,
     planOut: { how: c.planOut || 'wait', model: c.planOutModel || '', accounts: c.planOutAccounts || [] }, covers, server: { url: c.serverUrl || '', models: c.serverModels || [] },
-    keys: KEYS.SERVICES.filter(s => s.does.includes('thinking') && KEYS.read(s.id)).map(s => ({ id: s.id, name: s.name })), names: NAMES,
+    keys: KEYS.SERVICES.filter(s => s.does.includes('thinking') && KEYS.read(s.id)).map(s => ({ id: s.id, name: s.name })), families: CM.shown(),
   };
 }
 

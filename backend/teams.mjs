@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { db, save, now } from './store.mjs';
 import * as SK from './skills.mjs';
+import * as CM from './claudemodels.mjs';
 import * as R from './routines.mjs';
 
 const OUT = path.join(os.homedir(), 'Brok/teams');
@@ -84,7 +85,7 @@ export async function preview(source) {
       while (taken(name)) name = `${base} ${k++}`;
       const asLead = a.key === leader && !soul.trim();
       return { key: a.key || slug(a.name), name, renamed: name !== base ? base : '', purpose: String(a.title || a.description || '').slice(0, 120), instructions: String(soul || a.description || '').slice(0, 8000),
-        colour: colour(a.appearance?.color), model: ['opus', 'sonnet', 'haiku'].find(m => String(a.model || '').includes(m)), skills: [...new Set([...(a.skills || []), ...(a.playbooks || [])])],
+        colour: colour(a.appearance?.color), model: CM.familyOf(a.model) || undefined, skills: [...new Set([...(a.skills || []), ...(a.playbooks || [])])],
         skip: asLead ? 'Brok leads this team' : '' };
     }),
     rooms: (meta.rooms || []).map(r => ({ name: r.name, description: r.bulletin || r.description || '', members: r.members || [] })),
