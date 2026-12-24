@@ -7,6 +7,7 @@ import path from 'node:path';
 import * as C from './config.mjs';
 import * as V from './vision.mjs';
 import * as CM from './claudemodels.mjs';
+import * as AH from './apihistory.mjs';
 
 export const PROVIDERS = {
   openai: { name: 'OpenAI', base: 'https://api.openai.com/v1' },
@@ -135,7 +136,7 @@ export function step(h, tools) {
 
 async function loop(p, c, h, tools) {
   for (let step = 0; step < 60 && !h.signal.aborted; step++) {
-    const { text, calls } = p.anthropic ? await stepAnthropic(p, c, h, tools) : await stepOpenAI(p, c, h, tools);
+    const { text, calls } = await AH.fitted(h.history, () => p.anthropic ? stepAnthropic(p, c, h, tools) : stepOpenAI(p, c, h, tools));
     if (!calls.length) return text;
     let answers = null;
     for (const call of calls) {

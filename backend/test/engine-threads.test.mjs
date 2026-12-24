@@ -24,7 +24,7 @@ async function boot(t, { home = path.join(DATA, `home-${++n}`), config = { agent
   const claude = path.join(home, 'claude'), log = path.join(home, 'claude.log'), port = await freePort(), hook = await freePort();
   fs.writeFileSync(claude, `#!/bin/sh\nexec "${process.execPath}" "${path.join(backend, 'test/fake-claude.mjs')}" "$@"\n`, { mode: 0o755 });
   const child = spawn(process.execPath, ['--no-warnings', 'server.mjs'], { cwd: backend, stdio: 'ignore',
-    env: { ...process.env, HOME: home, BROK_DATA: path.join(home, 'data'), BROK_KEYS_FILE: path.join(home, 'keys.json'), BROK_CLAUDE: claude, FAKE_CLAUDE_LOG: log,
+    env: { ...process.env, HOME: home, BROK_DATA: path.join(home, 'data'), BROK_KEYS_FILE: path.join(home, 'keys.json'), BROK_CLAUDE: claude, FAKE_CLAUDE_LOG: log, FAKE_CLAUDE_GONE: path.join(home, 'gone.txt'), FAKE_CLAUDE_HEARD: path.join(home, 'heard.log'),
       BROK_PORT: String(port), BROK_HOOK_PORT: String(hook), BROK_LOG: path.join(home, 'calls.log') } });
   const stop = () => new Promise(res => { if (child.exitCode !== null || child.signalCode !== null) return res(); child.once('exit', res); child.kill(); });
   t.after(stop);
@@ -38,7 +38,9 @@ async function boot(t, { home = path.join(DATA, `home-${++n}`), config = { agent
   const ask = async (text, thread) => { await api('send', { agentId: bot, text, thread }); await until(async () => (await said(thread || bot)).includes(`bot: echo: ${text}`), `an answer to "${text}"`); };
   const idle = () => until(async () => !(await get('state')).live.length, 'the Bot to finish');
   const runs = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
-  return { home, bot, api, rows, said, me, ask, idle, runs, stop };
+  const heard = () => fs.readFileSync(path.join(home, 'heard.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l).text);
+  const lose = session => fs.appendFileSync(path.join(home, 'gone.txt'), session + '\n');
+  return { home, bot, api, rows, said, me, ask, idle, runs, heard, lose, stop };
 }
 
 test('each thread has its own messages and its own model session', async t => {
@@ -186,4 +188,32 @@ test('a store from before threads carries on: its chat is the main chat and its 
   await until(() => !('sessionId' in JSON.parse(fs.readFileSync(path.join(home, 'data/brok-db.json'), 'utf8')).agents[bot]), 'the session to leave the old store');
   const store = JSON.parse(fs.readFileSync(path.join(home, 'data/brok-db.json'), 'utf8'));
   assert.deepEqual([store.transcripts, store.agents[bot].name, 'lane' in store.agents[bot]], [{}, 'Brok', false]);
+});
+
+test('a session that can no longer be resumed is dropped, and the message is answered in a new one', async t => {
+  const b = await boot(t);
+  await b.ask('my cat is called Miso');
+  const { thread } = await b.api('thread-new', { agentId: b.bot });
+  await b.ask('other thread', thread.id);
+  await b.idle();
+  const [main1, other1] = b.runs();
+  b.lose(main1.session);
+  await b.ask('what is my cat called?');
+  await b.idle();
+  const all = await b.rows(b.bot);
+  assert.deepEqual(all.filter(r => r.kind === 'notice').map(r => r.text), [], 'no error is shown');
+  assert.deepEqual(await b.said(b.bot), ['user: my cat is called Miso', 'bot: echo: my cat is called Miso', 'user: what is my cat called?', 'bot: echo: what is my cat called?']);
+  const [, , failed, again] = b.runs();
+  assert.equal(failed.resumed, true); assert.equal(again.resumed, false); assert.notEqual(again.session, main1.session);
+  const told = b.heard().at(-1);
+  assert.match(told, /User \([^)]*\): my cat is called Miso/, 'the new session is given the last messages');
+  assert.match(told, /You \([^)]*\): echo: my cat is called Miso/);
+  assert.equal(told.split('what is my cat called?').length, 2, 'the message being answered is not also listed as dealt with');
+  await b.ask('and now?');
+  await b.ask('still here?', thread.id);
+  await b.idle();
+  const [, , , , next, other2] = b.runs();
+  assert.deepEqual([next.resumed, next.session], [true, again.session], 'the new session is the one resumed from here on');
+  assert.deepEqual([other2.resumed, other2.session], [true, other1.session], 'the other thread kept its session');
+  assert.doesNotMatch(b.heard().at(-2), /for context only/, 'the last messages are carried across once');
 });

@@ -55,11 +55,28 @@ export function recentMessages(chat) {
 }
 
 export function complete(t, note, recent) {
-  t.pastSessions = [...(t.pastSessions ?? []), { id: t.sessionId, at: now(), note: t.handover && { text: t.handover.text, at: t.handover.at } }].slice(-SESSIONS_KEPT);
+  t.pastSessions = [...(t.pastSessions ?? []), { id: t.sessionId, at: now(), note: t.handover?.text && { text: t.handover.text, at: t.handover.at } }].slice(-SESSIONS_KEPT);
   t.handover = { text: note, recent, at: now() };
   delete t.sessionId;
   delete t.wantsFresh;
   delete t.contextTokens;
+  TH.keep(t);
+}
+
+// What a model backend says when it is asked to resume a session it no longer has.
+export const GONE = /No conversation found/i;
+
+// A session that cannot be resumed (its file is gone, or it was made on another account) is forgotten, so the thread
+// starts a new one. The last messages go across as they do after a handover, up to the Bot's last answer: what the
+// user said after it is what is being answered now. The handover note, if there is one, stays.
+export function lost(t, key = 'sessionId') {
+  delete t[key];
+  if (key === 'sessionId') {
+    const recent = recentMessages(t.id);
+    while (recent.at(-1)?.from === 'User') recent.pop();
+    delete t.contextTokens;
+    t.handover = { ...t.handover, recent };
+  }
   TH.keep(t);
 }
 

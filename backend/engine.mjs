@@ -423,6 +423,12 @@ function startClaude(agentId, agent, text, state, box, fresh, brain) {
     clearInterval(watch); open = false; state.steer = null;
     finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId); APPS.cancel(agentId);
     for (const row of tools.values()) if (row.body.status === 'pending') T.update(tx, row, { status: code ? 'failed' : 'completed', doneMs: Date.now() });
+    // The session it was to resume is gone: forget it and answer in a new one, rather than fail on every message.
+    if (code && session && !fresh && !state.tid && !result && HV.GONE.test(err)) {
+      console.log(`session ${session} of ${home} is gone, starting a new one`);
+      HV.lost(mem, local ? 'localSession' : 'sessionId'); running.delete(agentId);
+      return runTurn(agentId, [state.asked, ...state.queue].join('\n\n'), [...state.done, ...state.later], fresh, state.tid, state.thread);
+    }
     if (code && code !== 130 && err.trim()) { T.append(tx, { kind: 'notice', text: 'Claude Code exited: ' + err.trim().split('\n').slice(-1)[0] }); if (!state.quiet) failAlert(agentId); }
     const ok = !code || code === 130;
     if (!fresh) BM.markLane(mem, brain.lane);

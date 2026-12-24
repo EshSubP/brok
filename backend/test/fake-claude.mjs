@@ -1,7 +1,8 @@
 // A stand-in for the claude CLI, for tests. It speaks the stream-json protocol the engine uses: it answers each message
 // with "echo: <last line of the message>" and writes one JSON line per start to FAKE_CLAUDE_LOG, so a test can see which
 // session a turn resumed. Words in a message steer it: "slow" waits before answering, "big" reports a long context, and
-// the hand-over prompt gets a hand-over note.
+// the hand-over prompt gets a hand-over note. FAKE_CLAUDE_GONE names a file of session ids it has lost: resuming one
+// fails as the real CLI does. FAKE_CLAUDE_HEARD names a file that gets every message it is sent.
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -9,6 +10,8 @@ const args = process.argv.slice(2), at = args.indexOf('--resume'), resumed = at 
 const session = resumed || `sess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const out = o => process.stdout.write(JSON.stringify(o) + '\n');
 if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ session, resumed: !!resumed, system: args[args.indexOf('--append-system-prompt') + 1] }) + '\n');
+const lost = process.env.FAKE_CLAUDE_GONE && fs.existsSync(process.env.FAKE_CLAUDE_GONE) ? fs.readFileSync(process.env.FAKE_CLAUDE_GONE, 'utf8').split('\n') : [];
+if (resumed && lost.includes(resumed)) { process.stderr.write(`No conversation found with session ID: ${resumed}\n`); process.exit(1); }
 out({ type: 'system', subtype: 'init', session_id: session, model: 'fake-model' });
 
 let busy = Promise.resolve(), open = true;
@@ -23,6 +26,7 @@ const answer = async text => {
 };
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const msg = JSON.parse(line);
+  if (process.env.FAKE_CLAUDE_HEARD) fs.appendFileSync(process.env.FAKE_CLAUDE_HEARD, JSON.stringify({ session, text: String(msg.message.content) }) + '\n');
   out({ type: 'user', isReplay: true, message: msg.message });
   busy = busy.then(() => answer(String(msg.message.content)));
 }).on('close', () => { open = false; busy.then(() => process.exit(0)); });
