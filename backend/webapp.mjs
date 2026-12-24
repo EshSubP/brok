@@ -143,6 +143,7 @@ const OPS = {
   'thread-rename': onThread((t, x) => ({ thread: TH.outline(TH.rename(t.id, x.title)) })),
   'thread-pin': onThread((t, x) => ({ thread: TH.outline(TH.pin(t.id, x.on !== false)) })),
   'thread-archive': onThread((t, x) => ({ thread: TH.outline(TH.archive(t.id, x.on !== false)) })),
+  'thread-move': onThread(async (t, x) => { const moved = (await import('./engine.mjs')).moveThread(t.id, String(x.to || '')); return moved ? { thread: TH.outline(moved) } : { error: `This chat cannot be moved there. If ${db.agents[t.bot]?.name || 'the Bot'} is working in it, stop it first.` }; }),
   'thread-delete': onThread(async t => (await import('./engine.mjs')).waitingIn(t.bot).includes(t.id) || !TH.remove(t.id) ? { error: `${db.agents[t.bot]?.name || 'The Bot'} is working in this chat. Stop it first.` } : { ok: true }),
   approve: x => call('BotService/ResolveAutoReviewApproval', { requestId: x.requestId, groupRequestIds: [], resolution: Number(x.resolution) || 1 }),
   widget: x => call('BotService/RespondWidget', { agentId: x.agentId, entryId: x.entryId, value: String(x.value) }),

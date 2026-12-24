@@ -77,7 +77,7 @@ export function status() {
     machine: m, agents: a, agentReady, mode: mode(), api: { provider: cfg.apiProvider || null, model: cfg.apiModel || null, hasKey: !!secret.apiKey, baseUrl: cfg.apiBaseUrl || null },
     voice: { deepgram: !!secret.deepgramKey, voiceId: cfg.deepgramVoice || null },
     mac: { speed: cfg.macSpeed || 'normal', rules: cfg.macRules || '' },
-    maxParallel: maxParallel(), setupDone: !!cfg.setupDone, useChrome: !!cfg.useChrome,
+    maxParallel: maxParallel(), archiveIdleDays: Math.max(0, Number(cfg.archiveIdleDays) || 0), setupDone: !!cfg.setupDone, useChrome: !!cfg.useChrome,
     needsSetup: !cfg.setupDone || !agentReady,
   };
 }

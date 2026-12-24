@@ -155,3 +155,35 @@ test('session state found on a Bot moves to its main chat, with the histories th
   assert.deepEqual(apiHistory, {});
   assert.equal(TH.moveIn({ [b]: db.agents[b] }, {}), 0);
 });
+
+test('a thread moves to another Bot with its messages, and without what the first Bot remembered of it', () => {
+  const a = bot(), b = bot(), t = TH.create(a, { title: 'Trip' });
+  say(t.id, 'hello'); Object.assign(t, { sessionId: 's1', contextTokens: 9, handover: { text: 'note' }, pinned: true, archivedAt: 5 }); TH.keep(t);
+  TH.history(t.id, 'api').push({ role: 'user', content: 'hello' }); TH.keepHistory(t.id, 'api');
+  assert.equal(TH.move(t.id, b), t);
+  assert.deepEqual(titles(a), ['main']); assert.deepEqual(titles(b), ['main', 'Trip']);
+  assert.equal(TH.botOf(t.id), b); assert.equal(T.count(t.id), 1);
+  assert.deepEqual([t.sessionId, t.contextTokens, t.handover, t.pinned, t.archivedAt], [undefined, undefined, undefined, false, 0]);
+  assert.deepEqual(TH.history(t.id, 'api'), []);
+  assert.equal(TH.find(b, T.latest(t.id).entryId)?.chat, t.id); assert.equal(TH.find(a, T.latest(t.id).entryId), null);
+});
+
+test('a thread does not move to its own Bot, to a room, to nobody, or while its Bot is in it, and a main chat never moves', () => {
+  const a = bot(), b = bot(), room = bot({ kind: 2 }), t = TH.create(a);
+  for (const to of [a, room, 'nobody']) assert.equal(TH.move(t.id, to), null, to);
+  assert.equal(TH.move(a, b), null); assert.equal(TH.move('th_none', b), null);
+  TH.enter(a, t.id); assert.equal(TH.move(t.id, b), null);
+  TH.leave(a); assert.equal(TH.move(t.id, b), t);
+  assert.equal(TH.botOf(t.id), b);
+});
+
+test('idle threads are archived, but not pinned ones, main chats, or one a Bot is working in', () => {
+  const a = bot(), day = 86_400_000, old = Date.now() - 40 * day;
+  const [idle, pinned, busy, recent] = ['Idle', 'Pinned', 'Busy', 'Recent'].map(title => TH.create(a, { title }));
+  for (const t of [idle, pinned, busy, TH.get(a)]) { t.activeAt = old; TH.keep(t); }
+  TH.pin(pinned.id, true); TH.enter(a, busy.id);
+  assert.ok(TH.archiveIdle(30 * day) >= 1, 'this one, and any that other tests left idle');
+  assert.deepEqual([idle, pinned, busy, recent, TH.get(a)].map(t => !!t.archivedAt), [true, false, false, false, false]);
+  assert.equal(TH.archiveIdle(30 * day), 0, 'nothing left to put away');
+  TH.leave(a);
+});

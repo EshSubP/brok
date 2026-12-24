@@ -141,6 +141,14 @@ export function sendUserMessage(agentId, text, onDone, opts = {}) {
 }
 // What is waiting to run for a Bot, as thread ids. A thread that has work waiting cannot be deleted.
 export const waitingIn = agentId => waitingBots.filter(w => w.agentId === agentId).map(w => threadOf(agentId, w));
+// Give a thread to another Bot, which is told what was said in it. Not while its Bot has work in it.
+export function moveThread(thread, bot) {
+  const t = TH.get(thread), from = db.agents[t?.bot];
+  if (!t || waitingIn(t.bot).includes(thread)) return null;
+  const moved = TH.move(thread, bot);
+  if (moved) HV.moved(moved, from.name);
+  return moved;
+}
 
 const MIDJOB = '[The user sent this while you were working. Read it now, act on it if it changes anything, and carry on with the job.]';
 async function steerTurn(agentId, r, text, onDone, opts) {
@@ -256,6 +264,11 @@ function maybeReflect() {
   }
 }
 setInterval(maybeReflect, 6 * 60 * 60_000).unref();
+
+// Chats nobody has used for a while are archived, when the user has asked for that in Settings.
+const DAY_MS = 24 * 60 * 60_000;
+function archiveIdleChats() { const days = C.status().archiveIdleDays; if (days) TH.archiveIdle(days * DAY_MS); }
+setTimeout(archiveIdleChats, 60_000).unref(); setInterval(archiveIdleChats, 6 * 60 * 60_000).unref();
 
 U.backfill();
 U.onSpike((agentId, name, today, avg) => IN.add({ botId: agentId, section: 'heads', title: 'High usage today', message: `About $${today.toFixed(2)} of compute today.`, key: `spike:${agentId}` }) && IN.audible(agentId, { section: 'heads' }) && MCPT.pushAlert(agentId, name || 'Brok', '',

@@ -217,3 +217,24 @@ test('a session that can no longer be resumed is dropped, and the message is ans
   assert.deepEqual([other2.resumed, other2.session], [true, other1.session], 'the other thread kept its session');
   assert.doesNotMatch(b.heard().at(-2), /for context only/, 'the last messages are carried across once');
 });
+
+test('a thread moved to another Bot is carried on there, in a session of that Bot', async t => {
+  const b = await boot(t);
+  const other = (await b.api('bot-create', { name: 'Remy' })).agent.id;
+  const { thread } = await b.api('thread-new', { agentId: b.bot });
+  await b.ask('the oven is at 220', thread.id);
+  await b.idle();
+  assert.match((await b.api('thread-move', { thread: thread.id, to: b.bot })).error, /cannot be moved/);
+  assert.equal((await b.api('thread-move', { thread: thread.id, to: other })).thread.bot, other);
+  const agents = (await b.api('threads', { agentId: other })).threads ?? [];
+  assert.deepEqual(agents.filter(x => x.kind === 'chat').map(x => x.title), ['the oven is at 220']);
+  assert.equal((await b.me()).threads.length, 1, 'the first Bot only has its main chat now');
+  assert.equal((await b.api('send', { agentId: b.bot, text: 'hello?', thread: thread.id })).dispatched, false, 'the first Bot cannot be sent messages in it');
+  await b.api('send', { agentId: other, text: 'how hot is the oven?', thread: thread.id });
+  await b.idle();
+  assert.deepEqual(await b.said(thread.id), ['user: the oven is at 220', 'bot: echo: the oven is at 220', 'user: how hot is the oven?', 'bot: echo: how hot is the oven?']);
+  assert.ok(b.runs().slice(-2).every(r => !r.resumed), 'a new session, as is the new Bot\'s own greeting');
+  const told = b.heard().find(x => x.includes('how hot is the oven?'));
+  assert.match(told, /moved this chat to you from Brok, another Bot/);
+  assert.match(told, /Brok \([^)]*\): echo: the oven is at 220/);
+});

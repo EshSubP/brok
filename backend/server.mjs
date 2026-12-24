@@ -203,7 +203,7 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/speak-warm') { (await import('./deepgram.mjs')).warm(); return json({ ok: true }); }
     if (p === '/brok/voice-check') return json(await (await import('./deepgram.mjs')).check(input.key || C.get().deepgramKey));
     if (p === '/brok/config') {
-      const allowed = ['agentMode', 'maxParallel', 'setupDone', 'apiProvider', 'apiBaseUrl', 'apiModel', 'apiKey', 'deepgramKey', 'deepgramVoice', 'deepgramSpeed', 'boxes', 'useChrome', 'macSpeed'];
+      const allowed = ['agentMode', 'maxParallel', 'archiveIdleDays', 'setupDone', 'apiProvider', 'apiBaseUrl', 'apiModel', 'apiKey', 'deepgramKey', 'deepgramVoice', 'deepgramSpeed', 'boxes', 'useChrome', 'macSpeed'];
       C.set(Object.fromEntries(Object.entries(input).filter(([k, v]) => allowed.includes(k) && v !== '' && v != null)));
       if (input.useChrome === false) C.set({ useChrome: false });
       if (typeof input.macRules === 'string') C.set({ macRules: input.macRules.trim().slice(0, 2000) });

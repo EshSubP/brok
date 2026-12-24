@@ -167,6 +167,7 @@ curl -s http://127.0.0.1:${k.port}/bots/Brok/messages -H "Authorization: Bearer 
       const boxNote = !b.dockerRunning ? 'Needs Docker Desktop, which is not running' : b.imageReady ? 'A small Linux desktop each, asleep when idle' : b.build === 'building' ? 'Setting up, a few minutes, only once' : 'Ready to set up, about 1 GB to download';
       return `<div class="sec"><h3>Permissions</h3><p>Each one is only used for the job next to it.</p>${perms}</div>
         <div class="sec"><h3>Work</h3>${row('Bots at the same time', par > m.suggestedParallel ? `More than ${m.suggestedParallel} may make this computer hot and slow` : `${m.chip}, ${m.cores} cores, ${m.memGB} GB of memory`, `<input type="range" min="1" max="${top}" value="${par}" aria-label="Bots at the same time" data-in="par" data-ch="parDone" style="--v:${((par - 1) / (top - 1) * 100).toFixed(1)}%"><span class="num" style="width:24px;text-align:end">${par}</span>`)}
+          ${row('Put idle chats away', 'Chats not used for this long are archived. Pinned chats and main chats stay.', seg('idleChats', [['0', 'Never'], ['14', '2 weeks'], ['30', '1 month'], ['90', '3 months']], String(s.archiveIdleDays || 0), 'Put idle chats away'))}
           ${row('Give Bots their own computers', boxNote, `${b.enabled && b.dockerRunning && !b.imageReady && b.build !== 'building' ? button('boxBuild', 'Set up') : ''}${toggle('boxes', b.enabled, 'Give Bots their own computers')}`)}
           ${b.enabled ? row('Computers awake at once', `${B.freeDisk} GB of disk is free. The one idle longest goes to sleep first.`, seg('boxMax', [['0', `Auto, ${B.auto}`], ...[1, 2, 3, 4, 5, 6].map(n => [String(n), String(n)])], String(B.picked ? B.max : 0), 'Computers awake at once')) : ''}
           ${row('Let Bots use my Chrome', 'For sites where you are signed in. They open their own tabs.', toggle('chrome', s.useChrome, 'Let Bots use my Chrome'))}</div>
@@ -174,7 +175,7 @@ curl -s http://127.0.0.1:${k.port}/bots/Brok/messages -H "Authorization: Bearer 
           ${D.prefs ? row('Right click anywhere with ⌘', 'Rewrite, translate or ask about what you selected', toggle('flag', D.prefs.rightClick, 'Right click anywhere with ⌘', 'rightClick')) + row('Keep track of my day', 'Shows where your time goes in Your day. Stays on this Mac.', toggle('flag', D.prefs.dayTracking, 'Keep track of my day', 'dayTracking')) : ''}</div>` : ''}`;
     },
     does: {
-      allow: async k => { await post('/brok/permissions/open', { kind: k }); setTimeout(() => load('perms'), 1500); }, par: v => { st.par = +v; draw(); }, parDone: v => config({ maxParallel: +v }),
+      allow: async k => { await post('/brok/permissions/open', { kind: k }); setTimeout(() => load('perms'), 1500); }, par: v => { st.par = +v; draw(); }, parDone: v => config({ maxParallel: +v }), idleChats: v => config({ archiveIdleDays: +v }),
       boxes: async () => { const on = !D.status.box.enabled; D.status.box.enabled = on; draw(); await post('/brok/config', { boxes: on }); load('status'); }, boxMax: async v => { await post('/brok/bots/set', { boxMax: +v }); load('status'); }, boxBuild: async () => { await post('/brok/box-build', {}); load('status'); },
       chrome: () => config({ useChrome: !D.status.useChrome }), macSpeed: v => config({ macSpeed: v }), macRules: async v => { await config({ macRules: v }); toast('Rules saved'); },
     },

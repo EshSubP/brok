@@ -81,6 +81,24 @@ export function remove(id) {
   erase(t); changed(t.bot);
   return true;
 }
+// Give a thread to another Bot. Its messages go with it. What the first Bot's model remembered of it does not: a
+// session belongs to the Bot that made it. The main chat stays with its Bot, and so does a thread the Bot is in.
+export function move(id, bot) {
+  const t = get(id), from = t?.bot;
+  if (!t || isMain(t) || from === bot || !get(bot) || db.agents[bot].kind === 2 || at.get(from) === id) return null;
+  forget(id);
+  for (const k of SESSION) delete t[k];
+  Object.assign(t, { bot, activeAt: now(), archivedAt: 0, pinned: false });
+  C.run('UPDATE threads SET bot = ? WHERE id = ?', bot, id);
+  keep(t); changed(from); changed(bot);
+  return t;
+}
+// Put away the threads nobody has used for this long. Pinned ones stay, and so does one a Bot is working in.
+export function archiveIdle(ms) {
+  const idle = C.all("SELECT * FROM threads WHERE kind = 'chat' AND pinned = 0 AND archived_at = 0 AND active_at < ?", now() - ms).map(known).filter(t => at.get(t.bot) !== t.id);
+  for (const t of idle) archive(t.id, true);
+  return idle.length;
+}
 export function removeBot(bot) {
   for (const r of C.all('SELECT * FROM threads WHERE bot = ?', bot)) erase(known(r));
   T.drop(bot); at.delete(bot);

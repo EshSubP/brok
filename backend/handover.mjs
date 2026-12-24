@@ -80,6 +80,13 @@ export function lost(t, key = 'sessionId') {
   TH.keep(t);
 }
 
+// A thread given to another Bot (threads.mjs move) arrives with no session. The Bot is told what was said in it,
+// with the first Bot's words under that Bot's name.
+export function moved(t, from) {
+  t.handover = { movedFrom: from, recent: recentMessages(t.id).map(m => m.from === 'You' ? { ...m, from } : m) };
+  TH.keep(t);
+}
+
 export function undo(t) {
   const last = t?.pastSessions?.pop();
   if (!last) return false;
@@ -99,7 +106,9 @@ export function systemNote(t) {
 export function withRecent(t, text) {
   const recent = t.handover?.recent;
   if (t.sessionId || !recent?.length) return text;
-  return '[Brok system] The last messages of your chat with the user, word for word, for context only. They are already dealt with, so do not answer them again:\n' +
+  const intro = t.handover.movedFrom ? `The user moved this chat to you from ${t.handover.movedFrom}, another Bot, to carry on with you. Its last messages, word for word, for context only`
+    : 'The last messages of your chat with the user, word for word, for context only';
+  return `[Brok system] ${intro}. They are already dealt with, so do not answer them again:\n` +
     recent.map(m => `${m.from} (${new Date(m.at).toLocaleString()}): ${m.text}`).join('\n\n') +
     '\n\n[Brok system] The new message starts here:\n' + text;
 }

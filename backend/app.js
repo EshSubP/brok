@@ -678,6 +678,17 @@ function renameChat(t) {
   const box = m.querySelector('input'); box.focus(); box.select();
   m.querySelector('form').onsubmit = async e => { e.preventDefault(); try { await api('thread-rename', { thread: t.id, title: box.value }); closeModal(); await refresh(); } catch (er) { toast(er.message); } };
 }
+// Give a chat to another Bot, which carries it on.
+function moveChat(a, t) {
+  const others = S.agents.filter(o => o.id !== a.id && !o.room);
+  const m = modal(`<div class="card"><h4>Move “${esc(threadName(t))}”</h4><p>Its messages go along, and the Bot you pick is told what was said. ${esc(a.name)} no longer has this chat.</p>
+    ${others.map(o => `<button class="item" type="button" data-to="${o.id}" style="width:100%;text-align:start">${face(o, 's24')}<div class="nm"><b>${esc(o.name)}</b></div></button>`).join('')}
+    <div class="acts" style="margin-top:16px"><button class="btn" type="button" data-act="close">Cancel</button></div></div>`);
+  for (const el of m.querySelectorAll('[data-to]')) el.onclick = async () => {
+    try { const r = await api('thread-move', { thread: t.id, to: el.dataset.to }); if (r.error) return toast(r.error); closeModal(); await refresh(); toast(`Moved to ${byId(el.dataset.to).name}`); if (curThread === t.id || !curThread && cur === a.id) openAgent(el.dataset.to, t.id); }
+    catch (er) { toast(er.message); }
+  };
+}
 // Start the model afresh in a chat (the open one unless another is named). The messages stay. sure: already confirmed.
 async function freshStart(bot = cur, thread = curThread, sure = false) {
   const a = byId(bot); if (!a) return;
