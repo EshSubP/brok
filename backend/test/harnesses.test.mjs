@@ -19,3 +19,8 @@ test('an unknown name is not a harness, whatever it is', () => {
 test('ready refuses an unknown harness in words for the user', async () => {
   await assert.rejects(H.ready('nope'), /That agent is not installed on this computer/);
 });
+
+test('a harness names its logo, and an unknown one has none', () => {
+  assert.equal(H.logoOf('codex'), 'OpenAI');
+  assert.equal(H.logoOf('nope'), '');
+});

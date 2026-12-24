@@ -550,7 +550,7 @@ function renderComposer() {
   send.title = stops ? 'Stop' : 'Send';
   send.disabled = !stops && !has;
   const mb = $('modelBtn');
-  if (model?.brain && !a?.room) { mb.hidden = false; mb.innerHTML = `<span class="em">${esc(model.brain.name)}</span>${ICON.chev}`; mb.setAttribute('aria-label', `Model: ${model.brain.name}. Change it`); }
+  if (model?.brain && !a?.room) { const b = model.brain, name = b.harness && !b.model ? b.harness : b.name; mb.hidden = false; mb.innerHTML = `${ModelPicker.icon(ModelPicker.mark(b), b.harness, 14)}<span class="em">${esc(name)}</span>${ICON.chev}`; mb.setAttribute('aria-label', `Model: ${b.name} ${b.where}. Change it`); }
   else mb.hidden = true;
 }
 
@@ -697,12 +697,14 @@ function identMenu(anchor) {
   const a = byId(cur);
   popMenu(anchor, `${a.room ? '' : `<button data-side="computer">${ICON.screen}Open computer</button>`}<button data-page="tasks">${ICON.tasks}Tasks</button>${a.room ? '' : `<button data-page="routines" data-for="${a.id}">${ICON.clock}Routines</button>`}<button data-side="info">${ICON.info}About ${esc(a.name)}</button><hr><button data-act="fresh">${ICON.fresh}New conversation</button>`, 'center');
 }
-const MODEL_HINT = { opus: 'smartest', sonnet: 'balanced', haiku: 'fastest, lightest' };
 function modelMenu(anchor) {
   if (!model?.brain) return;
-  const opts = Object.entries(model.names).map(([v, name]) => `<button data-model="${v}" class="${model.quick === v ? 'on' : ''}">${esc(name)}<span class="hint">${MODEL_HINT[v]}</span></button>`).join('');
-  const other = model.quick ? '' : `<button class="on" data-set="models">${esc(model.brain.name)}<span class="hint">${esc(model.brain.where)}</span></button>`;
-  popMenu(anchor, `<div class="lbl">Model for ${esc(byId(cur).name)}</div>${other}${opts}<hr><button data-set="models">More models…</button>`, 'right');
+  const bot = byId(cur), S = BrokSettings, mine = () => S.D.models?.bots.find(b => b.id === bot.id);
+  ModelPicker.show(anchor, {
+    label: `Model for ${bot.name}`, data: () => S.D.models, week: () => S.D.week, load: () => S.load('models'), current: () => mine()?.brain ?? model.brain, main: () => !!mine()?.main,
+    choose: async brain => { const r = await api('model-choose', { agentId: bot.id, brain }); if (mine()) mine().brain = r.brain; if (cur === bot.id) { model = { brain: r.brain }; renderComposer(); } toast(`${bot.name} now thinks with ${r.brain.harness && !r.brain.model ? r.brain.harness : r.brain.name}`); },
+    addKey: () => openSettings('keys'), more: () => openSettings('models'),
+  });
 }
 async function modelChanged() { model = await api('model', { agentId: cur }).catch(() => model); renderComposer(); }
 
@@ -1011,7 +1013,7 @@ addEventListener('message', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-trouble],[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-quote],[data-find],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-routine],[data-routine-run],[data-color],[data-model],[data-open-agent],#identBtn,.copy,.path,img.img');
+  const t = e.target.closest('[data-trouble],[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-quote],[data-find],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-routine],[data-routine-run],[data-color],[data-open-agent],#identBtn,.copy,.path,img.img');
   if (!e.target.closest('#menu, #identBtn, #modelBtn, #attach')) closeMenu();
   if (!t) { if (e.target.id === 'modal') closeModal(); return; }
   if (t.closest('#menu')) closeMenu();
@@ -1034,7 +1036,6 @@ document.addEventListener('click', async e => {
     if (t.dataset.find) return t.dataset.find === 'close' ? closeFind() : findStep(t.dataset.find === 'prev' ? -1 : 1);
     if (t.dataset.set) return openSettings(t.dataset.set);
     if (t.dataset.trouble) return troubleAct(t);
-    if (t.dataset.model !== undefined) { model = await api('model', { agentId: cur, model: t.dataset.model }); renderComposer(); closeMenu(); toast(`${byId(cur).name} now thinks with ${model.brain.name}`); return; }
     if (t.matches('[data-tools] .sum, [data-tools] .sum *')) { const box = t.closest('[data-tools]'), id = box.dataset.tools; openTools.has(id) ? openTools.delete(id) : openTools.add(id); box.classList.toggle('open'); if (box.classList.contains('work')) renderChat(); return; }
     if (t.matches('[data-tool] .n')) { const id = t.parentElement.dataset.tool; shownTool.has(id) ? shownTool.delete(id) : shownTool.add(id); t.parentElement.classList.toggle('show'); if (t.closest('.work')) renderChat(); return; }
     if (t.dataset.routine) { await api('routine-toggle', { id: t.dataset.routine, on: t.dataset.on !== '1' }); return openPage('routines'); }
@@ -1100,7 +1101,7 @@ $('meBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('s
 $('connectBtn').onclick = () => openSettings('plugins');
 $('send').onclick = send;
 $('attach').onclick = e => dictating() ? Dictate.cancel() : $('menu').classList.contains('show') ? closeMenu() : popMenu(e.currentTarget, `<button data-act="add-files">${ICON.file}Add files</button>${window.brokWindow ? `<button data-act="add-folder">${ICON.folder}Add a folder</button>` : ''}<button data-act="point-at">${ICON.point}Point at something</button><button data-act="grab-area">${ICON.area}Show part of the screen</button>`);
-$('modelBtn').onclick = e => { e.stopPropagation(); $('menu').classList.contains('show') ? closeMenu() : modelMenu($('modelBtn')); };
+$('modelBtn').onclick = e => { e.stopPropagation(); closeMenu(); modelMenu($('modelBtn')); };
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('sideClose').onclick = closeSide;
 $('sideWide').onclick = () => $('side').classList.toggle('wide');

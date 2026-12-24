@@ -14,6 +14,7 @@ const ALL = { codex, ...acp };
 
 export const get = id => Object.hasOwn(ALL, id) ? ALL[id] : null;
 export const nameOf = id => get(id)?.name || 'That agent';
+export const logoOf = id => get(id)?.logo || '';
 export const state = async () => Object.fromEntries(await Promise.all(Object.entries(ALL).map(async ([id, h]) => [id, { name: h.name, logo: h.logo, ...await h.status() }])));
 
 // Throws, in words for the user, when a Bot cannot run on this harness right now.
