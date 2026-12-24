@@ -1,5 +1,6 @@
 // The chat database: one SQLite file beside brok-db.json that holds every chat row, so a change to one message writes
-// one row and not the whole store. SQLite ships inside Node, so this adds no package. Only transcript.mjs runs SQL here.
+// one row and not the whole store. SQLite ships inside Node, so this adds no package. Only transcript.mjs (rows) and
+// threads.mjs (threads, histories) run SQL here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,7 +9,7 @@ import { FILE as STORE } from './store.mjs';
 export const FILE = path.join(path.dirname(STORE), 'brok-chats.db');
 // The file and the two that SQLite keeps beside it while it is open.
 export const FILES = [FILE, FILE + '-wal', FILE + '-shm'];
-const VERSION = 1;
+const VERSION = 2;
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS rows (
     seq INTEGER PRIMARY KEY, updated_seq INTEGER NOT NULL, chat TEXT NOT NULL, entry_id TEXT NOT NULL,
@@ -19,7 +20,13 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS rows_entry ON rows(entry_id);
   CREATE INDEX IF NOT EXISTS rows_kind ON rows(kind, at);
   CREATE INDEX IF NOT EXISTS rows_type ON rows(type, seq) WHERE type IS NOT NULL;
-  CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, value INTEGER NOT NULL);`;
+  CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS threads (
+    id TEXT PRIMARY KEY, bot TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'chat',
+    created_at INTEGER NOT NULL, active_at INTEGER NOT NULL, archived_at INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT '{}');
+  CREATE INDEX IF NOT EXISTS threads_bot ON threads(bot, active_at);
+  CREATE TABLE IF NOT EXISTS histories (thread TEXT NOT NULL, lane TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (thread, lane));`;
 const CHECKPOINT_PAGES = 1000;
 
 const made = new Map();

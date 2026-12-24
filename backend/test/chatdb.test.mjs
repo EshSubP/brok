@@ -134,7 +134,7 @@ test('a long chat is read from its end without loading the rest', () => {
   assert.deepEqual(T.tail(id, 2).map(r => r.body.content), ['row 19998', 'row 19999']);
   assert.equal(T.latest(id, r => r.kind === 'message').body.content, 'row 19950');
   assert.deepEqual(T.tail(id, 3, r => r.kind === 'message').map(r => r.body.content), ['row 19850', 'row 19900', 'row 19950']);
-  assert.equal(T.search('row 12350', { id })[0].row.body.content, 'row 12350');
+  assert.equal(T.search('row 12350', { chats: [id] })[0].row.body.content, 'row 12350');
 });
 
 test('a database written by a newer Brok is refused, not opened and changed', () => {

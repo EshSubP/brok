@@ -1,5 +1,6 @@
 import { rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import { execFile } from 'node:child_process';
 
 const pending = new Map();
@@ -10,7 +11,7 @@ export function proposeIMessage(agentId, { to, recipientName, body }) {
     ...(to ? { to: String(to) } : {}),
     ...(recipientName ? { recipientName: String(recipientName) } : {}),
   };
-  const row = T.append(agentId, {
+  const row = T.append(TH.here(agentId), {
     id: rid('imsg_'), kind: 'send-message',
     message: { type: 'imessage-draft', draft }, draftSendState: 'editable',
   });
@@ -41,7 +42,7 @@ function sendViaMessages(to, body) {
 
 export async function send(agentId, entryId, imessage = {}) {
   const stored = pending.get(entryId);
-  const row = T.find(agentId, entryId);
+  const row = TH.find(agentId, entryId);
   if (!row) return { accepted: false, refusal: { message: 'This draft is no longer available.' } };
   const to = imessage.to || imessage.chat_id || stored?.draft.to;
   const body = imessage.body || stored?.draft.body || '';
@@ -62,7 +63,7 @@ export async function send(agentId, entryId, imessage = {}) {
 }
 
 export function discard(agentId, entryId) {
-  const row = T.find(agentId, entryId);
+  const row = TH.find(agentId, entryId);
   if (row) T.update(agentId, row, { draftSendState: 'discarded' });
   pending.delete(entryId);
   return { accepted: true };

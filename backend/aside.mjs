@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { db, now } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as BR from './brain.mjs';
 import * as C from './config.mjs';
 import fs from 'node:fs';
@@ -76,7 +77,7 @@ const SYSTEM = [
 export async function answer(agentId, text, info) {
   if (!C.apiReady()) return '';
   const agent = db.agents[agentId]; if (!agent) return '';
-  const rows = T.tail(agentId, 24).map(r => r.body).filter(b => b.kind === 'message' || b.kind === 'tool-call' || b.kind === 'notice');
+  const rows = T.tail(TH.here(agentId), 24).map(r => r.body).filter(b => b.kind === 'message' || b.kind === 'tool-call' || b.kind === 'notice');
   const steps = rows.map(b => b.kind === 'tool-call' ? `step: ${b.name} ${String(b.summary || '').slice(0, 140)} [${b.status}]` : b.kind === 'notice' ? `note: ${String(b.text).slice(0, 200)}` : `${b.role === 'user' ? 'user' : agent.name}: ${String(b.content || '').slice(0, 300)}`).join('\n');
   const procs = await commands(info?.pid);
   const waiting = (info?.pending ?? []).map(p => `${p.name} ${p.summary || ''} (for ${mins(now() - p.since)})`).join('; ') || 'nothing in particular';

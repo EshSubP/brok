@@ -140,7 +140,7 @@ test('search finds words in messages, newest first, in one chat or all', () => {
   T.append(b, { kind: 'tool-call', name: 'zanzibar', summary: 'zanzibar' });
   const all = T.search('zanzibar');
   assert.deepEqual(all.map(h => [h.id, h.at]), [[b, 6], [a, 4]]);
-  assert.deepEqual(T.search('zanzibar', { id: a }).map(h => h.text), ['the Zanzibar plan']);
+  assert.deepEqual(T.search('zanzibar', { chats: [a] }).map(h => h.text), ['the Zanzibar plan']);
   assert.equal(T.search('zanzibar', { limit: 1 }).length, 1);
   assert.deepEqual(T.search('  '), []);
 });

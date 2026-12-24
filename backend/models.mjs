@@ -168,15 +168,16 @@ export async function state() {
   };
 }
 
-export function catchUp(agent, lane, text) {
-  const before = agent.lane ?? (isMain(agent.id) ? 'api' : agent.sessionId ? 'claude' : lane);
-  agent.lane = lane;
+// t is the thread the turn runs in (threads.mjs): each thread remembers which model last saw it.
+export function catchUp(t, lane, text) {
+  const before = t.lane ?? (isMain(t.bot) ? 'api' : t.sessionId ? 'claude' : lane);
+  t.lane = lane;
   if (before === lane) return text;
-  const since = agent.laneSeen?.[lane] || 0, rows = HV.recentMessages(agent.id);
+  const since = t.laneSeen?.[lane] || 0, rows = HV.recentMessages(t.id);
   while (rows.length && rows.at(-1).from === 'User') rows.pop();
   const missed = rows.filter(m => m.at > since);
   if (!missed.length) return text;
   return '[Brok system] You have moved to another model and you are still the same Bot. These are the latest messages of your chat with the user, for context only. They are already dealt with, so do not answer them again:\n' +
     missed.map(m => `${m.from} (${new Date(m.at).toLocaleString()}): ${m.text}`).join('\n\n') + '\n\n[Brok system] The new message starts here:\n' + text;
 }
-export const markLane = (agent, lane) => { (agent.laneSeen ??= {})[lane] = now(); };
+export const markLane = (t, lane) => { (t.laneSeen ??= {})[lane] = now(); };

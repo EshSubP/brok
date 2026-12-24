@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { call, PORT } from './server.mjs';
 import { db, rid, now } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as F from './files.mjs';
 import * as HO from './handoff.mjs';
 import * as AT from './attention.mjs';
@@ -23,8 +24,15 @@ const big = (k, v) => typeof v === 'bigint' ? Number(v) : v;
 const send = (res, o, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o ?? {}, big)); };
 const page = (res, f, type) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); res.end(fs.readFileSync(new URL(f, import.meta.url))); };
 
+// A Bot's threads, the one it is working in right now (at), and when anything was last said in any of them.
+function chatsOf(a) {
+  const threads = a.kind === 2 ? [] : TH.list(a.id).map(t => ({ ...TH.outline(t), last: T.lastAt(t.id) }));
+  return { threads, at: TH.here(a.id), last: Math.max(T.lastAt(a.id), ...threads.map(t => t.last)) || a.createdAtMs };
+}
+// An operation on one thread that is not a main chat, named by x.thread.
+const onThread = fn => async x => { const t = TH.get(String(x.thread || '')); return t && t.id !== t.bot ? fn(t, x) : { error: 'That chat no longer exists' }; };
 const agentOut = a => ({ paused: CTL.isPaused(a.id), id: a.id, name: a.name, purpose: a.purpose || a.title || '', description: a.description || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '',
-  avatarUrl: a.avatarUrl || '', room: a.kind === 2, members: a.memberAgentIds || [], createdAt: a.createdAtMs, last: T.lastAt(a.id) || a.createdAtMs });
+  avatarUrl: a.avatarUrl || '', room: a.kind === 2, members: a.memberAgentIds || [], createdAt: a.createdAtMs, ...chatsOf(a) });
 const rowOut = r => ({ seq: r.seq, u: r.updatedSeq, id: r.entryId, b: r.body });
 const handoffs = () => Object.fromEntries(Object.keys(db.agents).map(id => [id, HO.current(id)]).filter(([, h]) => h));
 
@@ -70,7 +78,7 @@ function events(req, res) {
   out('hello', { at: now() });
   const offs = [
     T.onRows((agentId, rows) => out('rows', { agentId, rows: rows.map(rowOut) })),
-    T.onLive(agentId => out('live', { agentId, running: T.isLive(agentId), handoff: HO.current(agentId) })),
+    T.onLive(agentId => out('live', { agentId, running: T.isLive(agentId), at: TH.here(agentId), handoff: HO.current(agentId) })),
     T.onRoster(agentId => out('roster', { agentId, agent: db.agents[agentId] ? agentOut(db.agents[agentId]) : null })),
     T.onStateChanged((agentId, families) => out('state', { agentId, families })),
     MEET.onChange(() => out('meeting', MEET.liveNews())),
@@ -107,28 +115,35 @@ const OPS = {
   'background-remove': async x => ({ items: (await import('./background.mjs')).remove(String(x.agentId || ''), String(x.id || '')) }),
   'skill-files': async x => ({ skills: (await import('./skills.mjs')).overview(String(x.agentId || '')) }),
   'skill-rollback': async x => (await import('./skills.mjs')).rollback(String(x.agentId || ''), String(x.id || '')),
-  followups: async x => ({ replies: await (await import('./followups.mjs')).forRow(String(x.agentId || ''), String(x.rowId || '')) }),
+  followups: async x => ({ replies: await (await import('./followups.mjs')).forRow(String(x.thread || x.agentId || ''), String(x.rowId || '')) }),
   grab: async () => { const { mascotPost } = await import('./mascotlink.mjs'); const r = await mascotPost('/grab', {}, { timeoutMs: 120_000 }).catch(() => null); if (!r) return { error: 'The notch app is not running.' }; return r.json(); },
   point: async () => { const { mascotPost } = await import('./mascotlink.mjs'); const r = await mascotPost('/pick', {}, { timeoutMs: 60_000 }).catch(() => null); if (!r) return { error: 'The notch app is not running.' }; return r.json(); },
-  send: x => call('BotService/SendUserMessage', { agentId: x.agentId, text: String(x.text || ''), messageId: x.messageId || crypto.randomUUID(), sentAtMs: now(),
+  send: x => call('BotService/SendUserMessage', { agentId: x.agentId, threadId: x.thread || '', text: String(x.text || ''), messageId: x.messageId || crypto.randomUUID(), sentAtMs: now(),
     attachmentPaths: (x.attachments || []).map(a => a.path), attachmentNames: (x.attachments || []).map(a => a.name), sendPage: x.taskId ? 1 : 0, taskId: x.taskId || '' }),
   retry: async x => {
-    const E = await import('./engine.mjs'), id = String(x.agentId || '');
-    if (!db.agents[id] || E.runningIds().includes(id)) return { error: 'It is already working' };
+    const E = await import('./engine.mjs'), id = String(x.agentId || ''), chat = String(x.thread || id);
+    if (!db.agents[id] || TH.botOf(chat) !== id || E.runningIds().includes(id)) return { error: 'It is already working' };
     const asked = [];
-    for (const r of T.back(id)) {
+    for (const r of T.back(chat)) {
       const b = r.body || r;
       if (b.kind === 'message' && b.role === 'user' && !b.fromAgent) asked.unshift(b.content);
       else if (asked.length && b.kind !== 'notice' && b.kind !== 'user-attachment') break;
     }
     if (!asked.length) return { error: 'There is nothing to try again' };
-    E.sendUserMessage(id, `[Brok system] Your last attempt stopped because of a technical error. The user pressed Try again. Carry on with what they asked, without repeating steps that already finished. If a later message changes an earlier one, follow the later one. What they asked:\n\n${asked.join('\n\n').slice(-8000)}`);
+    E.sendUserMessage(id, `[Brok system] Your last attempt stopped because of a technical error. The user pressed Try again. Carry on with what they asked, without repeating steps that already finished. If a later message changes an earlier one, follow the later one. What they asked:\n\n${asked.join('\n\n').slice(-8000)}`, undefined, { thread: chat });
     return { ok: true };
   },
   interrupt: x => call('BotService/InterruptAgentRun', { agentId: x.agentId }),
   'stop-step': async x => (await import('./engine.mjs')).stopStep(String(x.agentId || '')),
   'live': async x => (await import('./engine.mjs')).liveReading(String(x.agentId || '')),
-  fresh: x => call('BotService/StartFreshConversation', { agentId: x.agentId }),
+  fresh: x => call('BotService/StartFreshConversation', { agentId: x.agentId, threadId: x.thread || '' }),
+  // A Bot's threads: its main chat first, then pinned, then the most recently used. Archived ones are included, marked.
+  threads: x => ({ threads: chatsOf(db.agents[String(x.agentId || '')] ?? { kind: 2 }).threads }),
+  'thread-new': x => { const t = TH.create(String(x.agentId || ''), { title: x.title }); return t ? { thread: TH.outline(t) } : { error: 'A new chat cannot be started there' }; },
+  'thread-rename': onThread((t, x) => ({ thread: TH.outline(TH.rename(t.id, x.title)) })),
+  'thread-pin': onThread((t, x) => ({ thread: TH.outline(TH.pin(t.id, x.on !== false)) })),
+  'thread-archive': onThread((t, x) => ({ thread: TH.outline(TH.archive(t.id, x.on !== false)) })),
+  'thread-delete': onThread(async t => (await import('./engine.mjs')).waitingIn(t.bot).includes(t.id) || !TH.remove(t.id) ? { error: `${db.agents[t.bot]?.name || 'The Bot'} is working in this chat. Stop it first.` } : { ok: true }),
   approve: x => call('BotService/ResolveAutoReviewApproval', { requestId: x.requestId, groupRequestIds: [], resolution: Number(x.resolution) || 1 }),
   widget: x => call('BotService/RespondWidget', { agentId: x.agentId, entryId: x.entryId, value: String(x.value) }),
   'widget-dismiss': x => call('BotService/DismissWidget', { agentId: x.agentId, entryId: x.entryId }),

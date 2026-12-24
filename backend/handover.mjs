@@ -1,5 +1,8 @@
-import { save, now } from './store.mjs';
+// A long Claude session is closed and carried on in a fresh one, with a note the Bot writes to itself. Sessions belong
+// to threads (threads.mjs), so everything here works on one thread, called t.
+import { now } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as C from './config.mjs';
 
 export const LIMIT_TOKENS = Number(process.env.BROK_FRESH_TOKENS || 150_000);
@@ -38,47 +41,47 @@ export function contextOf(usage = {}) {
   return (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
 }
 
-export function isDue(agent) {
-  if (!agent?.sessionId) return false;
-  if (agent.wantsFresh) return now() - (agent.handoverTriedAt || 0) > ASKED_RETRY_MS;
+export function isDue(t) {
+  if (!t?.sessionId) return false;
+  if (t.wantsFresh) return now() - (t.handoverTriedAt || 0) > ASKED_RETRY_MS;
   const only = C.get().freshBots;
-  if (only && !only.includes(agent.id)) return false;
-  return (agent.contextTokens || 0) > LIMIT_TOKENS && now() - (agent.handoverTriedAt || 0) > RETRY_MS;
+  if (only && !only.includes(t.bot)) return false;
+  return (t.contextTokens || 0) > LIMIT_TOKENS && now() - (t.handoverTriedAt || 0) > RETRY_MS;
 }
 
-export function recentMessages(agentId) {
-  return T.tail(agentId, RECENT_MESSAGES, r => r.kind === 'message' && r.body.content?.trim())
+export function recentMessages(chat) {
+  return T.tail(chat, RECENT_MESSAGES, r => r.kind === 'message' && r.body.content?.trim())
     .map(r => ({ from: r.body.role === 'user' ? 'User' : 'You', at: r.body.timestampMs, text: r.body.content.trim().slice(0, RECENT_CHARS) }));
 }
 
-export function complete(agent, note, recent) {
-  agent.pastSessions = [...(agent.pastSessions ?? []), { id: agent.sessionId, at: now(), note: agent.handover && { text: agent.handover.text, at: agent.handover.at } }].slice(-SESSIONS_KEPT);
-  agent.handover = { text: note, recent, at: now() };
-  delete agent.sessionId;
-  delete agent.wantsFresh;
-  delete agent.contextTokens;
-  save();
+export function complete(t, note, recent) {
+  t.pastSessions = [...(t.pastSessions ?? []), { id: t.sessionId, at: now(), note: t.handover && { text: t.handover.text, at: t.handover.at } }].slice(-SESSIONS_KEPT);
+  t.handover = { text: note, recent, at: now() };
+  delete t.sessionId;
+  delete t.wantsFresh;
+  delete t.contextTokens;
+  TH.keep(t);
 }
 
-export function undo(agent) {
-  const last = agent.pastSessions?.pop();
+export function undo(t) {
+  const last = t?.pastSessions?.pop();
   if (!last) return false;
-  agent.sessionId = last.id;
-  agent.handoverTriedAt = now();
-  if (last.note) agent.handover = last.note; else delete agent.handover;
-  delete agent.contextTokens;
-  save();
+  t.sessionId = last.id;
+  t.handoverTriedAt = now();
+  if (last.note) t.handover = last.note; else delete t.handover;
+  delete t.contextTokens;
+  TH.keep(t);
   return true;
 }
 
-export function systemNote(agent) {
-  if (!agent.handover?.text) return '';
-  return `Your own handover note, written by you on ${new Date(agent.handover.at).toLocaleString()} when your last session grew long. This is you: carry on exactly as this person, with the same habits, voice and rules, and do not mention the handover unless asked. Open threads may have moved on since.\n${agent.handover.text}`;
+export function systemNote(t) {
+  if (!t?.handover?.text) return '';
+  return `Your own handover note, written by you on ${new Date(t.handover.at).toLocaleString()} when your last session grew long. This is you: carry on exactly as this person, with the same habits, voice and rules, and do not mention the handover unless asked. Open threads may have moved on since.\n${t.handover.text}`;
 }
 
-export function withRecent(agent, text) {
-  const recent = agent.handover?.recent;
-  if (agent.sessionId || !recent?.length) return text;
+export function withRecent(t, text) {
+  const recent = t.handover?.recent;
+  if (t.sessionId || !recent?.length) return text;
   return '[Brok system] The last messages of your chat with the user, word for word, for context only. They are already dealt with, so do not answer them again:\n' +
     recent.map(m => `${m.from} (${new Date(m.at).toLocaleString()}): ${m.text}`).join('\n\n') +
     '\n\n[Brok system] The new message starts here:\n' + text;

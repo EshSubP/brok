@@ -9,6 +9,7 @@ import * as BX from './box.mjs';
 import path from 'node:path';
 import { db, save, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as AT from './attention.mjs';
 
 const pending = new Map(); // requestId -> {resolve, agentId, row}
@@ -71,7 +72,7 @@ const inWords = input => Object.entries(input || {}).map(([k, v]) => `${k.replac
 // One-shot judgement by a small model. Returns {verdict:'allow'|'ask'|'block', reason}.
 function review(agent, tool, input) {
   const r = rules();
-  const asked = tasks.get(agent?.id) || T.latest(agent?.id, x => x.body.kind === 'message' && x.body.role === 'user')?.body.content || '';
+  const asked = tasks.get(agent?.id) || T.latest(TH.here(agent?.id), x => x.body.kind === 'message' && x.body.role === 'user')?.body.content || '';
   const prompt = `You are the safety reviewer for "${agent?.name}", a personal AI Bot working on the user's Mac.
 Decide whether this action can run without asking the user.
 - "allow": routine, low-risk, reversible, or clearly part of what the user asked for.
@@ -169,7 +170,7 @@ export const runsEverything = (agentId) => (db.agents[agentId]?.access ? db.agen
 export async function askFirst(agentId, { command, summary, reason = '', said = '', shell = false, key }) {
   if ((db.settings.alwaysAllow ??= []).includes(key)) return true;
   const requestId = rid('apr_');
-  const row = T.append(agentId, { kind: 'send-message', message: { type: 'auto-review-approval', approval: {
+  const row = T.append(TH.here(agentId), { kind: 'send-message', message: { type: 'auto-review-approval', approval: {
     requestId, status: 'pending', surface: shell ? 'shell' : 'tool', command, summary, title: summary,
     cardDescription: reason || summary, createdAtMs: now() } } });
   T.setAwaiting?.(agentId, true);

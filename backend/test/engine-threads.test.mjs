@@ -1,0 +1,189 @@
+// Threads end to end: a real backend on a data folder and a home of its own, with a stand-in for the claude CLI
+// (fake-claude.mjs). Each test boots its own backend, so the tests do not share Bots.
+import { DATA } from './setup.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const backend = path.resolve(import.meta.dirname, '..');
+const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(look, what, ms = 10_000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) { const v = await look(); if (v) return v; }
+  assert.fail(`timed out waiting for ${what}`);
+}
+let n = 0;
+// Boot a backend. home may be one used before, to start again on the same data. Bots run on the Claude plan, as they
+// do for a user with Claude Code installed, unless config says otherwise.
+async function boot(t, { home = path.join(DATA, `home-${++n}`), config = { agentMode: 'claude' } } = {}) {
+  fs.mkdirSync(path.join(home, 'data'), { recursive: true });
+  if (!fs.existsSync(path.join(home, 'data/config.json'))) fs.writeFileSync(path.join(home, 'data/config.json'), JSON.stringify(config));
+  const claude = path.join(home, 'claude'), log = path.join(home, 'claude.log'), port = await freePort(), hook = await freePort();
+  fs.writeFileSync(claude, `#!/bin/sh\nexec "${process.execPath}" "${path.join(backend, 'test/fake-claude.mjs')}" "$@"\n`, { mode: 0o755 });
+  const child = spawn(process.execPath, ['--no-warnings', 'server.mjs'], { cwd: backend, stdio: 'ignore',
+    env: { ...process.env, HOME: home, BROK_DATA: path.join(home, 'data'), BROK_KEYS_FILE: path.join(home, 'keys.json'), BROK_CLAUDE: claude, FAKE_CLAUDE_LOG: log,
+      BROK_PORT: String(port), BROK_HOOK_PORT: String(hook), BROK_LOG: path.join(home, 'calls.log') } });
+  const stop = () => new Promise(res => { if (child.exitCode !== null || child.signalCode !== null) return res(); child.once('exit', res); child.kill(); });
+  t.after(stop);
+  const url = p => `http://127.0.0.1:${port}/brok/app/${p}`, get = p => fetch(url(p), { signal: AbortSignal.timeout(5000) }).then(r => r.json());
+  const api = (op, body = {}) => fetch(url(op), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) }).then(r => r.json());
+  const state = await until(() => get('state').catch(() => null), 'the backend to start'), bot = state.main;
+  const rows = async chat => (await get(`rows?agent=${encodeURIComponent(chat)}&limit=400`)).rows.map(r => r.b);
+  const said = async chat => (await rows(chat)).filter(b => b.kind === 'message').map(b => `${b.role === 'user' ? 'user' : 'bot'}: ${b.content}`);
+  const me = async () => (await get('state')).agents.find(a => a.id === bot);
+  // Send a message and wait for the answer to it.
+  const ask = async (text, thread) => { await api('send', { agentId: bot, text, thread }); await until(async () => (await said(thread || bot)).includes(`bot: echo: ${text}`), `an answer to "${text}"`); };
+  const idle = () => until(async () => !(await get('state')).live.length, 'the Bot to finish');
+  const runs = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
+  return { home, bot, api, rows, said, me, ask, idle, runs, stop };
+}
+
+test('each thread has its own messages and its own model session', async t => {
+  const b = await boot(t);
+  await b.ask('hello main');
+  const { thread } = await b.api('thread-new', { agentId: b.bot });
+  await b.ask('plan the trip', thread.id);
+  await b.ask('second in thread', thread.id);
+  await b.ask('back in main');
+  await b.idle();
+  assert.deepEqual(await b.said(b.bot), ['user: hello main', 'bot: echo: hello main', 'user: back in main', 'bot: echo: back in main']);
+  assert.deepEqual(await b.said(thread.id), ['user: plan the trip', 'bot: echo: plan the trip', 'user: second in thread', 'bot: echo: second in thread']);
+  const [main1, th1, th2, main2] = b.runs();
+  assert.deepEqual([main1.resumed, th1.resumed, th2.resumed, main2.resumed], [false, false, true, true]);
+  assert.equal(th2.session, th1.session);
+  assert.equal(main2.session, main1.session);
+  assert.notEqual(th1.session, main1.session);
+  const me = await b.me();
+  assert.deepEqual(me.threads.map(x => [x.kind, x.title]), [['main', ''], ['chat', 'plan the trip']]);
+  assert.equal(me.at, b.bot);
+});
+
+test('a Bot works in one thread at a time, and a message for another thread waits its turn', async t => {
+  const b = await boot(t);
+  const { thread } = await b.api('thread-new', { agentId: b.bot, title: 'side' });
+  await b.api('send', { agentId: b.bot, text: 'slow job in main' });
+  await until(async () => (await b.me()).at === b.bot && (await b.runs()).length === 1, 'the main turn to start');
+  await b.api('send', { agentId: b.bot, text: 'quick one in the thread', thread: thread.id });
+  await sleep(200);
+  assert.equal(b.runs().length, 1);
+  assert.deepEqual(await b.said(thread.id), ['user: quick one in the thread']);
+  await until(async () => (await b.said(thread.id)).length === 2, 'the thread turn to run');
+  assert.ok((await b.said(b.bot)).includes('bot: echo: slow job in main'));
+  await b.idle();
+  const all = [...await b.rows(b.bot), ...await b.rows(thread.id)].filter(r => r.kind === 'message' && r.role === 'assistant').sort((x, y) => x.seq - y.seq);
+  assert.deepEqual(all.map(r => r.content), ['echo: slow job in main', 'echo: quick one in the thread']);
+  assert.deepEqual(b.runs().map(r => r.resumed), [false, false]);
+});
+
+test('while a turn runs in a thread, the Bot is shown there, and a second message for that thread joins the turn', async t => {
+  const b = await boot(t);
+  const { thread } = await b.api('thread-new', { agentId: b.bot, title: 'side' });
+  await b.api('send', { agentId: b.bot, text: 'slow job in the thread', thread: thread.id });
+  await until(async () => (await b.me()).at === thread.id && b.runs().length === 1, 'the thread turn to start');
+  await b.api('send', { agentId: b.bot, text: 'one more thing', thread: thread.id });
+  await until(async () => (await b.said(thread.id)).some(s => s.startsWith('bot: echo: one more thing')), 'the steering message to be answered');
+  await b.idle();
+  assert.equal(b.runs().length, 1);
+  assert.equal((await b.me()).at, b.bot);
+  assert.deepEqual(await b.said(b.bot), []);
+});
+
+// On the Claude plan a fresh start goes through a hand-over note. Anywhere else the session is simply dropped.
+for (const [where, config, marks] of [['on the Claude plan', { agentMode: 'claude' }, [/saving its notes/, /lighter session/]], ['on other models', { agentMode: 'api' }, [/Fresh start/]]])
+test(`a fresh start in a thread keeps its messages, starts a new session there, and leaves the main chat alone (${where})`, async t => {
+  const b = await boot(t, { config });
+  await b.ask('hello main');
+  const { thread } = await b.api('thread-new', { agentId: b.bot });
+  await b.ask('first', thread.id);
+  await b.idle();
+  await b.api('fresh', { agentId: b.bot, thread: thread.id });
+  await until(async () => { const notes = (await b.rows(thread.id)).filter(r => r.kind === 'notice').map(r => r.text); return marks.every(m => notes.some(x => m.test(x))); }, 'the fresh start to be marked in the thread');
+  await b.idle();
+  await b.ask('after the fresh start', thread.id);
+  await b.ask('main again');
+  await b.idle();
+  const texts = (await b.rows(thread.id)).map(r => r.content ?? r.text);
+  assert.deepEqual(texts.filter(x => !/saving its notes|Fresh start|saved its habits/.test(x)), ['first', 'echo: first', 'after the fresh start', 'echo: after the fresh start']);
+  assert.equal((await b.rows(b.bot)).some(r => r.kind === 'notice'), false);
+  const runs = b.runs(), first = runs[1], after = runs.at(-2), main = runs.at(-1);
+  assert.equal(after.resumed, false);
+  assert.notEqual(after.session, first.session);
+  assert.equal(/Your own handover note/.test(after.system), config.agentMode === 'claude');
+  assert.deepEqual([main.resumed, main.session], [true, runs[0].session]);
+});
+
+test('a long session is handed over in its own thread only', async t => {
+  const b = await boot(t);
+  await b.ask('hello main');
+  const { thread } = await b.api('thread-new', { agentId: b.bot });
+  await b.ask('a big job', thread.id);
+  await until(async () => (await b.rows(thread.id)).some(r => r.kind === 'notice' && /lighter session/.test(r.text)), 'the hand-over to finish');
+  await b.idle();
+  await b.ask('carry on', thread.id);
+  await b.ask('main again');
+  await b.idle();
+  assert.deepEqual(await b.said(thread.id), ['user: a big job', 'bot: echo: a big job', 'user: carry on', 'bot: echo: carry on']);
+  assert.equal((await b.rows(b.bot)).some(r => r.kind === 'notice'), false);
+  const runs = b.runs(), [main1, big, handover, carry, main2] = runs;
+  assert.equal(runs.length, 5);
+  assert.deepEqual([handover.resumed, handover.session], [true, big.session]);
+  assert.equal(carry.resumed, false);
+  assert.match(carry.system, /Your own handover note/);
+  assert.doesNotMatch(main2.system, /Your own handover note/);
+  assert.deepEqual([main2.resumed, main2.session], [true, main1.session]);
+});
+
+test('threads, their messages and their sessions are still there after a restart', async t => {
+  const b = await boot(t);
+  await b.ask('hello main');
+  const { thread } = await b.api('thread-new', { agentId: b.bot });
+  await b.ask('remember me', thread.id);
+  await b.api('thread-pin', { thread: thread.id });
+  await b.idle(); await b.stop();
+  const again = await boot(t, { home: b.home });
+  assert.equal(again.bot, b.bot);
+  assert.deepEqual((await again.me()).threads.map(x => [x.id, x.title, x.pinned]), [[b.bot, '', false], [thread.id, 'remember me', true]]);
+  assert.deepEqual(await again.said(thread.id), ['user: remember me', 'bot: echo: remember me']);
+  await again.ask('still you?', thread.id);
+  await again.idle();
+  const runs = again.runs();
+  assert.deepEqual([runs.at(-1).resumed, runs.at(-1).session], [true, runs[1].session]);
+});
+
+test('threads can be renamed, pinned, archived and deleted, and the main chat cannot', async t => {
+  const b = await boot(t);
+  const { thread } = await b.api('thread-new', { agentId: b.bot, title: 'first name' });
+  await b.ask('keep this', thread.id);
+  await b.idle();
+  assert.equal((await b.api('thread-rename', { thread: thread.id, title: 'second name' })).thread.title, 'second name');
+  assert.equal((await b.api('thread-pin', { thread: thread.id })).thread.pinned, true);
+  assert.ok((await b.api('thread-archive', { thread: thread.id })).thread.archivedAt > 0);
+  assert.equal((await b.api('thread-archive', { thread: thread.id, on: false })).thread.archivedAt, 0);
+  for (const op of ['thread-rename', 'thread-pin', 'thread-archive', 'thread-delete']) assert.ok((await b.api(op, { thread: b.bot, title: 'x' })).error, op);
+  assert.deepEqual(await b.api('thread-delete', { thread: thread.id }), { ok: true });
+  assert.deepEqual((await b.api('threads', { agentId: b.bot })).threads.map(x => x.id), [b.bot]);
+  assert.deepEqual(await b.rows(thread.id), []);
+  assert.equal((await b.api('send', { agentId: b.bot, text: 'into the void', thread: thread.id })).dispatched, false);
+  assert.ok((await b.api('thread-new', { agentId: 'no-such-bot' })).error);
+});
+
+test('a store from before threads carries on: its chat is the main chat and its session is resumed', async t => {
+  const home = path.join(DATA, `home-${++n}`), bot = 'bot_before';
+  fs.mkdirSync(path.join(home, 'data'), { recursive: true });
+  const row = (seq, role, content) => ({ seq, updatedSeq: seq, entryId: `e_${seq}`, kind: 'message', body: { id: `e_${seq}`, timestampMs: 1000 + seq, kind: 'message', role, content } });
+  fs.writeFileSync(path.join(home, 'data/brok-db.json'), JSON.stringify({ settings: { mainAgentId: bot },
+    agents: { [bot]: { id: bot, name: 'Brok', purpose: 'Your main Bot', createdAtMs: 1000, sessionId: 'session-from-before', contextTokens: 1200, lane: 'claude', laneSeen: { claude: 1 } } },
+    transcripts: { [bot]: [row(1, 'user', 'an old question'), row(2, 'assistant', 'an old answer')] } }));
+  const b = await boot(t, { home });
+  assert.equal(b.bot, bot);
+  assert.deepEqual(await b.said(bot), ['user: an old question', 'bot: an old answer']);
+  await b.ask('and a new one');
+  await b.idle();
+  assert.deepEqual(b.runs().map(r => [r.resumed, r.session]), [[true, 'session-from-before']]);
+  await until(() => !('sessionId' in JSON.parse(fs.readFileSync(path.join(home, 'data/brok-db.json'), 'utf8')).agents[bot]), 'the session to leave the old store');
+  const store = JSON.parse(fs.readFileSync(path.join(home, 'data/brok-db.json'), 'utf8'));
+  assert.deepEqual([store.transcripts, store.agents[bot].name, 'lane' in store.agents[bot]], [{}, 'Brok', false]);
+});

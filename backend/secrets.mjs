@@ -5,6 +5,7 @@ import path from 'node:path';
 import { WORK } from './skills.mjs';
 import { db, rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as AT from './attention.mjs';
 
 const file = agentId => path.join(WORK, agentId, '.secrets.env');
@@ -23,7 +24,7 @@ function store(agentId, name, value) {
 }
 export function request(agentId, { name, label, help }) {
   if (!validName(name)) throw new Error('Secret name must look like MY_API_KEY');
-  const row = T.append(agentId, { id: rid('sec_'), kind: 'send-message', message: { type: 'secret-request',
+  const row = T.append(TH.here(agentId), { id: rid('sec_'), kind: 'send-message', message: { type: 'secret-request',
     secretRequest: { label: label || name, ...(help ? { description: help } : {}), target: { kind: 'bot-secret', name, varName: name } } } });
   const nm = db.agents[agentId]?.name || 'Brok';
   AT.addPending({ id: row.entryId, botId: agentId, botName: nm, kind: 'secret', summary: label || name });

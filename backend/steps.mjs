@@ -1,4 +1,5 @@
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 
 export const TOOLS = [
   { name: 'recall_steps', description: 'List the exact steps (tools used, with their inputs and whether they worked) from your recent work, so you can turn a job you just did into a skill with save_skill and repeat it reliably next time. Use it when the user says "save how you did that", "remember these steps" or "do it the same way every time".',
@@ -7,7 +8,7 @@ export const TOOLS = [
       const n = Math.max(1, Math.min(10, Number(x.turns) || 1)), isAsk = b => b.kind === 'message' && b.role === 'user';
       // Walk back from the end to the start of the nth most recent task. A task at the very end, with no step yet, does not count.
       const seen = []; let asks = 0, need = n, cut = -1;
-      for (const { body } of T.back(a)) {
+      for (const { body } of T.back(TH.here(a))) {
         if (!seen.length && isAsk(body)) need++;
         seen.push(body);
         if (isAsk(body)) { cut = seen.length; if (++asks >= need) break; }

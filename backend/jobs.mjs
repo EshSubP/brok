@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, save, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as AT from './attention.mjs';
 import * as BR from './brain.mjs';
 import * as CTL from './control.mjs';
@@ -261,7 +262,7 @@ function pendingFor(agentId, list, takeover) {
   if (!p) return null;
   if (p.kind === 'approval') return { kind: 'approval', pid: p.id, ask: p.said || p.summary || 'I need your okay before I go on.', opts: [{ t: 'Allow', act: 'approve', v: 1, main: true }, { t: 'Always allow', act: 'approve', v: 3 }, { t: 'Don’t allow', act: 'approve', v: 2 }] };
   if (p.kind === 'question') {
-    const w = T.find(agentId, p.id)?.body.message?.widget || {};
+    const w = TH.find(agentId, p.id)?.body.message?.widget || {};
     return { kind: 'question', pid: p.id, ask: w.prompt || p.summary, opts: w.multiSelect ? [{ t: 'Pick several in the chat', act: 'chat' }] : (w.options || []).slice(0, 6).map(o => ({ t: o.label, d: o.description || '', act: 'widget', v: o.label })) };
   }
   return { kind: p.kind, pid: p.id, ask: p.summary || 'I need something from you.', opts: [{ t: CHATTY[p.kind] || 'Open chat', act: 'chat', main: true }] };

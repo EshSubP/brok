@@ -103,8 +103,8 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/notch') return json((await import('./notch.mjs')).state());
     if (p === '/brok/pending') return json({ pending: [...(await import('./attention.mjs')).listPending(), ...(await import('./memory.mjs')).pendingItems()] });
     if (!isPost) return json({ error: 'POST json only' }, 405);
-    if (p === '/brok/fresh') return json({ started: (await import('./engine.mjs')).startHandover(input.id) });
-    if (p === '/brok/fresh/undo') { const { db } = await import('./store.mjs'); const a = db.agents[input.id]; return json({ ok: !!a && !(await import('./engine.mjs')).runningIds().includes(input.id) && (await import('./handover.mjs')).undo(a) }); }
+    if (p === '/brok/fresh') return json({ started: (await import('./engine.mjs')).startHandover(input.id, input.thread || input.id) });
+    if (p === '/brok/fresh/undo') { const t = (await import('./threads.mjs')).get(input.thread || input.id); return json({ ok: t?.bot === input.id && !(await import('./engine.mjs')).runningIds().includes(input.id) && (await import('./handover.mjs')).undo(t) }); }
     if (p === '/brok/routines/schedule') { const r = (await import('./routines.mjs')).update(input.id, { schedule: String(input.schedule || '') || undefined }); return json({ schedule: r.schedule, when: r.triggerDescription }); }
     if (p === '/brok/command') return json(await (await import('./polish.mjs')).command(input).catch(() => ({ text: null })));
     if (p === '/brok/dictation-language') { const SI = await import('./speakin.mjs'); return json('pick' in input ? SI.pick(input.pick) : SI.hear(input)); }

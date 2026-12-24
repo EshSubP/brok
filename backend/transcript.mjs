@@ -1,4 +1,4 @@
-// Per-chat transcript: rows {seq, updatedSeq, entryId, kind, body(JSON)}.
+// Per-chat transcript: rows {seq, updatedSeq, chat, entryId, kind, body(JSON)}.
 // Rows are appended (new seq) or updated in place (same seq, new updatedSeq). Watchers get every change.
 // Every other module reads and writes transcripts through this file. The rows are kept in the chat database (chatdb.mjs).
 import { EventEmitter } from 'node:events';
@@ -18,27 +18,28 @@ const END = Number.MAX_SAFE_INTEGER;
 const held = new Map();
 const letGo = new FinalizationRegistry(seq => { if (!held.get(seq)?.deref()) held.delete(seq); });
 function hold(row) { held.set(row.seq, new WeakRef(row)); letGo.register(row, row.seq); return row; }
-const rowOf = r => held.get(r.seq)?.deref() ?? hold({ seq: r.seq, updatedSeq: r.updated_seq, entryId: r.entry_id, kind: r.kind, body: JSON.parse(r.body) });
+const rowOf = r => held.get(r.seq)?.deref() ?? hold({ seq: r.seq, updatedSeq: r.updated_seq, chat: r.chat, entryId: r.entry_id, kind: r.kind, body: JSON.parse(r.body) });
 const read = (where, ...args) => C.all(`SELECT ${COLS} FROM rows WHERE ${where}`, ...args).map(rowOf);
 
 // Numbers only rise, also across a restart after the newest rows were dropped: a watcher asks for what changed after
 // the last number it saw.
 let globalSeq = Math.max(C.get('SELECT MAX(updated_seq) AS n FROM rows').n ?? 0, C.mark('seq'));
-const put = (chat, row) => C.run(`INSERT INTO rows (${COLS}, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  row.seq, row.updatedSeq, String(chat), String(row.entryId), String(row.kind ?? ''), JSON.stringify(row.body), Number(row.body.timestampMs) || 0);
+const put = row => C.run(`INSERT INTO rows (${COLS}, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  row.seq, row.updatedSeq, row.chat, String(row.entryId), String(row.kind ?? ''), JSON.stringify(row.body), Number(row.body.timestampMs) || 0);
 
 // ---- writing ----------------------------------------------------------------
 export function append(id, body) {
   const seq = ++globalSeq;
   const entry = { id: body.id ?? rid('e_'), timestampMs: now(), ...body };
-  const row = hold({ seq, updatedSeq: seq, entryId: entry.id, kind: entry.kind, body: entry });
-  put(id, row); bus.emit('rows', id, [row]);
+  const row = hold({ seq, updatedSeq: seq, chat: String(id), entryId: entry.id, kind: entry.kind, body: entry });
+  put(row); bus.emit('rows', row.chat, [row]);
   return row;
 }
+// A row knows its chat, so watchers hear the change under the chat the row is in, whatever id the caller holds.
 export function update(id, row, patch) {
   row.body = { ...row.body, ...patch }; row.updatedSeq = ++globalSeq;
   C.run('UPDATE rows SET updated_seq = ?, body = ?, at = ? WHERE seq = ?', row.updatedSeq, JSON.stringify(row.body), Number(row.body.timestampMs) || 0, row.seq);
-  bus.emit('rows', id, [row]);
+  bus.emit('rows', row.chat ?? id, [row]);
   return row;
 }
 export function drop(id) { C.tx(() => { C.run('DELETE FROM rows WHERE chat = ?', id); C.setMark('seq', globalSeq); }); }
@@ -75,6 +76,7 @@ export function tail(id, n, pick) {
 export const latest = (id, pick) => tail(id, 1, pick)[0] || null;
 
 // ---- reading across chats ---------------------------------------------------
+export const entry = entryId => read('entry_id = ? LIMIT 1', entryId)[0] || null;
 export const ids = () => C.all('SELECT DISTINCT chat FROM rows').map(r => r.chat);
 // Every card of one type (an approval, an app's question), as [chat, row]. The caller may update rows as it goes.
 export function* cards(type) {
@@ -89,10 +91,11 @@ export function* cards(type) {
 export const after = (ms, kind) => read('kind = ? AND at > ? ORDER BY at, seq', kind, ms);
 const SAID = `CASE WHEN kind = 'message' THEN body ->> '$.content' WHEN type = 'text' THEN body ->> '$.message.content' END`;
 // Messages holding the words, newest first: { id, row, text, at } where at is where the words start in text.
-export function search(words, { id, limit = 50 } = {}) {
+// chats limits the search to those chats; without it every chat is searched.
+export function search(words, { chats, limit = 50 } = {}) {
   const q = String(words || '').trim().toLowerCase(), hits = [];
-  if (!q) return hits;
-  const where = `${id ? 'chat = ? AND ' : ''}seq > ? AND kind IN ('message', 'send-message')`, args = id ? [id] : [];
+  if (!q || chats?.length === 0) return hits;
+  const where = `${chats ? `chat IN (${chats.map(() => '?').join(', ')}) AND ` : ''}seq > ? AND kind IN ('message', 'send-message')`, args = chats ?? [];
   for (let from = 0; ;) {
     const page = C.all(`SELECT seq, chat, at AS time, ${SAID} AS text FROM rows WHERE ${where} ORDER BY seq LIMIT 2000`, ...args, from);
     for (const r of page) { const at = typeof r.text === 'string' ? r.text.toLowerCase().indexOf(q) : -1; if (at >= 0) hits.push({ ...r, at }); }
@@ -120,7 +123,7 @@ export function adopt(chats) {
     for (const [chat, r] of rows) {
       const seq = keep ? r.seq : ++top, updatedSeq = keep ? r.updatedSeq : seq;
       if (updatedSeq > top) top = updatedSeq;
-      put(chat, { ...r, seq, updatedSeq });
+      put({ ...r, chat, seq, updatedSeq });
     }
   });
   globalSeq = top;
