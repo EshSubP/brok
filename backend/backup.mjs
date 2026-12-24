@@ -9,7 +9,7 @@ import * as KS from './keystore.mjs';
 
 const HOME = os.homedir();
 const APP = path.relative(HOME, P.DATA);
-const DIR = path.join(HOME, 'Brok/Backups');
+const DIR = process.env.BROK_DATA ? path.join(P.DATA, 'Backups') : path.join(HOME, 'Brok/Backups');
 const MAGIC = Buffer.from('BROKBAK1');
 const KEEP = 7;
 const DAY = 24 * 60 * 60_000;
