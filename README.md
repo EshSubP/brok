@@ -19,7 +19,7 @@ You need an Apple silicon Mac or a Linux computer.
 1. **Pick a brain.** Setup asks how your Bots should think. The easiest is Claude Code signed in with your own Claude subscription. You can also paste an API key instead (see Brain below).
 2. **Voice (optional).** To talk to Brok, hear replies and dictate, paste a [Deepgram](https://deepgram.com) key in setup's Voice section.
 3. **Permissions (Mac).** Open Settings, Permissions and allow what you want to use: Microphone for voice, Accessibility for dictation and for Brok using your Mac, Screen Recording so Brok can see your screen. Calendars, Reminders, Contacts and Full Disk Access are optional.
-4. **Bot computers (optional).** Install [Docker](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Podman](https://podman.io) to give each Bot its own computer with a browser.
+4. **Bot computers (optional).** Install [Docker](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Podman](https://podman.io) to give each Bot its own computer with a browser. Without one, turn on "Give Bots a browser on this computer" in Settings and each Bot gets a Chrome of its own, out of sight. Either way the browser is driven by [agent-browser](https://github.com/vercel-labs/agent-browser), which Brok downloads once.
 5. **Say hello.** Click the notch and talk to Brok, or open the window and type. Brok is the manager: tell it what you need and it does it, hands it to one of your Bots, or hires a new one.
 
 ### Controls on a Mac

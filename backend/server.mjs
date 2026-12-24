@@ -48,7 +48,7 @@ async function brokRoute(req, res, p, body) {
   try {
     if (p === '/brok/app' || p.startsWith('/brok/app/') || (p !== '/brok/dropdown.js' && /^\/brok\/[a-z]+\.(js|css)$/.test(p))) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
     if (p === '/brok/apps/back' && req.method === 'GET') { const r = await (await import('./apps.mjs')).landing(new URL(req.url, 'http://x').searchParams); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'" }); return res.end(fs.readFileSync(new URL('./appback.html', import.meta.url), 'utf8').replace('%STATE%', r.ok ? 'yes' : 'no').replaceAll('%TITLE%', plainText(r.title)).replace('%TEXT%', plainText(r.text))); }
-    if (p === '/brok/status') return json({ ...C.status(), box: await (await import('./box.mjs')).info() });
+    if (p === '/brok/status') return json({ ...C.status(), box: await (await import('./box.mjs')).info(), browser: (await import('./hostbrowser.mjs')).status() });
     if (p === '/brok/setup') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./setup.html', import.meta.url))); }
     if (p === '/brok/dropdown.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./dropdown.js', import.meta.url))); }
     if (p === '/brok/font.woff2') { const f = path.join(path.dirname(PROTO), '../renderer/assets/X-VF-C7NyO54W.woff2'); res.writeHead(fs.existsSync(f) ? 200 : 404, { 'content-type': 'font/woff2' }); return fs.existsSync(f) ? fs.createReadStream(f).pipe(res) : res.end(); }
@@ -203,11 +203,12 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/speak-warm') { (await import('./deepgram.mjs')).warm(); return json({ ok: true }); }
     if (p === '/brok/voice-check') return json(await (await import('./deepgram.mjs')).check(input.key || C.get().deepgramKey));
     if (p === '/brok/config') {
-      const allowed = ['agentMode', 'maxParallel', 'archiveIdleDays', 'setupDone', 'apiProvider', 'apiBaseUrl', 'apiModel', 'apiKey', 'deepgramKey', 'deepgramVoice', 'deepgramSpeed', 'boxes', 'useChrome', 'macSpeed'];
+      const allowed = ['agentMode', 'maxParallel', 'archiveIdleDays', 'setupDone', 'apiProvider', 'apiBaseUrl', 'apiModel', 'apiKey', 'deepgramKey', 'deepgramVoice', 'deepgramSpeed', 'boxes', 'useChrome', 'hostBrowser', 'macSpeed'];
       C.set(Object.fromEntries(Object.entries(input).filter(([k, v]) => allowed.includes(k) && v !== '' && v != null)));
       if (input.useChrome === false) C.set({ useChrome: false });
       if (typeof input.macRules === 'string') C.set({ macRules: input.macRules.trim().slice(0, 2000) });
       if ('boxes' in input) (await import('./box.mjs')).available.reset?.();
+      if (input.hostBrowser === true) (await import('./agentbrowser.mjs')).install();
       return json(C.status());
     }
     json({ error: 'not found' }, 404);
