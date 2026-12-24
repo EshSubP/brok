@@ -17,11 +17,13 @@
     return id => all && sum[id] ? (sum[id] / all < .01 ? 'under 1% of usage' : `${Math.round(sum[id] / all * 100)}% of usage`) : '';
   };
   const pill = (id, b, none) => `<button type="button" class="mp${pick.sw === id ? ' sw' : ''}" data-do="pick" data-v="${id}" aria-haspopup="dialog" aria-expanded="${pick.id === id}"><span class="lb">${b ? `${img(mark(b))}<span class="el">${esc(b.name)} <span class="dim">${esc(b.where)}</span></span>` : `<span>${none}</span>`}</span>${ICONS.chev()}</button>`;
-  const RAIL = () => [['plan', 'Claude plan', D.week?.weekly ? `${100 - D.week.weekly.percent}% left this week` : 'Included in your plan'], ['key', 'API keys', 'Pay for what you use'], ['local', 'This computer', 'Free and private'], ...(D.models.server.url ? [['server', 'Your server', 'Its own models']] : []), ...(D.models.codex?.installed ? [['codex', 'Codex', D.models.codex.signedIn ? D.models.codex.how || 'Signed in' : 'Not signed in']] : [])];
+  const RAIL = () => [['plan', 'Claude plan', D.week?.weekly ? `${100 - D.week.weekly.percent}% left this week` : 'Included in your plan'], ['key', 'API keys', 'Pay for what you use'], ['local', 'This computer', 'Free and private'], ...(D.models.server.url ? [['server', 'Your server', 'Its own models']] : []), ...(D.models.codex?.installed ? [['codex', 'Codex', D.models.codex.signedIn ? D.models.codex.how || 'Signed in' : 'Not signed in']] : []),
+    ...Object.entries(D.models.clis || {}).filter(([, c]) => c.installed).map(([id, c]) => [`acp:${id}`, c.name, 'Its own models'])];
   const current = () => pick.id === 'routines' ? D.models.routines : D.models.bots.find(b => b.id === pick.id)?.brain;
   function choices() {
     const M = D.models, names = Object.entries(M.names), isMain = M.bots.find(b => b.id === pick.id)?.main;
     if (pick.rail === 'plan') return M.claude ? names.map(([m, t]) => ({ b: { via: 'plan', model: m }, name: t, note: MODEL_NOTE[m], src: G.Claude })) : [{ off: 1, name: 'Claude Code is not installed', note: 'Install it to use a Claude plan', src: G.Claude }];
+    if (pick.rail.startsWith('acp:')) { const id = pick.rail.slice(4); return [{ b: { via: 'acp', provider: id, model: '' }, name: 'Its usual model', note: `The one ${M.clis[id].name} itself is set to use`, src: G.Ollama }, ...M.clis[id].models.map(m => ({ b: { via: 'acp', provider: id, model: m.id }, name: m.name, note: m.note, src: family(m.id) }))]; }
     if (pick.rail === 'codex') return !M.codex.signedIn ? [{ off: 1, name: 'Codex is not signed in', note: 'Run codex login in a terminal, then come back', src: G.OpenAI }]
       : [{ b: { via: 'codex', model: '' }, name: 'Its usual model', note: 'The one Codex itself is set to use', src: G.OpenAI }, ...M.codex.models.map(m => ({ b: { via: 'codex', model: m.id }, name: m.name, note: m.note, src: G.OpenAI }))];
     if (pick.rail === 'server') return M.server.models.map(m => ({ b: { via: 'server', model: m }, name: m, note: 'On your server', src: G['LM Studio'] }));
@@ -34,7 +36,7 @@
     return M.keys.flatMap(k => k.id === 'anthropic' ? names.map(([m, t]) => ({ b: { via: 'key', provider: 'anthropic', model: m }, name: t, note: 'Anthropic', src: G.Anthropic }))
       : [{ svc: k.id, name: k.name, note: isMain ? 'Choose any model on your key' : 'Files, commands and web. No browser of its own', src: G[SERVICE[k.id]] }]);
   }
-  const chosen = b => { const c = current(); return c && b && c.via === b.via && (c.model === b.model || (b.via !== 'codex' && c.model.includes(b.model))) && (c.provider || '') === (b.provider || ''); };
+  const chosen = b => { const c = current(); return c && b && c.via === b.via && (c.model === b.model || (b.via !== 'codex' && b.via !== 'acp' && c.model.includes(b.model))) && (c.provider || '') === (b.provider || ''); };
   function picker() {
     const rail = RAIL(), at = Math.max(0, rail.findIndex(r => r[0] === pick.rail)), list = choices();
     const top = pick.svc ? `<div class="back"><button type="button" class="lnk" data-do="svcBack">${esc(SERVICE[pick.svc])}</button><input class="fld" id="svcq" placeholder="Find a model" aria-label="Find a model" data-in="svcFind" value="${esc(pick.q)}"></div>` : '';
@@ -47,7 +49,7 @@
     if (pick.id === id) return shut();
     opener = el;
     const c = id === 'routines' ? D.models.routines : D.models.bots.find(b => b.id === id)?.brain;
-    Object.assign(pick, { id, rail: c?.via || 'plan', svc: '', list: null, q: '' });
+    Object.assign(pick, { id, rail: c?.via === 'acp' ? `acp:${c.provider}` : c?.via || 'plan', svc: '', list: null, q: '' });
     const box = el.closest('.rows'); pick.y = el.closest('.rw').offsetTop + PICK_ROW - 5; pick.box = box.dataset.k;
     draw();
     setTimeout(() => { const p = document.querySelector('.bset .pick.open'); p?.scrollIntoView({ block: 'nearest', behavior: Kit.calm() ? 'auto' : 'smooth' }); p?.querySelector('.op1:not(:disabled)')?.focus({ preventScroll: true }); }, 60);

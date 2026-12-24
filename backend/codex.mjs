@@ -27,7 +27,7 @@ export async function status(fresh = false) {
 
 // Files a Bot may never read, as a Codex permission profile. Reads are open elsewhere, writes stay in the Bot's own folder.
 const HOME = os.homedir();
-function hidden(extra = []) {
+export function hidden(extra = []) {
   const data = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc', 'apps.enc', 'claude-accounts', 'claude-local', 'day', 'meetings', 'meeting-audio'].map(f => path.join(P.DATA, f));
   let logins = []; try { logins = fs.readdirSync(HOME).filter(n => /^\.claude(-[\w.-]+)?$/.test(n)).map(n => path.join(HOME, n, '.credentials.json')); } catch {}
   const own = ['.codex/auth.json', '.ssh', '.aws/credentials', '.netrc', '.git-credentials', '.config/gh/hosts.yml', 'Library/Keychains'].map(f => path.join(HOME, f));

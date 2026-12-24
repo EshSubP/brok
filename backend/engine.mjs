@@ -36,6 +36,7 @@ import * as APPS from './apps.mjs';
 import * as BM from './models.mjs';
 import * as J from './jobs.mjs';
 import * as CX from './codex.mjs';
+import * as AX from './acp.mjs';
 
 import { WORK } from './skills.mjs';
 // Bundled browser tool, run with Brok's own Node (the background service has no node/npx on PATH).
@@ -306,7 +307,7 @@ function runTurn(agentId, text, done = [], fresh = false, tid = null) {
     if (brain.standIn) sayStandIn(agentId, tid, brain);
     const merged = fresh ? text : BM.catchUp(agent, brain.lane, HV.withRecent(agent, withRoutineNotes(agent, state.asked)));
     if (brain.kind === 'api') return runApiTurn(agentId, agent, merged, state, box, fresh, brain);
-    if (brain.kind === 'codex') return runCodexTurn(agentId, agent, merged, state, box, fresh, brain);
+    if (brain.kind === 'codex' || brain.kind === 'acp') return runCliTurn(agentId, agent, merged, state, box, fresh, brain);
     startClaude(agentId, agent, merged, state, box, fresh, brain);
   });
 }
@@ -456,9 +457,10 @@ function runApiTurn(agentId, agent, text, state, box, fresh, brain) {
     });
 }
 
-// ---- Codex turn -------------------------------------------------------------------------------------------------
-function runCodexTurn(agentId, agent, text, state, box, fresh, brain) {
-  const tx = state.tid || agentId;
+// ---- Turn on another agent CLI: Codex, or one that speaks ACP -------------------------------------------------------
+function runCliTurn(agentId, agent, text, state, box, fresh, brain) {
+  const tx = state.tid || agentId, codex = brain.kind === 'codex', cli = codex ? 'Codex' : AX.CLIS[brain.cli].name;
+  const thread = fresh ? '' : codex ? agent.codexThread : agent.cliSessions?.[brain.cli];
   clearWaiting(agentId);
   const cwd = path.join(WORK, agentId); fs.mkdirSync(cwd, { recursive: true });
   let cur = null, said = '', lastAct = now();
@@ -468,9 +470,10 @@ function runCodexTurn(agentId, agent, text, state, box, fresh, brain) {
   const blocked = PL.blockedTools(agentId);
   const mcp = { brok: { type: 'http', url: urlFor(agentId, PORT) },
     ...(box?.cdp ? { browser: { command: process.execPath, args: [PLAYWRIGHT_MCP, '--cdp-endpoint', `http://127.0.0.1:${box.cdp}`], env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}), ...PL.forBot(agentId) };
-  const run = CX.turn({ cwd, text, model: brain.model, thread: fresh ? '' : agent.codexThread, path: PL.toolPath(), env: { ...SEC.load(agentId) }, mcp, blocked,
-    system: systemPrompt(agent, fresh, brain) + (box?.cdp ? '\n\n' + boxPrompt(agentId) : ''), hide: AC.folders().map(d => path.join(d, '.credentials.json')) }, {
-    onThread: id => { if (!fresh && agent.codexThread !== id) { agent.codexThread = id; save(); } },
+  const opts = { id: agentId, cwd, text, model: brain.model, thread, path: PL.toolPath(), env: { ...SEC.load(agentId) }, mcp, blocked,
+    system: systemPrompt(agent, fresh, brain) + (box?.cdp ? '\n\n' + boxPrompt(agentId) : ''), hide: AC.folders().map(d => path.join(d, '.credentials.json')) };
+  const hooks = {
+    onThread: id => { if (fresh || id === thread) return; if (codex) agent.codexThread = id; else (agent.cliSessions ??= {})[brain.cli] = id; save(); },
     onText: d => { lastAct = now(); if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.update(tx, cur, { content: cur.body.content + d }); },
     onTextEnd: finishText,
     onTool: (id, name, input) => {
@@ -481,7 +484,8 @@ function runCodexTurn(agentId, agent, text, state, box, fresh, brain) {
     onToolDone: (id, ok, out) => { lastAct = now(); const row = rows.get(id); if (row) T.update(tx, row, { status: ok ? 'completed' : 'failed', result: String(out).slice(0, 4000), doneMs: Date.now() }); },
     approve: (tool, input) => blocked.includes(tool) ? { behavior: 'deny', message: 'This tool is switched off for this Bot.' } : A.decide(agentId, tool, input),
     onUsage: (model, u) => { use.input += u.input_tokens || 0; use.cacheRead += u.cache_read_input_tokens || 0; use.output += u.output_tokens || 0; },
-  });
+  };
+  const run = codex ? CX.turn(opts, hooks) : AX.turn(brain.cli, opts, hooks);
   state.child = { kill: () => run.stop() }; running.set(agentId, state);
   state.steer = state.quiet || fresh ? null : t => { if (!run.steer(t)) return false; state.asked += '\n\n' + t; return true; };
   state.info = () => ({ pid: run.pid, startedAt: started, lastActAt: lastAct, task: A.taskOf(agentId),
@@ -491,10 +495,10 @@ function runCodexTurn(agentId, agent, text, state, box, fresh, brain) {
     state.steer = null;
     finishText(); A.expireFor(agentId); ASK.cancel(agentId); FORM.cancel(agentId); SEC.cancel(agentId); HO.cancel(agentId); APPS.cancel(agentId);
     for (const row of rows.values()) if (row.body.status === 'pending') T.update(tx, row, { status: r.ok && !r.stopped ? 'completed' : 'failed', doneMs: Date.now() });
-    if (!r.ok && r.error) { T.append(tx, { kind: 'notice', text: r.limit ? `Out of Codex usage for now: ${r.error} Choose another model in Settings to keep going.` : 'The Bot hit an error: ' + r.error }); if (!state.quiet) failAlert(agentId); }
+    if (!r.ok && r.error) { T.append(tx, { kind: 'notice', text: r.limit ? `Out of ${cli} usage for now: ${r.error} Choose another model in Settings to keep going.` : 'The Bot hit an error: ' + r.error }); if (!state.quiet) failAlert(agentId); }
     if (!fresh) BM.markLane(agent, brain.lane);
     state.failed = !r.ok;
-    if (use.input || use.output) U.record({ ...use, account: 'codex', via: 'codex', ms: now() - started, ok: r.ok });
+    if (use.input || use.output) U.record({ ...use, account: codex ? 'codex' : brain.cli, via: codex ? 'codex' : 'acp', ms: now() - started, ok: r.ok });
     finish(agentId, state, r.ok, said);
   });
 }
