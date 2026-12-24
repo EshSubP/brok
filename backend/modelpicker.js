@@ -1,12 +1,12 @@
 // One model picker for the chat and for Settings: a rail of sources, and the models of the one you are on.
 //   sources(M, week) -> [{ id, name, note, state, logo, glyph, tag, there }], everywhere a model can come from; badge(source) draws its icon
-//   choices(M, source, { svc, list, q, main, accounts }) -> [{ b, name, note, src, tag, off, svc } or { head, note }], what that source offers
+//   choices(M, source, { svc, list, q, main, accounts, older }) -> [{ b, name, note, src, tag, off, svc } or { head, note } or { fold, name, open }], what that source offers
 //   create(o) -> { open(), html(), does, keys(e) }, with o: { data(), week(), current(), main(), none(), accounts(), redraw(), choose(brain), addKey(), more() }
 //   show(anchor, o) opens it as a popover; o also takes label and load()
 window.ModelPicker = (() => {
   const { esc, ICONS, paint, wire } = Kit, G = BrokLogos;
   const SERVICE = { anthropic: 'Anthropic', deepgram: 'Deepgram', google: 'Google Gemini', openai: 'OpenAI', openrouter: 'OpenRouter', groq: 'Groq', xai: 'xAI', fal: 'fal', replicate: 'Replicate' };
-  const NO_CREDITS = 'Needs usage credits, which this login has turned off';
+  const NO_CREDITS = 'Usage credits are off for this login';
   const GLYPH = { key: 'M11 12l8-8M16 7l3 3M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', local: 'M4 5h16v11H4zM9 20h6M12 16v4' };
   const RAIL_STEP = 40, FOCUS_MS = 40, RECHECK_MS = 1200, RECHECKS = 4;
 
@@ -18,7 +18,9 @@ window.ModelPicker = (() => {
   const family = m => /qwen/i.test(m) ? G.Qwen : /gpt|^o\d/i.test(m) ? G.OpenAI : /gem(ma|ini)/i.test(m) ? G['Google Gemini'] : /grok/i.test(m) ? G.xAI : /claude|fable|opus|sonnet|haiku/i.test(m) ? G.Anthropic : G.Ollama;
   const mark = b => b.via === 'plan' ? G.Claude : b.via === 'cli' ? G[b.logo] || (b.model ? family(b.model) : '') : b.via === 'key' ? G[SERVICE[b.provider]] : b.via === 'server' ? G['LM Studio'] : family(b.model);
   const sourceOf = b => b?.via === 'cli' ? `cli:${b.provider}` : b?.via || 'plan';
-  const same = (a, b) => !!a && !!b && a.via === b.via && (a.model === b.model || (b.via !== 'cli' && a.model.includes(b.model))) && (a.provider || '') === (b.provider || '') && (b.account === undefined || (a.account || '') === b.account);
+  const same = (a, b) => !!a && !!b && a.via === b.via && a.model === b.model && (a.provider || '') === (b.provider || '') && (b.account === undefined || (a.account || '') === b.account);
+  const isClaude = b => b?.via === 'plan' || b?.provider === 'anthropic';
+  const isOlder = (M, b) => isClaude(b) && M.claudeModels.some(m => m.older && m.id === b.model);
   const title = b => `${b.harness && !b.model ? b.harness : b.name}${b.who ? ` · ${b.who}` : ''}`;
   const planNote = a => [a.plan && `${a.plan[0].toUpperCase()}${a.plan.slice(1)} plan`, a.out && 'Used up for now'].filter(Boolean).join('. ');
 
@@ -44,32 +46,36 @@ window.ModelPicker = (() => {
     if (!have.length) return [{ off: 1, name: 'No open models yet', note: 'Download one in Settings, Models', src: G.Ollama }];
     return have.map(m => ({ b: { via: 'local', model: m.id }, off: !m.tools, name: m.id, note: !m.tools ? 'Cannot use tools, so a Bot could only chat' : m.need > O.memGB - 7 ? `Uses tools. Tight on ${O.memGB} GB` : 'Uses tools. Runs on this computer', src: family(m.id) }));
   }
-  function planChoices(M, logins) {
+  // Claude's newest models, then a row that unfolds the earlier ones.
+  const claudes = (M, older) => M.claudeModels.filter(m => older || !m.older);
+  const fold = (M, older) => M.claudeModels.some(m => m.older) ? [{ fold: 'older', name: older ? 'Hide earlier versions' : 'Earlier versions', open: older }] : [];
+  function planChoices(M, logins, older) {
     if (!M.claude) return [{ off: 1, name: 'Claude Code is not installed', note: 'Install it to use a Claude plan', src: G.Claude }];
-    const of = (login, named) => M.families.map(m => {
+    const of = (login, named) => claudes(M, older).map(m => {
       const off = m.credits && login?.credits === false;
       return { b: { via: 'plan', model: m.id, ...(named ? { account: login.id } : {}) }, name: m.name, note: off ? NO_CREDITS : m.note, off, src: G.Claude };
     });
-    return logins.length > 1 ? logins.flatMap(a => [{ head: a.name, note: planNote(a) }, ...of(a, true)]) : of(logins[0], false);
+    return [...(logins.length > 1 ? logins.flatMap(a => [{ head: a.name, note: planNote(a) }, ...of(a, true)]) : of(logins[0], false)), ...fold(M, older)];
   }
-  function choices(M, source, { svc = '', list = null, q = '', main = false, accounts = true } = {}) {
-    if (source === 'plan') return planChoices(M, accounts ? M.accounts || [] : []);
+  function choices(M, source, { svc = '', list = null, q = '', main = false, accounts = true, older = false } = {}) {
+    if (source === 'plan') return planChoices(M, accounts ? M.accounts || [] : [], older);
     if (source.startsWith('cli:')) return cliChoices(source.slice(4), M.clis[source.slice(4)]);
     if (source === 'server') return M.server.models.map(m => ({ b: { via: 'server', model: m }, name: m, note: 'On your server', src: G['LM Studio'] }));
     if (source === 'local') return localChoices(M.ollama);
     if (svc) return (list || []).filter(m => m.toLowerCase().includes(q.toLowerCase())).slice(0, 60).map(m => ({ b: { via: 'key', provider: svc, model: m }, name: m, note: '', src: G[SERVICE[svc]] }));
-    return M.keys.flatMap(k => k.id === 'anthropic' ? M.families.map(m => ({ b: { via: 'key', provider: 'anthropic', model: m.id }, name: m.name, note: 'Anthropic', src: G.Anthropic }))
+    return M.keys.flatMap(k => k.id === 'anthropic' ? [...claudes(M, older).map(m => ({ b: { via: 'key', provider: 'anthropic', model: m.id }, name: m.name, note: 'Anthropic', src: G.Anthropic })), ...fold(M, older)]
       : [{ svc: k.id, name: k.name, note: main ? 'Choose any model on your key' : 'Files, commands and web. No browser of its own', src: G[SERVICE[k.id]] }]);
   }
 
   function create(o) {
-    const s = { src: 'plan', svc: '', list: null, err: '', q: '' };
-    const open = () => Object.assign(s, { src: sourceOf(o.current()), svc: '', list: null, err: '', q: '' });
-    const option = (opt, cur) => opt.head ? `<div class="acct" data-k="${esc(`login ${opt.head}`)}"><b>${esc(opt.head)}</b>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</div>` : `<button type="button" class="op1" data-k="${esc(`${opt.b?.account || ''} ${opt.svc || opt.name}`)}" ${opt.off ? 'disabled' : ''} data-do="${opt.svc ? 'svc' : 'choose'}" data-v="${esc(opt.svc || JSON.stringify(opt.b || {}))}"${opt.note ? ` title="${esc(opt.note)}"` : ''}>${icon(opt.src, opt.tag)}<span class="g"><span class="nm">${esc(opt.name)}</span>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</span>${same(cur, opt.b) ? ICONS.tick() : ''}</button>`;
+    const s = { src: 'plan', svc: '', list: null, err: '', q: '', older: null };
+    const open = () => Object.assign(s, { src: sourceOf(o.current()), svc: '', list: null, err: '', q: '', older: null });
+    const option = (opt, cur) => opt.fold ? `<button type="button" class="op1 dim" data-k="fold ${esc(opt.fold)}" data-do="${esc(opt.fold)}" aria-expanded="${!!opt.open}"><span class="g">${esc(opt.name)}</span></button>` : opt.head ? `<div class="acct" data-k="${esc(`login ${opt.head}`)}"><b>${esc(opt.head)}</b>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</div>` : `<button type="button" class="op1" data-k="${esc(`${opt.b?.account || ''} ${opt.svc || opt.name}`)}" ${opt.off ? 'disabled' : ''} data-do="${opt.svc ? 'svc' : 'choose'}" data-v="${esc(opt.svc || JSON.stringify(opt.b || {}))}"${opt.note ? ` title="${esc(opt.note)}"` : ''}>${icon(opt.src, opt.tag)}<span class="g"><span class="nm">${esc(opt.name)}</span>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</span>${same(cur, opt.b) ? ICONS.tick() : ''}</button>`;
     function html() {
       const M = o.data();
       if (!M) return '<div class="mpk one"><p class="dim none">Looking at what you have…</p></div>';
       const all = sources(M, o.week?.()).filter(x => x.there), at = Math.max(0, all.findIndex(x => x.id === s.src)), on = all[at], cur = o.current(), none = on.id === 'plan' && o.none?.();
+      const older = s.older ?? isOlder(M, cur);
       const rail = all.map(x => `<button type="button" class="rl" data-do="rail" data-v="${esc(x.id)}" aria-pressed="${x === on}" aria-label="${esc(x.name)}" title="${esc(x.name)}">${badge(x)}</button>`).join('');
       const head = s.svc ? `<div class="back"><button type="button" class="lnk" data-do="svcBack">${esc(SERVICE[s.svc])}</button><input class="fld" id="svcq" placeholder="Find a model" aria-label="Find a model" data-in="svcFind" value="${esc(s.q)}"></div>`
         : `<div class="mh"><b>${esc(on.name)}</b><small>${esc(on.note)}</small></div>`;
@@ -78,7 +84,7 @@ window.ModelPicker = (() => {
       const add = on.id === 'key' && !s.svc && o.addKey ? '<button type="button" class="op1 dim" data-k="addKey" data-do="addKey"><span class="g">Add another key</span></button>' : '';
       const more = o.more ? '<button type="button" class="op1 dim ft" data-do="more"><span class="g">Model settings</span></button>' : '';
       return `<div class="mpk"><div class="rail" role="group" aria-label="Where the model comes from"><div class="glide" style="transform:translateY(${at * RAIL_STEP}px)"></div>${rail}</div>
-        <div class="pane">${head}<div class="opts" data-k="${esc(on.id + s.svc)}">${wait}${clear}${choices(M, on.id, { ...s, main: !!o.main?.(), accounts: o.accounts?.() !== false }).map(x => option(x, cur)).join('')}${add}</div>${more}</div></div>`;
+        <div class="pane">${head}<div class="opts" data-k="${esc(on.id + s.svc)}">${wait}${clear}${choices(M, on.id, { ...s, older, main: !!o.main?.(), accounts: o.accounts?.() !== false }).map(x => option(x, cur)).join('')}${add}</div>${more}</div></div>`;
     }
     async function service(id) {
       Object.assign(s, { svc: id, list: null, err: '', q: '' }); o.redraw();
@@ -88,6 +94,7 @@ window.ModelPicker = (() => {
     const does = {
       rail: v => { Object.assign(s, { src: v, svc: '' }); o.redraw(); }, svc: service, svcBack: () => { s.svc = ''; o.redraw(); }, svcFind: v => { s.q = v; o.redraw(); },
       choose: v => o.choose(v === 'same' ? null : JSON.parse(v)), addKey: () => o.addKey(), more: () => o.more(),
+      older: () => { s.older = !(s.older ?? isOlder(o.data(), o.current())); o.redraw(); },
     };
     function keys(e) {
       const box = e.target.closest?.('.mpk .opts, .mpk .rail'), all = box && [...box.querySelectorAll('button:not(:disabled)')];
