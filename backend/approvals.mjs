@@ -108,9 +108,10 @@ const alwaysKey = (tool, input) => tool === 'Bash' ? 'Bash:' + String(input.comm
 // Called from the MCP approve tool. Returns Claude Code's permission-prompt JSON.
 import fs from 'node:fs';
 import * as P from './platform.mjs';
+import { BROK_FILES, BROK_DIRS } from './offlimits.mjs';
 const dlog = (...a) => fs.appendFileSync(new URL('./calls.log', import.meta.url), new Date().toISOString() + ' APPROVE ' + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ').slice(0, 400) + '\n');
-const SECRET_FILES = new Set(['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', '.credentials.json', 'keychain.pass', 'logins.enc', 'apps.enc']);
-const PRIVATE_DIRS = ['claude-accounts', 'claude-local', 'meetings', 'meeting-audio', 'day'];
+const SECRET_FILES = new Set([...BROK_FILES, '.credentials.json', 'keychain.pass']);
+const PRIVATE_DIRS = BROK_DIRS;
 const SECRET_TEXT = [
   /\b(brok-db\.json|keys\.json|team\.key|mascot\.token|keychain\.pass|logins\.enc|apps\.enc)\b/i,
   /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA)[\\'"}]*\/config\.json|\.\.\/\.\.\/config\.json/i,

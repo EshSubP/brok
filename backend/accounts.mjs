@@ -6,7 +6,7 @@ import { db, save, now, rid } from './store.mjs';
 import * as C from './config.mjs';
 import * as P from './platform.mjs';
 import * as KS from './keystore.mjs';
-import { parseReset } from './usageweek.mjs';
+import { parseReset } from './resets.mjs';
 
 const ROOT = path.join(P.DATA, 'claude-accounts');
 const DEFAULT_DIR = path.join(os.homedir(), '.claude');

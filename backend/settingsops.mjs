@@ -6,11 +6,12 @@ import * as KEYS from './keys.mjs';
 import * as OL from './ollama.mjs';
 import * as PR from './prefs.mjs';
 import * as W from './usageweek.mjs';
+import * as H from './harnesses.mjs';
 
 const paid = days => {
   const from = Date.now() - days * 86400_000, sum = {};
-  for (const r of db.usage ?? []) if (r.at >= from) { const k = r.via === 'local' ? 'local' : r.via === 'codex' ? 'codex' : r.via === 'acp' ? `cli:${r.account}` : r.account === 'api' || r.via === 'key' ? `key:${r.provider || 'anthropic'}` : 'plan'; (sum[k] ??= { usd: 0, bots: {} }).usd += r.costUsd; sum[k].bots[r.agentId] = 1; }
-  return Object.entries(sum).map(([id, s]) => ({ id, usd: +s.usd.toFixed(2), bots: Object.keys(s.bots) }));
+  for (const r of db.usage ?? []) if (r.at >= from) { const k = r.via === 'local' ? 'local' : r.via === 'cli' ? `cli:${r.account}` : r.account === 'api' || r.via === 'key' ? `key:${r.provider || 'anthropic'}` : 'plan'; (sum[k] ??= { usd: 0, bots: {} }).usd += r.costUsd; sum[k].bots[r.agentId] = 1; }
+  return Object.entries(sum).map(([id, s]) => ({ id, usd: +s.usd.toFixed(2), bots: Object.keys(s.bots), ...(id.startsWith('cli:') ? { name: H.nameOf(id.slice(4)), logo: H.get(id.slice(4))?.logo || '' } : {}) }));
 };
 
 export const OPS = {
