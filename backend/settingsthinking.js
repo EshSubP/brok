@@ -1,5 +1,5 @@
 (() => {
-  const { esc, ICONS, seg, button, row, fold, face } = Kit, { D, st, page, load, draw, go, problem, draft } = BrokSettings, G = BrokLogos;
+  const { esc, ICONS, seg, button, row, fold, face, toggle } = Kit, { D, st, page, load, draw, go, problem, draft } = BrokSettings, G = BrokLogos;
   const img = (src, n = 15) => `<img src="${src}" width="${n}" height="${n}" alt="">`;
   const logo = src => `<div class="logo">${src ? img(src, 18) : '<span>?</span>'}</div>`;
   const SERVICE = { anthropic: 'Anthropic', deepgram: 'Deepgram', google: 'Google Gemini', openai: 'OpenAI', openrouter: 'OpenRouter', groq: 'Groq', xai: 'xAI', fal: 'fal', replicate: 'Replicate' };
@@ -68,7 +68,7 @@
   const popover = key => `<div class="pick${pick.id && pick.box === key ? ' open' : ''}"${pick.id && pick.box === key ? '' : ' inert'} style="top:${pick.y || 0}px" role="dialog" aria-label="Choose a model">${pick.id && pick.box === key ? picker() : ''}</div>`;
   const scrim = () => pick.id ? '<button type="button" class="scrim" data-do="shut" aria-label="Close the model list" tabindex="-1"></button>' : '';
 
-  const OUT = { wait: ['Bots wait until it is back', 'Routines are skipped. Brok still answers you.'], key: ['Bots carry on with your Anthropic key', 'You pay for each run until the plan is back.'], local: ['Bots carry on with', 'Free and slower. They go back to Claude by themselves.'] };
+  const OUT = { wait: ['Bots wait until it is back', 'Routines are skipped. Brok still answers you.'], key: ['Bots carry on with your Anthropic key', 'You pay for each run until the plan is back.'], local: ['Bots carry on with', 'Free and slower. They go back to Claude by themselves.'], account: ['Bots carry on with another Claude account', 'Their chats move with them, and they go back by themselves.'] };
   function fit(m, gb) { return m.need > gb ? ['Too big', 'n'] : m.need > gb * .7 ? ['Tight', 'a'] : m.need > gb * .42 ? ['Fits', ''] : ['Room to spare', '']; }
   const minutes = p => p.speed > 0 ? `, ${Math.max(1, Math.round((p.total - p.done) / p.speed / 60))} min left` : '';
   function localModels() {
@@ -85,6 +85,10 @@
     const memW = Math.min(100 - base / O.memGB * 100, look.need / O.memGB * 100).toFixed(1);
     return `<div class="mem" role="img" aria-label="Other apps about ${base} GB, ${esc(look.id)} about ${look.need} GB, of ${O.memGB} GB"><i style="width:${(base / O.memGB * 100).toFixed(1)}%;background:#3a3a3d">Other apps, ${base} GB</i><i style="width:${memW}%;background:${tone};color:#121212">${esc(look.id)}, about ${look.need} GB</i></div><p class="dim num" style="font-size:12.5px;margin-top:8px;min-height:20px">${esc(note)}</p><div style="margin-top:6px">${rows}</div>`;
   }
+  function coverRows(M) {
+    const on = M.planOut.accounts || [];
+    return `<div class="rows" data-k="covers">${(M.covers || []).map(c => row(c.name, on.includes(c.id) ? 'Steps in when another account runs out' : c.current ? 'Your Bots run on this one. It does not step in for the others.' : 'Does not step in', toggle('cover', on.includes(c.id), `${c.name} steps in`, c.id), { key: 'cv' + c.id, left: logo(G.Claude) })).join('')}</div>${on.length ? '' : '<p class="dim" style="font-size:12.5px;margin-top:8px">Turn on at least one account, or Bots will wait.</p>'}`;
+  }
   function modelsHtml() {
     const M = D.models; if (!M) return problem('models') || '<p class="dim" style="margin-top:22px">Looking at what you have…</p>';
     const w = D.week?.weekly, ready = M.ollama.models.filter(m => m.ready).length, pct = share(), out = M.planOut, localName = out.model || M.ollama.models.find(m => m.ready && m.tools)?.id;
@@ -97,7 +101,7 @@
     return `${scrim()}${src}<div class="sec"><h3>Each Bot</h3><div class="rows" data-k="bots">${bots}${popover('bots')}</div></div>
       <div class="sec"><h3>Every Bot</h3><div class="rows" data-k="every">${row('Routines', 'Scans and scheduled jobs. A lighter model here saves the most.', pill('routines', M.routines, 'Same as the Bot'), { key: 'rt' })}${popover('every')}</div>
         ${row('Bots without a choice of their own', 'New Bots start with this on your plan', seg('defModel', Object.entries(M.names), M.defaultModel, 'Model for new Bots'))}</div>
-      <div class="sec"><h3>When the plan runs out</h3>${row(title, OUT[out.how][1], seg('planOut', [['wait', 'Wait'], ['key', 'Use a key'], ['local', 'This computer']], out.how, 'When the plan runs out'))}</div>
+      <div class="sec"><h3>When the plan runs out</h3>${row(title, OUT[out.how][1], seg('planOut', [['wait', 'Wait'], ['key', 'Use a key'], ['local', 'This computer'], ['account', 'Other account']], out.how, 'When the plan runs out'))}${out.how === 'account' ? coverRows(M) : ''}</div>
       <div class="sec"><div class="shd"><div><h3>Open models on this computer</h3><p>Pick one to see how it fits in your ${O.memGB} GB of memory before you download it.</p></div>${O.running ? `<span class="dim stat"><i class="dot"></i>Ollama ${esc(O.version)} is running</span>` : '<a class="b" href="https://ollama.com/download" target="_blank">Get Ollama</a>'}</div>${O.running ? localModels() : '<p class="dim" style="margin-top:14px">Ollama runs open models on this computer. Install it and open it, then come back here.</p>'}
         <div class="rw">${logo(G['LM Studio'])}<div class="g"><b>Another model server</b><small>${M.server.url ? `Connected, ${M.server.models.length} ${M.server.models.length === 1 ? 'model' : 'models'}` : 'LM Studio, llama.cpp, vLLM and others'}</small></div><input class="fld" id="srv" style="width:230px" placeholder="http://127.0.0.1:1234/v1" aria-label="Server address" data-in="keep" value="${draft('srv', M.server.url)}"><input class="fld" id="srvKey" type="password" autocomplete="off" style="width:130px" placeholder="Key, if needed" aria-label="Server key" data-in="keep" value="${draft('srvKey', '')}">${button('connect', st.srvBusy ? 'Looking…' : M.server.url && (st.drafts.srv ?? M.server.url) === M.server.url ? 'Check again' : 'Connect', { off: st.srvBusy })}</div></div>
       ${M.claude ? `<div class="sec"><h3>Without Claude Code</h3>${row('Run every Bot straight on a key', "Bots lose their plugins and connectors. Only for when you don't want Claude Code.", Kit.toggle('agentMode', M.mode === 'api', 'Run every Bot straight on a key'))}</div>` : ''}`;
@@ -122,6 +126,7 @@
       look: v => { st.look = v; draw(); }, stopPull: async () => { await api('ollama-stop'); load('models'); },
       pull: async v => { st.look = v; await api('ollama-get', { id: v }); await load('models'); },
       planOut: async v => { D.models.planOut = await api('plan-out', { how: v }); draw(); },
+      cover: async id => { const on = D.models.planOut.accounts || []; D.models.planOut = await api('plan-out', { how: 'account', accounts: on.includes(id) ? on.filter(x => x !== id) : [...on, id] }); draw(); },
       defModel: async v => { D.models.defaultModel = v; draw(); await api('model-default', { model: v }); load('models'); },
       agentMode: async (v, el) => { await api('agent-mode', { mode: el.classList.contains('on') ? 'claude' : 'api' }); load('models'); },
       connect: async () => { st.srvBusy = true; draw(); try { await api('server-connect', { url: st.drafts.srv ?? D.models.server.url, key: st.drafts.srvKey }); delete st.drafts.srv; delete st.drafts.srvKey; } finally { st.srvBusy = false; load('models'); } },
@@ -130,7 +135,7 @@
 
   const JOBS = [['thinking', 'Thinking'], ['voice', 'Voice'], ['pictures', 'Pictures'], ['video', 'Video']];
   const SHAPES = [[/^sk-ant-/, 'anthropic'], [/^sk-or-/, 'openrouter'], [/^AIza/, 'google'], [/^gsk_/, 'groq'], [/^xai-/, 'xai'], [/^r8_/, 'replicate'], [/^[0-9a-f]{32,}$/i, 'deepgram'], [/^[0-9a-f-]{20,}:/i, 'fal'], [/^sk-/, 'openai']];
-  const kp = { key: '', want: '', saving: 0, last: '', open: '', drop: '', add: '', renaming: '' };
+  const kp = { key: '', want: '', saving: 0, last: '', open: '', drop: '', add: '', renaming: '', note: '', link: false };
   const whose = k => (SHAPES.find(([re]) => re.test(k.trim())) ?? [])[1] || kp.want;
   const JOB_NAME = Object.fromEntries(JOBS);
   function found() {
@@ -163,17 +168,20 @@
       const s = a.status || {}, key = a.kind === 'key', plan = s.plan && s.plan[0].toUpperCase() + s.plan.slice(1);
       const name = a.label || s.email || (key ? `Anthropic key ending ${a.last4}` : a.kind === 'default' ? "This computer's Claude login" : 'Claude account');
       const wk = (D.meters?.[a.id] || []).find(m => /week.*all/i.test(m.label)) || D.meters?.[a.id]?.[0];
-      const note = !s.loggedIn ? 'Not signed in' : [key ? 'You pay for what is used' : plan ? `${plan} plan` : s.org, a.limit ? `out of ${key ? 'credit' : 'usage'} for now` : a.current ? 'your Bots run on this one' : ''].filter(Boolean).join(', ');
+      const note = !s.loggedIn ? 'Not signed in' : [key ? 'You pay for what is used' : plan ? `${plan} plan` : s.org, a.where ? `in ${a.where}` : '', a.limit ? `out of ${key ? 'credit' : 'usage'} ${a.limit.until ? `until ${day(a.limit.until)}` : 'for now'}` : a.current ? 'your Bots run on this one' : ''].filter(Boolean).join(', ');
       const meter = wk ? `<div style="width:170px"><div class="bar"><i style="transform:scaleX(${Math.min(1, wk.percent / 100)});background:${wk.percent >= 80 ? 'var(--warn)' : '#f5f5f5'}"></i></div><small class="num" style="margin-top:5px">${wk.percent}% ${/week/i.test(wk.label) ? 'of the week' : ''} used</small></div>` : '';
       const right = kp.renaming === a.id ? `<input class="fld" id="ren" aria-label="Name for this account" value="${esc(a.label || '')}" placeholder="Work account" data-ch="renamed">` : a.current ? '<span class="b no" style="cursor:default">In use</span>' : s.loggedIn ? button('useAcct', 'Use this one', { v: a.id }) : '';
-      const drop = !a.current && (a.kind === 'brok' || key) ? button('dropAcct', kp.drop === a.id ? 'Sign out and remove' : 'Remove', { v: a.id, cls: kp.drop === a.id ? 'red' : 'no' }) : '';
+      const drop = !a.current && (a.kind === 'brok' || a.kind === 'folder' || key) ? button('dropAcct', kp.drop !== a.id ? 'Remove' : a.kind === 'folder' ? 'Remove, it stays signed in' : 'Sign out and remove', { v: a.id, cls: kp.drop === a.id ? 'red' : 'no' }) : '';
       return `<div class="rw" data-k="${a.id}">${logo(key ? G.Anthropic : G.Claude)}<div class="g"><b>${esc(name)}</b><small>${esc(note[0].toUpperCase() + note.slice(1))}</small></div>${meter}${kp.renaming === a.id ? '' : button('rename', 'Rename', { v: a.id, cls: 'no' })}${drop}${right}</div>`;
-    }).join('') + (kp.add ? `<div class="rw" data-k="adding">${logo(G.Claude)}<div class="g"><b>Finish signing in in your browser</b><small>This list updates by itself when you are done</small></div>${Kit.wave}${button('cancelAcct', 'Cancel', { cls: 'no' })}</div>` : '');
+    }).join('') + (kp.add ? `<div class="rw" data-k="adding">${logo(G.Claude)}<div class="g"><b>Finish signing in in your browser</b><small>This list updates by itself when you are done</small></div>${Kit.wave}${button('cancelAcct', 'Cancel', { cls: 'no' })}</div>` : '')
+      + (kp.note ? `<div class="rw" data-k="note">${logo(G.Claude)}<div class="g"><b>No account was added</b><small>${esc(kp.note)}</small></div>${button('hideNote', 'OK', { cls: 'no' })}</div>` : '')
+      + (A.found || []).map(f => `<div class="rw" data-k="found:${esc(f.dir)}">${logo(G.Claude)}<div class="g"><b>${esc(f.email || 'Claude login')}</b><small>Already signed in on this computer, in ${esc(f.where)}</small></div>${button('linkAcct', 'Add this one', { v: f.dir })}</div>`).join('')
+      + (kp.link ? `<div class="rw" data-k="linking">${logo(G.Claude)}<div class="g"><input class="fld" id="lnk" style="width:100%" aria-label="Folder with a Claude login" placeholder="~/.claude-work" autocomplete="off" spellcheck="false" data-ch="linked"><small style="margin-top:5px">The folder that Claude login lives in. Brok uses it as it is and never signs it out.</small></div>${button('linkCancel', 'Cancel', { cls: 'no' })}</div>` : '');
   }
   function keysHtml() {
     const typed = kp.key.trim().length > 5, want = kp.want && D.keys?.find(k => k.id === kp.want)?.name;
     return `<div style="margin-top:24px"><div class="paste"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c4c4c6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/></svg><input type="password" id="anykey" value="${esc(kp.key)}" data-in="typeKey" placeholder="${want ? `Paste your ${esc(want)} key` : 'Paste any key. Brok works out whose it is.'}" aria-label="Paste any key" autocomplete="off">${button('paste', kp.key ? 'Clear' : 'Paste', { cls: kp.key ? 'no' : '' })}</div>${fold(typed, found())}</div>
-      <div class="sec"><div class="shd"><h3>Claude accounts</h3><button type="button" class="lnk" data-do="addAcct"${kp.add ? ' disabled' : ''}>Add an account</button></div>${accountsHtml()}</div>
+      <div class="sec"><div class="shd"><h3>Claude accounts</h3><span style="display:flex;gap:18px"><button type="button" class="lnk" data-do="linkOpen"${kp.link ? ' disabled' : ''}>Use a folder</button><button type="button" class="lnk" data-do="addAcct"${kp.add ? ' disabled' : ''}>Add an account</button></span></div>${accountsHtml()}</div>
       <div class="sec"><div class="shd"><div><h3>Keys</h3><p>One key can do several jobs. A filled mark is doing that job now, a ring means it could.</p></div></div>${keysTable()}</div>`;
   }
   const seeKey = () => { const i = document.getElementById('anykey'); i?.closest('.pg').scrollTo({ top: 0, behavior: Kit.calm() ? 'auto' : 'smooth' }); i?.focus({ preventScroll: true }); };
@@ -187,15 +195,22 @@
     } catch (e) { kp.saving = 0; draw(); throw e; }
   }
   async function addAccount() {
-    kp.add = (await post('/brok/accounts/add', {})).id; draw();
+    kp.note = ''; kp.add = (await post('/brok/accounts/add', {})).id; draw();
     const t = setInterval(async () => {
       await load('accounts');
       if (D.accounts?.signingIn.includes(kp.add)) return;
-      clearInterval(t); toast(D.accounts?.accounts.some(a => a.id === kp.add) ? 'Account added. Choose Use this one to move your Bots to it.' : 'Signing in was not finished'); kp.add = ''; load('meters'); draw();
+      clearInterval(t);
+      const added = D.accounts?.accounts.some(a => a.id === kp.add);
+      kp.note = added ? '' : D.accounts?.signInNotes?.[kp.add] || '';
+      toast(added ? 'Account added. Choose Use this one to move your Bots to it.' : kp.note ? 'No account was added' : 'Signing in was not finished'); kp.add = ''; load('meters'); draw();
     }, 3000);
   }
+  async function linkFolder(dir) {
+    await post('/brok/accounts/link', { dir });
+    kp.link = false; toast('Account added. Choose Use this one to move your Bots to it.'); load('accounts'); load('meters');
+  }
   page('keys', {
-    title: 'Accounts and keys', sub: 'Everything Brok signs in to, in one place. Keys stay in the keychain and Bots never see them.', needs: ['keys', 'accounts', 'meters', 'media'], html: keysHtml, leave: () => { Object.assign(kp, { key: '', drop: '', want: '' }); },
+    title: 'Accounts and keys', sub: 'Everything Brok signs in to, in one place. Keys stay in the keychain and Bots never see them.', needs: ['keys', 'accounts', 'meters', 'media'], html: keysHtml, leave: () => { Object.assign(kp, { key: '', drop: '', want: '', note: '', link: false }); },
     keys: e => { if (e.key === 'Enter' && e.target.id === 'anykey' && whose(kp.key)) { saveKey().catch(er => toast(er.message)); return true; } return false; },
     does: {
       typeKey: v => { kp.key = v; if (!v) kp.want = ''; draw(); }, saveKey,
@@ -205,6 +220,10 @@
       dropKey: async id => { if (kp.drop !== id) { kp.drop = id; return draw(); } kp.drop = ''; await api('key-remove', { id }); kp.open = ''; load('keys'); load('media'); },
       mediaUse: async (v, el) => { const [kind, id] = v.split(':'); await post('/brok/media/set', { [kind]: el.classList.contains('on') ? 'auto' : id }); load('media'); load('keys'); },
       mediaModel: async (v, el) => { await post('/brok/media/set', { models: { [el.dataset.kind]: v.trim() } }); toast('Saved'); load('media'); },
+      linkOpen: () => { kp.link = true; draw(); setTimeout(() => document.getElementById('lnk')?.focus(), 40); },
+      linkCancel: () => { kp.link = false; draw(); },
+      linked: v => (v.trim() ? linkFolder(v.trim()) : (kp.link = false, draw())),
+      linkAcct: linkFolder, hideNote: () => { kp.note = ''; draw(); },
       addAcct: addAccount, cancelAcct: async () => { await post('/brok/accounts/cancel', { id: kp.add }); },
       useAcct: async id => { await post('/brok/accounts/select', { id }); toast('Switched. Your Bots keep their chats.'); load('accounts'); load('week'); },
       dropAcct: async id => { if (kp.drop !== id) { kp.drop = id; return draw(); } kp.drop = ''; await post('/brok/accounts/remove', { id }); load('accounts'); },

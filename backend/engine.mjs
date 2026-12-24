@@ -317,7 +317,7 @@ function sayStandIn(agentId, tid, brain) {
 }
 
 const SECRET_DENY = () => {
-  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc', 'apps.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'claude-local')}/**`, `/${path.join(P.DATA, 'day')}/**`, `/${path.join(P.DATA, 'meetings')}/**`, `/${path.join(P.DATA, 'meeting-audio')}/**`, '~/.claude*/.credentials.json', '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
+  const files = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc', 'apps.enc'].map(f => `/${path.join(P.DATA, f)}`).concat(`/${path.join(P.DATA, 'claude-accounts')}/**`, `/${path.join(P.DATA, 'claude-local')}/**`, `/${path.join(P.DATA, 'day')}/**`, `/${path.join(P.DATA, 'meetings')}/**`, `/${path.join(P.DATA, 'meeting-audio')}/**`, '~/.claude*/.credentials.json', ...AC.folders().map(d => `/${path.join(d, '.credentials.json')}`), '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
   return [...files.flatMap(f => [`Read(${f})`, `Edit(${f})`]), ...['security find-generic-password', 'security find-internet-password', 'security dump-keychain', 'security export', 'secret-tool lookup', 'printenv'].map(c => `Bash(${c}:*)`)];
 };
 function afresh(asked, rows) {
