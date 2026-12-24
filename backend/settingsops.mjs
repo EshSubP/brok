@@ -9,7 +9,7 @@ import * as W from './usageweek.mjs';
 
 const paid = days => {
   const from = Date.now() - days * 86400_000, sum = {};
-  for (const r of db.usage ?? []) if (r.at >= from) { const k = r.via === 'local' ? 'local' : r.via === 'codex' ? 'codex' : r.account === 'api' || r.via === 'key' ? `key:${r.provider || 'anthropic'}` : 'plan'; (sum[k] ??= { usd: 0, bots: {} }).usd += r.costUsd; sum[k].bots[r.agentId] = 1; }
+  for (const r of db.usage ?? []) if (r.at >= from) { const k = r.via === 'local' ? 'local' : r.via === 'codex' ? 'codex' : r.via === 'acp' ? `cli:${r.account}` : r.account === 'api' || r.via === 'key' ? `key:${r.provider || 'anthropic'}` : 'plan'; (sum[k] ??= { usd: 0, bots: {} }).usd += r.costUsd; sum[k].bots[r.agentId] = 1; }
   return Object.entries(sum).map(([id, s]) => ({ id, usd: +s.usd.toFixed(2), bots: Object.keys(s.bots) }));
 };
 

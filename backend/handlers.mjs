@@ -128,7 +128,7 @@ JOBS.wire({
 });
 H('GetSendStatus', () => ({}));
 H('InterruptAgentRun', req => { E.interrupt(req.agentId); return {}; });
-H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; db.transcripts[req.agentId] = []; delete a.localSession; delete a.codexThread; delete a.laneSeen; if (db.apiHistory) for (const k of [a.id, a.id + ':open']) delete db.apiHistory[k]; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
+H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; db.transcripts[req.agentId] = []; delete a.localSession; delete a.codexThread; delete a.cliSessions; delete a.laneSeen; if (db.apiHistory) for (const k of [a.id, a.id + ':open']) delete db.apiHistory[k]; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
 
 // ---- routines (automations) ------------------------------------------------------------------------
 import * as R from './routines.mjs';

@@ -57,7 +57,7 @@ const which = (name, extra = []) => [...extra, `/opt/homebrew/bin/${name}`, `/us
 export function agents() {
   return {
     claude: which('claude'),
-    codex: which('codex'), gemini: which('gemini'),
+    codex: which('codex'), gemini: which('gemini'), opencode: which('opencode', [path.join(os.homedir(), '.opencode/bin/opencode')]),
   };
 }
 export const claudeBin = () => process.env.BROK_CLAUDE || agents().claude;

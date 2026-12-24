@@ -8,6 +8,7 @@ import * as OL from './ollama.mjs';
 import * as HV from './handover.mjs';
 import { CLAUDE, PROVIDERS, listModels } from './apiagent.mjs';
 import * as CX from './codex.mjs';
+import * as AX from './acp.mjs';
 
 export const NAMES = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5' };
 export const PLAN_OUT = ['wait', 'key', 'local', 'account'];
@@ -42,10 +43,10 @@ function standIn(id, wish, account) {
 const wishOf = (id, routine) => (routine && !isMain(id) && C.get().routineBrain) || choiceOf(id);
 export const covered = (id, { routine = false } = {}) => { const c = wishOf(id, routine); return c.via !== 'plan' || !AC.isOut(payer(id, c)) || !!standIn(id, c); };
 
-const label = c => c.via === 'codex' ? c.model || 'Its usual model' : c.via === 'plan' || c.provider === 'anthropic' ? NAMES[known(c.model) || familyOf(c.model)] || c.model : String(c.model).split('/').pop();
+const label = c => c.via === 'codex' || c.via === 'acp' ? c.model || 'Its usual model' : c.via === 'plan' || c.provider === 'anthropic' ? NAMES[known(c.model) || familyOf(c.model)] || c.model : String(c.model).split('/').pop();
 const VIA = { codex: 'with Codex', plan: 'on your plan', key: 'on a key', local: P.MAC ? 'on this Mac' : 'on this computer', server: 'on your server' };
 const otherAccount = id => { const name = AC.nameOf(id); return `on your other Claude account${name ? ` (${name})` : ''}`; };
-export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : VIA[c.via] });
+export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : c.via === 'acp' ? `with ${AX.CLIS[c.provider]?.name || c.provider}` : VIA[c.via] });
 
 const asApi = (provider, model, key = '', baseUrl) => ({ kind: 'api', brain: { apiProvider: provider, apiModel: model, apiKey: key, apiBaseUrl: baseUrl } });
 async function localEnv(model) {
@@ -62,6 +63,10 @@ async function ready(id, c) {
     if (!st.installed) throw new Error('Codex is not installed on this computer. Install it, or choose another model in Settings, Models.');
     if (!st.signedIn) throw new Error('Codex is not signed in. Run codex login in a terminal, or choose another model in Settings, Models.');
     return { kind: 'codex', lane: 'codex', model: c.model || '' };
+  }
+  if (c.via === 'acp') {
+    if (!AX.bin(c.provider)) throw new Error(`${AX.CLIS[c.provider]?.name || 'That agent'} is not installed on this computer. Install it, or choose another model in Settings, Models.`);
+    return { kind: 'acp', cli: c.provider, lane: `acp:${c.provider}`, model: c.model || '' };
   }
   if (c.via === 'server') return { ...asApi('custom', c.model, C.get().serverKey || '', C.get().serverUrl || C.get().apiBaseUrl), lane: 'api:open' };
   if (c.via === 'local') {
@@ -91,6 +96,7 @@ export async function resolve(id, { routine = false } = {}) {
 function clean(c) {
   if (!c) return null;
   const model = String(c.model || '').trim().slice(0, 120);
+  if (c.via === 'acp') { if (!AX.known(c.provider) || !AX.bin(c.provider)) throw new Error('That agent is not installed on this computer.'); return { via: 'acp', provider: c.provider, model: /^[\w.:@\/-]{1,120}$/.test(model) ? model : '' }; }
   if (c.via === 'codex') { if (!CX.bin()) throw new Error('Codex is not installed on this computer.'); return { via: 'codex', model: /^[\w.:-]{1,80}$/.test(model) ? model : '' }; }
   if (!['plan', 'key', 'local', 'server'].includes(c.via) || !model) throw new Error('Unknown model');
   if (c.via === 'plan' && !known(model)) throw new Error('Unknown model');
@@ -155,11 +161,11 @@ export async function connectServer(address, key) {
 }
 
 export async function state() {
-  const c = C.get(), [ollama, plan, covers, cx] = await Promise.all([OL.state(), Promise.resolve(AC.menuStatus()), AC.coverChoices(), CX.status()]);
+  const c = C.get(), [ollama, plan, covers, cx, clis] = await Promise.all([OL.state(), Promise.resolve(AC.menuStatus()), AC.coverChoices(), CX.status(), AX.all()]);
   const codex = { ...cx, models: cx.installed && cx.signedIn ? await CX.models().catch(() => []) : [] };
   const bots = Object.values(db.agents).filter(a => a.kind !== 2);
   return {
-    ollama, plan, codex, claude: !!C.claudeBin(), mode: C.mode(),
+    ollama, plan, codex, clis, claude: !!C.claudeBin(), mode: C.mode(),
     bots: bots.map(a => ({ id: a.id, name: a.name, purpose: a.purpose || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', main: isMain(a.id), brain: describe(choiceOf(a.id)) })),
     defaultModel: known(c.botModel) || 'opus', routines: c.routineBrain ? describe(c.routineBrain) : null,
     planOut: { how: c.planOut || 'wait', model: c.planOutModel || '', accounts: c.planOutAccounts || [] }, covers, server: { url: c.serverUrl || '', models: c.serverModels || [] },
