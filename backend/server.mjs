@@ -157,6 +157,7 @@ async function brokRoute(req, res, p, body) {
       a.updatedAtMs = Date.now(); save(); return json({ ok: true }); }
     if (p.startsWith('/brok/accounts/')) { const AC = await import('./accounts.mjs'); const op = p.slice(15);
       if (op === 'add') return json({ id: AC.add() });
+      if (op === 'link') return json({ id: await AC.link(input.dir) });
       if (op === 'add-key') return json({ id: await AC.addKey(input.key, input.label) });
       if (op === 'cancel') { AC.cancelSignIn(input.id); return json({ ok: true }); }
       if (op === 'select') return json(await AC.select(input.id));

@@ -9,7 +9,7 @@ import * as HV from './handover.mjs';
 import { CLAUDE, PROVIDERS, listModels } from './apiagent.mjs';
 
 export const NAMES = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5' };
-export const PLAN_OUT = ['wait', 'key', 'local'];
+export const PLAN_OUT = ['wait', 'key', 'local', 'account'];
 const LOCAL_DIR = path.join(P.DATA, 'claude-local');
 const isMain = id => id === db.settings.mainAgentId;
 const known = m => (NAMES[m] ? m : '');
@@ -31,18 +31,20 @@ function workerChoice(a) {
 }
 export const choiceOf = id => (isMain(id) ? mainChoice(db.agents[id]) : workerChoice(db.agents[id]));
 
-function standIn() {
+function standIn(id, wish, account) {
   const how = C.get().planOut;
+  if (how === 'account') { const other = account === undefined ? AC.cover(payer(id, wish)) : account; return other ? { via: 'plan', model: known(wish.model) || 'opus', account: other, cover: true } : null; }
   if (how === 'key' && KEYS.read('anthropic')) return { via: 'key', provider: 'anthropic', model: known(C.get().planOutKeyModel) || 'sonnet' };
   if (how === 'local' && C.get().planOutModel) return { via: 'local', model: C.get().planOutModel };
   return null;
 }
 const wishOf = (id, routine) => (routine && !isMain(id) && C.get().routineBrain) || choiceOf(id);
-export const covered = (id, { routine = false } = {}) => { const c = wishOf(id, routine); return c.via !== 'plan' || !AC.isOut(payer(id, c)) || !!standIn(); };
+export const covered = (id, { routine = false } = {}) => { const c = wishOf(id, routine); return c.via !== 'plan' || !AC.isOut(payer(id, c)) || !!standIn(id, c); };
 
 const label = c => c.via === 'plan' || c.provider === 'anthropic' ? NAMES[known(c.model) || familyOf(c.model)] || c.model : String(c.model).split('/').pop();
 const VIA = { plan: 'on your plan', key: 'on a key', local: P.MAC ? 'on this Mac' : 'on this computer', server: 'on your server' };
-export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: VIA[c.via] });
+const otherAccount = id => { const name = AC.nameOf(id); return `on your other Claude account${name ? ` (${name})` : ''}`; };
+export const describe = c => ({ via: c.via, model: c.model, provider: c.provider || '', account: c.account || '', name: label(c), where: c.cover ? otherAccount(c.account) : VIA[c.via] });
 
 const asApi = (provider, model, key = '', baseUrl) => ({ kind: 'api', brain: { apiProvider: provider, apiModel: model, apiKey: key, apiBaseUrl: baseUrl } });
 async function localEnv(model) {
@@ -72,7 +74,8 @@ async function ready(id, c) {
 
 export async function resolve(id, { routine = false } = {}) {
   const wish = wishOf(id, routine);
-  const out = wish.via === 'plan' && AC.isOut(payer(id, wish)) ? standIn() : null;
+  const spent = wish.via === 'plan' && AC.isOut(payer(id, wish));
+  const out = spent ? standIn(id, wish, C.get().planOut === 'account' ? await AC.coverReady(payer(id, wish)) : undefined) : null;
   const c = out || wish;
   const run = await ready(id, c), { model, account, ...about } = describe(c);
   return { ...about, ...run, standIn: !!out };
@@ -115,14 +118,21 @@ export async function choose(id, wish) {
 
 export const setRoutines = wish => { const c = clean(wish); C.set({ routineBrain: c }); return c && describe(c); };
 
-export function setPlanOut({ how, model }) {
+export async function setPlanOut({ how, model, accounts }) {
   if (!PLAN_OUT.includes(how)) throw new Error('Unknown setting');
+  if (how === 'account') {
+    const can = await AC.coverChoices(), others = can.filter(c => !c.current);
+    if (!others.length) throw new Error('Add another Claude account first, in Accounts and keys.');
+    const chosen = accounts || (can.some(c => c.on) ? can.filter(c => c.on).map(c => c.id) : others.length === 1 ? [others[0].id] : []);
+    C.set({ planOut: how });
+    return { how, model: '', accounts: await AC.setCovers(chosen) };
+  }
   if (how === 'key' && !KEYS.read('anthropic')) throw new Error('Add an Anthropic key first.');
   const local = OL.last().models.filter(m => m.tools);
   const pick = model || C.get().planOutModel || local[0]?.id;
   if (how === 'local' && !local.some(m => m.id === pick)) throw new Error('Download an open model first.');
   C.set({ planOut: how, ...(how === 'local' ? { planOutModel: pick } : {}) });
-  return { how, model: how === 'local' ? pick : '' };
+  return { how, model: how === 'local' ? pick : '', accounts: C.get().planOutAccounts || [] };
 }
 
 export async function connectServer(address, key) {
@@ -137,13 +147,13 @@ export async function connectServer(address, key) {
 }
 
 export async function state() {
-  const c = C.get(), [ollama, plan] = await Promise.all([OL.state(), Promise.resolve(AC.menuStatus())]);
+  const c = C.get(), [ollama, plan, covers] = await Promise.all([OL.state(), Promise.resolve(AC.menuStatus()), AC.coverChoices()]);
   const bots = Object.values(db.agents).filter(a => a.kind !== 2);
   return {
     ollama, plan, claude: !!C.claudeBin(), mode: C.mode(),
     bots: bots.map(a => ({ id: a.id, name: a.name, purpose: a.purpose || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '', main: isMain(a.id), brain: describe(choiceOf(a.id)) })),
     defaultModel: known(c.botModel) || 'opus', routines: c.routineBrain ? describe(c.routineBrain) : null,
-    planOut: { how: c.planOut || 'wait', model: c.planOutModel || '' }, server: { url: c.serverUrl || '', models: c.serverModels || [] },
+    planOut: { how: c.planOut || 'wait', model: c.planOutModel || '', accounts: c.planOutAccounts || [] }, covers, server: { url: c.serverUrl || '', models: c.serverModels || [] },
     keys: KEYS.SERVICES.filter(s => s.does.includes('thinking') && KEYS.read(s.id)).map(s => ({ id: s.id, name: s.name })), names: NAMES,
   };
 }
