@@ -6,8 +6,9 @@ const P = load('kit.js', 'modelpicker.js').ModelPicker;
 const plain = v => JSON.parse(JSON.stringify(v));
 
 const CODEX = { name: 'Codex', logo: 'OpenAI', installed: true, ready: true, version: '1.2.3', note: 'ChatGPT plan', problem: '', fix: '', models: [{ id: 'gpt-a', name: 'GPT A', note: 'Big' }] };
+const FAMILIES = [{ id: 'fable', name: 'Fable', note: 'Most capable', credits: true }, { id: 'opus', name: 'Opus', note: 'Smart', credits: false }, { id: 'sonnet', name: 'Sonnet', note: 'Lighter', credits: false }, { id: 'haiku', name: 'Haiku', note: 'Fast', credits: false }];
 const state = (over = {}) => ({
-  claude: true, names: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' }, keys: [], server: { url: '', models: [] },
+  claude: true, families: FAMILIES, keys: [], server: { url: '', models: [] },
   ollama: { running: true, memGB: 24, models: [{ id: 'gemma', ready: true, tools: true, need: 6 }, { id: 'tiny', ready: true, tools: false, need: 2 }, { id: 'big', ready: false, tools: true, need: 30 }] },
   clis: { codex: CODEX }, bots: [{ id: 'b1', name: 'Brok', main: true, brain: { via: 'plan', model: 'sonnet', provider: '' } }], ...over,
 });
@@ -45,7 +46,7 @@ test('a model belongs to the source it runs through', () => {
 });
 
 test('the plan offers each Claude model, or says what is missing', () => {
-  assert.deepEqual(plain(P.choices(state(), 'plan').map(o => o.b)), [{ via: 'plan', model: 'opus' }, { via: 'plan', model: 'sonnet' }, { via: 'plan', model: 'haiku' }]);
+  assert.deepEqual(plain(P.choices(state(), 'plan').map(o => o.b)), [{ via: 'plan', model: 'fable' }, { via: 'plan', model: 'opus' }, { via: 'plan', model: 'sonnet' }, { via: 'plan', model: 'haiku' }]);
   const none = P.choices(state({ claude: false }), 'plan');
   assert.equal(none.length, 1);
   assert.ok(none[0].off);
@@ -75,7 +76,7 @@ test('this computer offers downloaded models, and only those that can use tools'
 test('keys offer Claude models straight away and other services one step in', () => {
   const M = state({ keys: [{ id: 'anthropic', name: 'Anthropic' }, { id: 'openai', name: 'OpenAI' }] });
   const list = P.choices(M, 'key');
-  assert.deepEqual(plain(list.map(o => o.svc || o.b.model)), ['opus', 'sonnet', 'haiku', 'openai']);
+  assert.deepEqual(plain(list.map(o => o.svc || o.b.model)), ['fable', 'opus', 'sonnet', 'haiku', 'openai']);
   const found = P.choices(M, 'key', { svc: 'openai', list: ['gpt-big', 'gpt-small', 'other'], q: 'GPT' });
   assert.deepEqual(plain(found.map(o => o.b)), [{ via: 'key', provider: 'openai', model: 'gpt-big' }, { via: 'key', provider: 'openai', model: 'gpt-small' }]);
 });
@@ -127,18 +128,36 @@ const TWO = [{ id: 'default', name: 'me@home.example', short: 'me', plan: 'pro',
 
 test('with one Claude login the plan offers its models and names no account', () => {
   const list = P.choices(state({ accounts: [TWO[0]] }), 'plan');
-  assert.deepEqual(plain(list.map(o => o.b)), [{ via: 'plan', model: 'opus' }, { via: 'plan', model: 'sonnet' }, { via: 'plan', model: 'haiku' }]);
+  assert.deepEqual(plain(list.map(o => o.b)), [{ via: 'plan', model: 'fable' }, { via: 'plan', model: 'opus' }, { via: 'plan', model: 'sonnet' }, { via: 'plan', model: 'haiku' }]);
 });
 
 test('with several Claude logins the plan lists each one with its own models', () => {
   const list = P.choices(state({ accounts: TWO }), 'plan');
-  assert.deepEqual(plain(list.map(o => o.head || `${o.b.account}/${o.b.model}`)), ['me@home.example', 'default/opus', 'default/sonnet', 'default/haiku', 'me@work.example', 'dir_1/opus', 'dir_1/sonnet', 'dir_1/haiku']);
+  assert.deepEqual(plain(list.map(o => o.head || `${o.b.account}/${o.b.model}`)), ['me@home.example', 'default/fable', 'default/opus', 'default/sonnet', 'default/haiku', 'me@work.example', 'dir_1/fable', 'dir_1/opus', 'dir_1/sonnet', 'dir_1/haiku']);
   assert.equal(list[0].note, 'Pro plan');
-  assert.equal(list[4].note, 'Team plan. Used up for now');
+  assert.equal(list[5].note, 'Team plan. Used up for now');
+});
+
+test('a model that needs usage credits is switched off under a login that has them off, and says why', () => {
+  const logins = [{ ...TWO[0], credits: false }, { ...TWO[1], credits: true }];
+  const [, home, , , , , work] = P.choices(state({ accounts: logins }), 'plan');
+  assert.equal(home.b.model, 'fable');
+  assert.ok(home.off);
+  assert.match(home.note, /usage credits/);
+  assert.ok(!work.off);
+  assert.equal(work.note, 'Most capable');
+  const alone = P.choices(state({ accounts: [logins[0]] }), 'plan');
+  assert.deepEqual(plain(alone.map(o => !!o.off)), [true, false, false, false]);
+});
+
+test('a model that needs usage credits stays on offer when Claude Code has not said whether the login has them', () => {
+  const list = P.choices(state({ accounts: [{ ...TWO[0], credits: null }] }), 'plan');
+  assert.ok(!list[0].off);
+  assert.ok(!P.choices(state({ accounts: TWO }), 'plan', { accounts: false })[0].off);
 });
 
 test('logins are left out where a choice is not for one Bot', () => {
-  assert.equal(P.choices(state({ accounts: TWO }), 'plan', { accounts: false }).length, 3);
+  assert.equal(P.choices(state({ accounts: TWO }), 'plan', { accounts: false }).length, FAMILIES.length);
 });
 
 test('the same model on another login is a different choice', () => {

@@ -2,6 +2,7 @@ import { db, save } from './store.mjs';
 import * as C from './config.mjs';
 import * as U from './usage.mjs';
 import * as BM from './models.mjs';
+import * as CM from './claudemodels.mjs';
 import * as KEYS from './keys.mjs';
 import * as OL from './ollama.mjs';
 import * as PR from './prefs.mjs';
@@ -17,7 +18,7 @@ const paid = days => {
 export const OPS = {
   models: () => BM.state(),
   'model-choose': async x => ({ brain: await BM.choose(x.agentId, x.brain) }),
-  'model-default': x => { if (!BM.NAMES[x.model]) throw new Error('Unknown model'); C.set({ botModel: x.model }); return { ok: true }; },
+  'model-default': x => { if (!CM.onPlan(x.model)) throw new Error('Unknown model'); C.set({ botModel: x.model }); return { ok: true }; },
   'model-routines': x => ({ routines: BM.setRoutines(x.brain) }),
   'plan-out': x => BM.setPlanOut(x),
   'server-connect': x => BM.connectServer(x.url, x.key),

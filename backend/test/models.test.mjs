@@ -17,3 +17,9 @@ test('a model on the plan names no agent CLI', () => {
   assert.equal(d.logo, '');
   assert.equal(d.where, 'on your plan');
 });
+
+test('a Claude model is named the same whether it is chosen by its short name or its name on a key', () => {
+  assert.equal(M.describe({ via: 'plan', model: 'fable' }).name, 'Fable 5.2');
+  assert.equal(M.describe({ via: 'key', provider: 'anthropic', model: 'claude-fable-5-2' }).name, 'Fable 5.2');
+  assert.equal(M.describe({ via: 'key', provider: 'anthropic', model: 'claude-of-tomorrow' }).name, 'claude-of-tomorrow');
+});

@@ -75,7 +75,7 @@
     const bots = M.bots.map(b => `<div class="rw" data-k="${b.id}">${face(b, main, 32)}<div class="g"><b>${esc(b.name)}</b><small class="el">${esc(b.purpose)}</small></div><span class="dim num shr">${pct(b.id)}</span>${pill(b.id, b.brain)}</div>`).join('');
     return `${scrim()}<div class="sec"><h3>Each Bot</h3><div class="rows" data-k="bots">${bots}${popover('bots')}</div></div>
       <div class="sec"><h3>Every Bot</h3><div class="rows" data-k="every">${row('Routines', 'Scans and scheduled jobs. A lighter model here saves the most.', pill('routines', M.routines, 'Same as the Bot'), { key: 'rt' })}${popover('every')}</div>
-        ${row('Bots without a choice of their own', 'New Bots start with this on your plan', seg('defModel', Object.entries(M.names), M.defaultModel, 'Model for new Bots'))}</div>
+        ${row('Bots without a choice of their own', 'New Bots start with this on your plan', seg('defModel', M.families.filter(m => !m.credits).map(m => [m.id, m.name]), M.defaultModel, 'Model for new Bots'))}</div>
       <div class="sec"><h3>Where models come from</h3><p>Open one to set it up.</p><div class="rows srcs" data-k="srcs">${sourceRows(M)}</div></div>`;
   }
   function planView(M) {

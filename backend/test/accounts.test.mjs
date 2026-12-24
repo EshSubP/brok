@@ -41,3 +41,16 @@ test('nothing is carried for a chat that does not exist, or for another Bot', ()
   assert.ok(!fs.existsSync(file('acct_b', 'missing.jsonl')));
   assert.ok(!fs.existsSync(file('acct_c', 's1.jsonl')));
 });
+
+test('a login says whether its usage credits are on, or nothing when Claude Code has not said', () => {
+  const says = (account, json) => fs.writeFileSync(path.join(ROOT, account, '.claude.json'), json);
+  says('acct_a', JSON.stringify({ oauthAccount: { hasExtraUsageEnabled: true } }));
+  says('acct_b', JSON.stringify({ oauthAccount: { hasExtraUsageEnabled: false } }));
+  says('acct_c', JSON.stringify({ oauthAccount: {} }));
+  assert.equal(AC.creditsOf('acct_a'), true);
+  assert.equal(AC.creditsOf('acct_b'), false);
+  assert.equal(AC.creditsOf('acct_c'), null);
+  says('acct_c', 'not json');
+  assert.equal(AC.creditsOf('acct_c'), null);
+  assert.equal(AC.creditsOf('acct_never_made'), null);
+});

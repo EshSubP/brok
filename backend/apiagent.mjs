@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as C from './config.mjs';
 import * as V from './vision.mjs';
+import * as CM from './claudemodels.mjs';
 
 export const PROVIDERS = {
   openai: { name: 'OpenAI', base: 'https://api.openai.com/v1' },
@@ -108,7 +109,6 @@ export function heal(history) {
   return history;
 }
 
-export const CLAUDE = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5' };
 export const canChoose = () => !!prov(C.get()).anthropic;
 const ownThoughts = b => b.type === 'thinking' || b.type === 'redacted_thinking';
 function forgetThoughts(history) {
@@ -118,7 +118,7 @@ function forgetThoughts(history) {
 
 export async function turn(userText, h) {
   const c = { ...C.get(), ...h.brain }, p = prov(c);
-  if (/-(opus|sonnet)-5-6$/.test(c.apiModel)) h.request = { max_tokens: 32000, output_config: { effort: 'low' } };
+  if (CM.byApi(c.apiModel)?.thinks) h.request = { max_tokens: 32000, output_config: { effort: 'low' } };
   h.keepThoughts = true;
   if (!c.apiModel || (!c.apiKey && !p.noKey)) throw new Error('Pick a provider, paste a key and choose a model in Brok setup.');
   const tools = [...BUILTIN, ...h.brokTools.map(t => ({ ...t, name: 'brok_' + t.name, brok: true }))];

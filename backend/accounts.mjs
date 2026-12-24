@@ -307,9 +307,14 @@ export async function choices() {
 }
 export function rename(id, label) { (db.accountLabels ??= {})[id] = String(label || '').slice(0, 40); save(); }
 export const nameOf = id => (db.accountLabels ?? {})[id] || statusCache.get(id)?.v.email || '';
+const profileFile = id => path.join(dirOf(id) || os.homedir(), '.claude.json');
+// Whether a login has usage credits turned on, as Claude Code last heard: true, false, or null when it has not said.
+export function creditsOf(id) {
+  try { const on = JSON.parse(fs.readFileSync(profileFile(id), 'utf8')).oauthAccount?.hasExtraUsageEnabled; return typeof on === 'boolean' ? on : null; } catch { return null; }
+}
 export async function logins() {
   const cur = currentId(), rows = await Promise.all(planIds().filter(isPlan).map(async id => ({ id, status: await authStatus(id) })));
-  return rows.filter(r => r.status.loggedIn).map(r => ({ id: r.id, current: r.id === cur, short: shortName(r), plan: r.status.plan || '', out: isOut(r.id),
+  return rows.filter(r => r.status.loggedIn).map(r => ({ id: r.id, current: r.id === cur, short: shortName(r), plan: r.status.plan || '', out: isOut(r.id), credits: creditsOf(r.id),
     name: (db.accountLabels ?? {})[r.id] || r.status.email || (r.id === 'default' ? "This computer's Claude login" : 'Claude account') }));
 }
 export async function coverChoices() {

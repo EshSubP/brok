@@ -5,6 +5,7 @@ import path from 'node:path';
 import { db, now, rid } from './store.mjs';
 import * as C from './config.mjs';
 import * as API from './apiagent.mjs';
+import * as CM from './claudemodels.mjs';
 import * as KEYS from './keys.mjs';
 import * as A from './approvals.mjs';
 import * as U from './usage.mjs';
@@ -471,7 +472,7 @@ function mind() {
   const c = C.get();
   if (C.apiReady() && c.apiProvider !== 'ollama') return c;
   const apiKey = KEYS.read('anthropic');
-  return apiKey ? { ...c, apiProvider: 'anthropic', apiModel: API.CLAUDE.haiku, macModel: '', apiKey } : null;
+  return apiKey ? { ...c, apiProvider: 'anthropic', apiModel: CM.apiOf('haiku'), macModel: '', apiKey } : null;
 }
 export const able = () => !!mind();
 const NO_KEY = "This is not switched on: using the user's Mac needs an Anthropic key, added by the user in Settings, Accounts and keys. It is a model key, the Mac itself has none. Never ask for the key in this chat. If they did not ask for something on their Mac, do not mention this and just answer them.";

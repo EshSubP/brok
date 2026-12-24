@@ -6,7 +6,7 @@
 window.ModelPicker = (() => {
   const { esc, ICONS, paint, wire } = Kit, G = BrokLogos;
   const SERVICE = { anthropic: 'Anthropic', deepgram: 'Deepgram', google: 'Google Gemini', openai: 'OpenAI', openrouter: 'OpenRouter', groq: 'Groq', xai: 'xAI', fal: 'fal', replicate: 'Replicate' };
-  const MODEL_NOTE = { opus: 'Smartest, uses the plan fastest', sonnet: 'Strong at most work, lighter', haiku: 'Fast, for short jobs' };
+  const NO_CREDITS = 'Needs usage credits, which this login has turned off';
   const GLYPH = { key: 'M11 12l8-8M16 7l3 3M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', local: 'M4 5h16v11H4zM9 20h6M12 16v4' };
   const RAIL_STEP = 40, FOCUS_MS = 40, RECHECK_MS = 1200, RECHECKS = 4;
 
@@ -15,7 +15,7 @@ window.ModelPicker = (() => {
   const glyph = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
   const badge = s => s.glyph ? glyph(s.glyph) : icon(s.logo, s.tag);
   const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  const family = m => /qwen/i.test(m) ? G.Qwen : /gpt|^o\d/i.test(m) ? G.OpenAI : /gem(ma|ini)/i.test(m) ? G['Google Gemini'] : /grok/i.test(m) ? G.xAI : /claude|opus|sonnet|haiku/i.test(m) ? G.Anthropic : G.Ollama;
+  const family = m => /qwen/i.test(m) ? G.Qwen : /gpt|^o\d/i.test(m) ? G.OpenAI : /gem(ma|ini)/i.test(m) ? G['Google Gemini'] : /grok/i.test(m) ? G.xAI : /claude|fable|opus|sonnet|haiku/i.test(m) ? G.Anthropic : G.Ollama;
   const mark = b => b.via === 'plan' ? G.Claude : b.via === 'cli' ? G[b.logo] || (b.model ? family(b.model) : '') : b.via === 'key' ? G[SERVICE[b.provider]] : b.via === 'server' ? G['LM Studio'] : family(b.model);
   const sourceOf = b => b?.via === 'cli' ? `cli:${b.provider}` : b?.via || 'plan';
   const same = (a, b) => !!a && !!b && a.via === b.via && (a.model === b.model || (b.via !== 'cli' && a.model.includes(b.model))) && (a.provider || '') === (b.provider || '') && (b.account === undefined || (a.account || '') === b.account);
@@ -46,17 +46,19 @@ window.ModelPicker = (() => {
   }
   function planChoices(M, logins) {
     if (!M.claude) return [{ off: 1, name: 'Claude Code is not installed', note: 'Install it to use a Claude plan', src: G.Claude }];
-    const of = account => Object.entries(M.names).map(([m, t]) => ({ b: { via: 'plan', model: m, ...(account ? { account } : {}) }, name: t, note: MODEL_NOTE[m], src: G.Claude }));
-    return logins.length > 1 ? logins.flatMap(a => [{ head: a.name, note: planNote(a) }, ...of(a.id)]) : of('');
+    const of = (login, named) => M.families.map(m => {
+      const off = m.credits && login?.credits === false;
+      return { b: { via: 'plan', model: m.id, ...(named ? { account: login.id } : {}) }, name: m.name, note: off ? NO_CREDITS : m.note, off, src: G.Claude };
+    });
+    return logins.length > 1 ? logins.flatMap(a => [{ head: a.name, note: planNote(a) }, ...of(a, true)]) : of(logins[0], false);
   }
   function choices(M, source, { svc = '', list = null, q = '', main = false, accounts = true } = {}) {
-    const names = Object.entries(M.names);
     if (source === 'plan') return planChoices(M, accounts ? M.accounts || [] : []);
     if (source.startsWith('cli:')) return cliChoices(source.slice(4), M.clis[source.slice(4)]);
     if (source === 'server') return M.server.models.map(m => ({ b: { via: 'server', model: m }, name: m, note: 'On your server', src: G['LM Studio'] }));
     if (source === 'local') return localChoices(M.ollama);
     if (svc) return (list || []).filter(m => m.toLowerCase().includes(q.toLowerCase())).slice(0, 60).map(m => ({ b: { via: 'key', provider: svc, model: m }, name: m, note: '', src: G[SERVICE[svc]] }));
-    return M.keys.flatMap(k => k.id === 'anthropic' ? names.map(([m, t]) => ({ b: { via: 'key', provider: 'anthropic', model: m }, name: t, note: 'Anthropic', src: G.Anthropic }))
+    return M.keys.flatMap(k => k.id === 'anthropic' ? M.families.map(m => ({ b: { via: 'key', provider: 'anthropic', model: m.id }, name: m.name, note: 'Anthropic', src: G.Anthropic }))
       : [{ svc: k.id, name: k.name, note: main ? 'Choose any model on your key' : 'Files, commands and web. No browser of its own', src: G[SERVICE[k.id]] }]);
   }
 

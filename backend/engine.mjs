@@ -34,6 +34,7 @@ import * as NOTES from './notes.mjs';
 import * as AS from './aside.mjs';
 import * as APPS from './apps.mjs';
 import * as BM from './models.mjs';
+import * as CM from './claudemodels.mjs';
 import * as J from './jobs.mjs';
 import * as H from './harnesses.mjs';
 import { BROK_FILES, BROK_DIRS } from './offlimits.mjs';
@@ -42,7 +43,6 @@ import { WORK } from './skills.mjs';
 // Bundled browser tool, run with Brok's own Node (the background service has no node/npx on PATH).
 const PLAYWRIGHT_MCP = fileURLToPath(new URL('./node_modules/@playwright/mcp/cli.js', import.meta.url));
 const running = new Map();
-export const MODELS = ['opus', 'sonnet', 'haiku'];
 export const ACCESS = ['ask', 'auto', 'full'];
 
 const CHROME_PROMPT = `You can also drive the user's own Google Chrome (their real, logged-in browser) with the claude-in-chrome tools. ` +
@@ -87,7 +87,6 @@ function systemPrompt(agent, fresh = false, brain = null) {
   ].filter(Boolean).join('\n\n');
 }
 
-const FALLBACK = { opus: 'sonnet', sonnet: 'opus', haiku: 'sonnet' };
 const TOOL_NAMES = { Bash: 'runCommand', Read: 'readFile', Write: 'writeFile', Edit: 'editFile', MultiEdit: 'editFile', Glob: 'findFiles',
   Grep: 'searchFiles', WebSearch: 'searchWeb', WebFetch: 'readWebPage', Task: 'delegateTask', Agent: 'delegateTask', TodoWrite: 'updatePlan', NotebookEdit: 'editNotebook' };
 function toolName(n) { if (TOOL_NAMES[n]) return TOOL_NAMES[n]; const m = n.match(/^mcp__[^_]+(?:_[^_]+)*?__(.+)$/); return (m ? m[1] : n).replace(/[_-](\w)/g, (_, c) => c.toUpperCase()); }
@@ -344,7 +343,7 @@ function startClaude(agentId, agent, text, state, box, fresh, brain) {
   else if (C.get().useChrome) args.push('--chrome');
   if (session && !fresh) args.push('--resume', session);
   args.push('--model', brain.model);
-  if (FALLBACK[brain.model]) args.push('--fallback-model', FALLBACK[brain.model]);
+  if (CM.fallbackOf(brain.model)) args.push('--fallback-model', CM.fallbackOf(brain.model));
   const bin = C.claudeBin();
   if (!bin) { T.append(tx, { kind: 'notice', text: 'No agent found. Install Claude Code (or add an API key) in Settings.' }); failAlert(agentId); running.set(agentId, state); return finish(agentId, state, false); }
   const child = spawn(bin, args, { cwd, env: { ...process.env, PATH: PL.toolPath(), CLAUDECODE: '', MCP_TOOL_TIMEOUT: '86400000', ...brain.env, ...SEC.load(agentId) }, stdio: ['pipe', 'pipe', 'pipe'] });
