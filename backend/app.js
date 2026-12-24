@@ -1102,6 +1102,7 @@ $('connectBtn').onclick = () => openSettings('plugins');
 $('send').onclick = send;
 $('attach').onclick = e => dictating() ? Dictate.cancel() : $('menu').classList.contains('show') ? closeMenu() : popMenu(e.currentTarget, `<button data-act="add-files">${ICON.file}Add files</button>${window.brokWindow ? `<button data-act="add-folder">${ICON.folder}Add a folder</button>` : ''}<button data-act="point-at">${ICON.point}Point at something</button><button data-act="grab-area">${ICON.area}Show part of the screen</button>`);
 $('modelBtn').onclick = e => { e.stopPropagation(); closeMenu(); modelMenu($('modelBtn')); };
+$('modelBtn').onpointerenter = () => BrokSettings.load('models');
 $('file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('sideClose').onclick = closeSide;
 $('sideWide').onclick = () => $('side').classList.toggle('wide');

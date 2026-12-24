@@ -8,7 +8,7 @@ window.ModelPicker = (() => {
   const SERVICE = { anthropic: 'Anthropic', deepgram: 'Deepgram', google: 'Google Gemini', openai: 'OpenAI', openrouter: 'OpenRouter', groq: 'Groq', xai: 'xAI', fal: 'fal', replicate: 'Replicate' };
   const MODEL_NOTE = { opus: 'Smartest, uses the plan fastest', sonnet: 'Strong at most work, lighter', haiku: 'Fast, for short jobs' };
   const GLYPH = { key: 'M11 12l8-8M16 7l3 3M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', local: 'M4 5h16v11H4zM9 20h6M12 16v4' };
-  const RAIL_STEP = 40, FOCUS_MS = 40;
+  const RAIL_STEP = 40, FOCUS_MS = 40, RECHECK_MS = 1200, RECHECKS = 4;
 
   const img = (src, n = 15) => `<img src="${src}" width="${n}" height="${n}" alt="">`;
   const icon = (src, tag, n = 18) => src ? img(src, n) : `<span class="mtag" aria-hidden="true">${esc(String(tag || '?').slice(0, 2).toUpperCase())}</span>`;
@@ -63,7 +63,7 @@ window.ModelPicker = (() => {
   function create(o) {
     const s = { src: 'plan', svc: '', list: null, err: '', q: '' };
     const open = () => Object.assign(s, { src: sourceOf(o.current()), svc: '', list: null, err: '', q: '' });
-    const option = (opt, cur) => opt.head ? `<div class="acct" data-k="${esc(`login ${opt.head}`)}"><b>${esc(opt.head)}</b>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</div>` : `<button type="button" class="op1" data-k="${esc(`${opt.b?.account || ''} ${opt.svc || opt.name}`)}" ${opt.off ? 'disabled' : ''} data-do="${opt.svc ? 'svc' : 'choose'}" data-v="${esc(opt.svc || JSON.stringify(opt.b || {}))}">${icon(opt.src, opt.tag)}<span class="g">${esc(opt.name)}${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</span>${same(cur, opt.b) ? ICONS.tick() : ''}</button>`;
+    const option = (opt, cur) => opt.head ? `<div class="acct" data-k="${esc(`login ${opt.head}`)}"><b>${esc(opt.head)}</b>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</div>` : `<button type="button" class="op1" data-k="${esc(`${opt.b?.account || ''} ${opt.svc || opt.name}`)}" ${opt.off ? 'disabled' : ''} data-do="${opt.svc ? 'svc' : 'choose'}" data-v="${esc(opt.svc || JSON.stringify(opt.b || {}))}"${opt.note ? ` title="${esc(opt.note)}"` : ''}>${icon(opt.src, opt.tag)}<span class="g"><span class="nm">${esc(opt.name)}</span>${opt.note ? `<small>${esc(opt.note)}</small>` : ''}</span>${same(cur, opt.b) ? ICONS.tick() : ''}</button>`;
     function html() {
       const M = o.data();
       if (!M) return '<div class="mpk one"><p class="dim none">Looking at what you have…</p></div>';
@@ -72,7 +72,7 @@ window.ModelPicker = (() => {
       const head = s.svc ? `<div class="back"><button type="button" class="lnk" data-do="svcBack">${esc(SERVICE[s.svc])}</button><input class="fld" id="svcq" placeholder="Find a model" aria-label="Find a model" data-in="svcFind" value="${esc(s.q)}"></div>`
         : `<div class="mh"><b>${esc(on.name)}</b><small>${esc(on.note)}</small></div>`;
       const wait = s.svc && !s.list ? `<p class="dim none">${s.err ? esc(s.err) : 'Asking for the list…'}</p>` : '';
-      const clear = none ? `<button type="button" class="op1" data-k="same" data-do="choose" data-v="same"><span class="g">${esc(none.name)}${none.note ? `<small>${esc(none.note)}</small>` : ''}</span>${cur ? '' : ICONS.tick()}</button>` : '';
+      const clear = none ? `<button type="button" class="op1" data-k="same" data-do="choose" data-v="same"><span class="g"><span class="nm">${esc(none.name)}</span>${none.note ? `<small>${esc(none.note)}</small>` : ''}</span>${cur ? '' : ICONS.tick()}</button>` : '';
       const add = on.id === 'key' && !s.svc && o.addKey ? '<button type="button" class="op1 dim" data-k="addKey" data-do="addKey"><span class="g">Add another key</span></button>' : '';
       const more = o.more ? '<button type="button" class="op1 dim ft" data-do="more"><span class="g">Model settings</span></button>' : '';
       return `<div class="mpk"><div class="rail" role="group" aria-label="Where the model comes from"><div class="glide" style="transform:translateY(${at * RAIL_STEP}px)"></div>${rail}</div>
@@ -117,7 +117,8 @@ window.ModelPicker = (() => {
     wire(el, p.does); document.body.append(el); anchor.setAttribute('aria-expanded', 'true');
     p.open(); draw();
     requestAnimationFrame(() => { el.classList.add('open'); el.querySelector('.op1:not(:disabled)')?.focus({ preventScroll: true }); });
-    o.load?.().then(draw);
+    const renew = left => o.load?.().then(() => { draw(); if (left && pop?.el === el && Object.values(o.data()?.clis || {}).some(c => c.checking)) setTimeout(() => renew(left - 1), RECHECK_MS); });
+    renew(RECHECKS);
   }
 
   return { SERVICE, img, icon, badge, family, mark, sourceOf, same, title, planNote, sources, choices, create, show, hide };

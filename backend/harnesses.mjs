@@ -7,6 +7,9 @@
 //     o: { id, cwd, text, system, model, thread, env, path, mcp, blocked, hide }
 //     h: { onThread(id), onText(delta), onTextEnd(), onTool(id, name, input), onToolDone(id, ok, output),
 //          approve(tool, input) -> { behavior: 'allow' | 'deny' }, onUsage(model, { input_tokens, cache_read_input_tokens, output_tokens }) }
+import path from 'node:path';
+import * as P from './platform.mjs';
+import { lastKnown } from './lastknown.mjs';
 import { harness as codex } from './codex.mjs';
 import { harnesses as acp } from './acp.mjs';
 
@@ -15,7 +18,11 @@ const ALL = { codex, ...acp };
 export const get = id => Object.hasOwn(ALL, id) ? ALL[id] : null;
 export const nameOf = id => get(id)?.name || 'That agent';
 export const logoOf = id => get(id)?.logo || '';
-export const state = async () => Object.fromEntries(await Promise.all(Object.entries(ALL).map(async ([id, h]) => [id, { name: h.name, logo: h.logo, ...await h.status() }])));
+const FRESH_MS = 60_000;
+const UNSEEN = name => ({ installed: false, ready: false, version: '', note: '', problem: `${name} could not be checked`, fix: 'Try again in a moment', models: [] });
+const seen = lastKnown({ look: id => ALL[id].status(), freshMs: FRESH_MS, file: path.join(P.DATA, 'agent-clis.json') });
+// For showing, not for running: each harness as it was last seen, with checking set while it is looked at again.
+export const state = async () => Object.fromEntries(await Promise.all(Object.entries(ALL).map(async ([id, h]) => { const s = await seen.get(id); return [id, { name: h.name, logo: h.logo, ...(s.value || UNSEEN(h.name)), checking: s.checking }]; })));
 
 // Throws, in words for the user, when a Bot cannot run on this harness right now.
 export async function ready(id) {
