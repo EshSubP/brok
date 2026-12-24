@@ -1,6 +1,6 @@
 window.BrokVoice = (() => {
-  const RATE = 16000, FRAME = 1024, VOICE_PEAK = .02, SETTLE_MS = 2500, MIN_CLIP_BYTES = 2000;
-  const NO_KEY = 'Brok hears you, but needs a Deepgram key to write it down. Add one in Settings, Accounts and keys.';
+  const { RATE } = BrokTape, VOICE_PEAK = .02, SETTLE_MS = 2500, MIN_CLIP_SECONDS = .25;
+  const NOTHING_HEARS = 'Brok hears you, but has nothing to write your words down with. Add a Deepgram key or install a model in Settings, Voice.';
   const LIVE = `ws://${location.host || '127.0.0.1:8799'}/brok/stt-live`;
 
   const tidy = t => String(t || '').replace(/\s+/g, ' ').replace(/\s+([,.!?;:])/g, '$1').trim();
@@ -10,17 +10,12 @@ window.BrokVoice = (() => {
     for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
     return btoa(s);
   }
-  function pcm16(samples) {
-    const out = new Int16Array(samples.length);
-    for (let i = 0; i < samples.length; i++) { const v = Math.max(-1, Math.min(1, samples[i])); out[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
-    return out.buffer;
-  }
   const peakOf = samples => { let peak = 0; for (const x of samples) peak = Math.max(peak, Math.abs(x)); return peak; };
 
-
-  async function transcribeClip(blob) {
-    if (blob.size < MIN_CLIP_BYTES) return '';
-    const r = await fetch('/brok/app/transcribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ audio: base64(await blob.arrayBuffer()), mime: blob.type }) });
+  // Everything said, as one recording: what an engine with no live words is given, and what a live one falls back on.
+  async function transcribeClip(clip) {
+    if (BrokTape.seconds(clip) < MIN_CLIP_SECONDS) return '';
+    const r = await fetch('/brok/app/transcribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ audio: base64(clip), mime: 'audio/wav' }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error(j.error || 'Could not write that down');
     return tidy(j.text);
@@ -29,10 +24,8 @@ window.BrokVoice = (() => {
   async function listen({ agentId = '', onText = () => {}, onLevel = () => {}, silenceMs = 1800, emptyMs = 10_000, maxMs = 90_000 } = {}) {
     const session = fetch(`/brok/stt-token?agent=${encodeURIComponent(agentId)}`).then(r => r.json()).catch(() => ({}));
     const stream = await BrokEars.mic();
-    const ctx = new AudioContext({ sampleRate: RATE }), source = ctx.createMediaStreamSource(stream), tap = ctx.createScriptProcessor(FRAME, 1, 1);
-    const clip = [], backup = new MediaRecorder(stream);
     const committed = [], queued = [], startedAt = Date.now();
-    let partial = '', socket = null, failed = false, over = false, closed = false, heard = false, lastSoundAt = startedAt, loudest = 0, settle = null, resolve, reject;
+    let partial = '', socket = null, failed = false, over = false, closed = false, heard = false, lastSoundAt = startedAt, loudest = 0, wroteMs = 0, settle = null, resolve, reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
     done.catch(() => {});
 
@@ -41,34 +34,39 @@ window.BrokVoice = (() => {
     const report = () => { const text = tidy(committed.concat(partial).join(' ')); onText({ text, shown: look(text), partial: tidy(partial) }); };
     const fail = () => { failed = true; settle?.(); };
     const send = message => { if (socket?.readyState === 1) socket.send(message); else if (!failed) queued.push(message); };
-    const push = samples => send(pcm16(samples));
+    const tape = BrokTape.record(stream, (samples, sound) => {
+      const peak = peakOf(samples), at = Date.now();
+      send(sound); onLevel(peak);
+      loudest = Math.max(loudest, peak);
+      if (peak > VOICE_PEAK) { heard = true; lastSoundAt = at; }
+      if (heard && at - lastSoundAt > silenceMs) stop();
+      else if (!heard && at - startedAt > emptyMs) cancel();
+      else if (at - startedAt > maxMs) stop();
+    });
     const closeAll = () => {
       closed = true;
-      tap.onaudioprocess = null;
-      try { tap.disconnect(); source.disconnect(); } catch {}
-      ctx.close().catch(() => {});
+      tape.end();
       stream.getTracks().forEach(t => t.stop());
       if (socket && socket.readyState < 2) socket.close();
     };
-    const stopBackup = () => new Promise(r => { if (backup.state === 'inactive') return r(); backup.onstop = r; backup.stop(); });
 
     async function stop() {
       if (over) return; over = true;
-      tap.onaudioprocess = null;
-      const clipReady = stopBackup();
-      if (!failed) { push(new Float32Array(RATE / 2)); send(JSON.stringify({ type: 'Finalize' })); await new Promise(r => { settle = r; setTimeout(r, SETTLE_MS); }); }
-      await clipReady; closeAll();
+      const said = tape.end();
+      if (!failed) { send(BrokTape.pcm16(new Float32Array(RATE / 2))); send(JSON.stringify({ type: 'Finalize' })); await new Promise(r => { settle = r; setTimeout(r, SETTLE_MS); }); }
+      closeAll();
       const live = tidy(committed.concat(partial).join(' '));
       if (live && !failed) return resolve(live);
       if (!heard) return resolve(live);
-      transcribeClip(new Blob(clip, { type: backup.mimeType })).then(t => resolve(t || live), e => live ? resolve(live) : reject(e));
+      const asked = Date.now();
+      transcribeClip(said).then(t => { wroteMs = Date.now() - asked; resolve(t || live); }, e => live ? resolve(live) : reject(e));
     }
-    function cancel() { if (over) return; over = true; stopBackup(); closeAll(); resolve(null); }
+    function cancel() { if (over) return; over = true; closeAll(); resolve(null); }
 
     session.then(s => {
       if (closed || (over && !settle)) return;
       relaxed = !!s.relaxed;
-      if (s.able === false) { over = true; stopBackup(); closeAll(); return reject(new Error(NO_KEY)); }
+      if (s.able === false) { over = true; closeAll(); return reject(new Error(NOTHING_HEARS)); }
       if (!s.live) return fail();
       socket = new WebSocket(`${LIVE}?agent=${encodeURIComponent(agentId)}`);
       socket.onopen = () => queued.splice(0).forEach(m => socket.send(m));
@@ -84,19 +82,7 @@ window.BrokVoice = (() => {
       };
     });
 
-    backup.ondataavailable = e => e.data.size && clip.push(e.data);
-    backup.start();
-    tap.onaudioprocess = e => {
-      const samples = new Float32Array(e.inputBuffer.getChannelData(0)), peak = peakOf(samples), at = Date.now();
-      push(samples); onLevel(peak);
-      loudest = Math.max(loudest, peak);
-      if (peak > VOICE_PEAK) { heard = true; lastSoundAt = at; }
-      if (heard && at - lastSoundAt > silenceMs) stop();
-      else if (!heard && at - startedAt > emptyMs) cancel();
-      else if (at - startedAt > maxMs) stop();
-    };
-    source.connect(tap); tap.connect(ctx.destination);
-    return { done, stop, cancel, look, name: stream.brokName, loudest: () => loudest, seconds: () => (Date.now() - startedAt) / 1000 };
+    return { done, stop, cancel, look, name: stream.brokName, loudest: () => loudest, seconds: () => (Date.now() - startedAt) / 1000, wroteMs: () => wroteMs };
   }
   return { listen };
 })();

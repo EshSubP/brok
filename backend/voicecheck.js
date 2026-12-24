@@ -108,7 +108,7 @@ window.VoiceCheck = (() => {
     const rec = recorder;
     if (run !== v.run) return rec.cancel();
     openMeters(run);
-    return { text: await rec.done || '', loudest: rec.loudest() };
+    return { text: await rec.done || '', loudest: rec.loudest(), wroteMs: rec.wroteMs() };
   }
   async function hearSound(run) {
     const stream = await BrokEars.mic();
@@ -127,7 +127,7 @@ window.VoiceCheck = (() => {
     catch (e) { if (run === v.run) finish(...(RESULTS[e.code] ? [e.code] : await serviceFault('unclear'))); return; }
     if (run !== v.run) return;
     const { hits } = matched(heard.text), mic = using('mic'), peak = meters?.heard.get(mic?.name)?.peak ?? heard.loudest, low = mic?.level !== null && mic?.level < LOW && peak < LOUD_PEAK;
-    if (hits >= ENOUGH_WORDS) return answer(run, hits);
+    if (hits >= ENOUGH_WORDS) return answer(run, hits, heard.wroteMs);
     if (low) return finish('low', { level: mic.level, words: hits });
     if (peak < DEAD_PEAK) return finish('silent', { name: mic.name });
     if (!sound.saved.writes) return finish('key');
@@ -140,7 +140,7 @@ window.VoiceCheck = (() => {
     return [{ none: 'key', refused: 'refused', offline: 'offline', down: 'down' }[service] || otherwise];
   }
 
-  async function answer(run, hits) {
+  async function answer(run, hits, wroteMs = 0) {
     last = { heard: closeMeters() || last?.heard }; level = 0;
     const speaker = using('speaker');
     if (!sound.saved.talks) return finish('mute');
@@ -153,17 +153,18 @@ window.VoiceCheck = (() => {
     } });
     await Promise.race([mine.ended, new Promise(r => setTimeout(r, REPLY_MS))]);
     if (run !== v.run) return;
-    if (words.parts.length) return finish('good', { all: hits >= LINE.length - 1, name: speaker?.name || 'your speaker' });
+    if (words.parts.length) return finish('good', { all: hits >= LINE.length - 1, name: speaker?.name || 'your speaker', wroteMs });
     const fault = await serviceFault('down'); if (run === v.run) finish(...fault);
   }
 
   const nearSpeaker = () => sound.speaker.find(d => d.kind === 'builtin' && !d.on) || sound.speaker.find(d => !d.on && ['usb', 'bluetooth', 'other'].includes(d.kind));
   const useMic = (best, title) => best ? [title || `Use ${best}`, 'mic', best] : null;
   const AGAIN = ['Try again', 'again'], REPORT = ['Copy a report', 'report'];
-  const KEY = { title: 'Brok hears you, but cannot write it down', text: 'Turning your voice into words needs a Deepgram key, and there is none yet.', acts: [['Add a key', 'keys'], REPORT] };
+  const KEY = { title: 'Brok hears you, but cannot write it down', text: 'Turning your voice into words needs a Deepgram key or a model on this Mac, and there is neither yet.', acts: [['Choose one', 'listens'], REPORT] };
+  const took = ms => ms ? ` It took ${(ms / 1000).toFixed(1)} seconds to write down.` : '';
   const computer = () => sound?.saved.mac === false ? 'Your computer' : 'Your Mac';
   const RESULTS = {
-    good: r => ({ title: 'You two are good to go', text: `Brok heard ${r.all ? 'every word' : 'you'}, and answered through ${r.name}.`, acts: [['Done', 'done'], ['I did not hear Brok', 'unheard']] }),
+    good: r => ({ title: 'You two are good to go', text: `Brok heard ${r.all ? 'every word' : 'you'}, and answered through ${r.name}.${took(r.wroteMs)}`, acts: [['Done', 'done'], ['I did not hear Brok', 'unheard']] }),
     unheard: () => { const s = using('speaker'), other = nearSpeaker(); return { title: 'Brok answered, but not where you are', text: s ? `The sound went to ${s.name}${s.kind === 'monitor' ? ', which is a monitor' : ''}${s.level !== null && s.level < LOW ? `, and its volume is only ${s.level}%` : ''}.` : 'No speaker is connected.', acts: [other && [`Use ${other.name}`, 'speaker', other.name], ['Play it again', 'replay']] }; },
     low: r => ({ title: `Your microphone is turned down to ${r.level}%`, text: `${r.words ? `Brok only caught ${r.words} of ${LINE.length} words.` : 'Brok could not make out any words.'}${r.best ? ` ${r.best} picks you up much better.` : ''}`, acts: [['Turn it up', 'louder'], useMic(r.best) || REPORT] }),
     silent: r => ({ title: `${r.name} is silent`, text: r.best ? `No sound is coming from it at all. ${r.best} hears you well.` : 'No sound is coming from it at all. Check that it is plugged in and not muted, or choose another one above.', acts: [useMic(r.best) || AGAIN, REPORT] }),
@@ -177,7 +178,7 @@ window.VoiceCheck = (() => {
     refused: () => ({ title: 'Deepgram did not accept your key', text: 'Brok uses Deepgram to turn your voice into words. Copy the key again and replace the old one.', acts: [['Change the key', 'keys'], REPORT] }),
     offline: () => ({ title: 'Brok is offline', text: 'Your voice is turned into words online. Check your internet, then try again.', acts: [AGAIN, REPORT] }),
     down: () => ({ title: 'Deepgram is not answering', text: 'Your microphone works. The service that turns your voice into words does not answer right now. Try again in a few minutes.', acts: [AGAIN, REPORT] }),
-    mute: () => ({ title: 'Brok hears you, but has no voice yet', text: 'Brok needs a Deepgram key to speak.', acts: [['Add a key', 'keys'], REPORT] }),
+    mute: () => ({ title: 'Brok hears you, but has no voice yet', text: 'Choose who speaks for Brok, further down this page.', acts: [['Choose a voice', 'speaks'], REPORT] }),
     hushed: r => ({ title: 'Your speaker is turned all the way down', text: `Brok heard you, but ${r.name} is at 0%.`, acts: [['Turn it up', 'volume'], REPORT] }),
   };
 
@@ -211,6 +212,7 @@ window.VoiceCheck = (() => {
   async function replay() { halt(); await refresh(); return answer(v.run, LINE.length); }
   const ACTS = {
     again: test, done: () => { halt(); Object.assign(v, { at: 'idle', result: null }); draw(); }, unheard: () => finish('unheard'), replay, keys: () => go('keys'), allow: waitForPermission,
+    listens: () => host.querySelector('#who-listens')?.scrollIntoView({ block: 'start', behavior: Kit.calm() ? 'auto' : 'smooth' }), speaks: () => host.querySelector('#who-speaks')?.scrollIntoView({ block: 'start', behavior: Kit.calm() ? 'auto' : 'smooth' }),
     louder: async () => { await setLevel('mic', TURNED_UP); return test(); }, volume: async () => { await setLevel('speaker', 50); return replay(); },
     mic: async name => { await choose('mic', name); return test(); }, speaker: async name => { await choose('speaker', name); return replay(); },
     report: async () => { await navigator.clipboard.writeText(report()); v.copied = true; draw(); },

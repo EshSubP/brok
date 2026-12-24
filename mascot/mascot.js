@@ -10,7 +10,7 @@ const content = document.getElementById('content');
 let state = 'idle';
 let hovering = false, tourUntil = 0, tourTimer = 0;
 let lastSeq = 0;
-const SPEECH_PEAK = 0.012, END_SILENCE_MS = 2000, QUICK_END_MS = 750, MAX_TURN_MS = 120_000, NOTHING_HEARD_MS = 8000, HELD_LONG_MS = 2500, FAULT_MS = 9000;
+const SPEECH_PEAK = 0.012, END_SILENCE_MS = 2000, QUICK_END_MS = 750, MAX_TURN_MS = 120_000, NOTHING_HEARD_MS = 8000, HELD_LONG_MS = 2500, FAULT_MS = 9000, SHORTEST_CLIP_S = 0.25;
 const TRAILING = /\b(and|or|but|so|then|because|um|uh|er|like|to|the|a|an|of|with|for|my|your|is|it's)[.?!]?$/i;
 const finishedSentence = (words) => { const t = words.join(' ').trim(); return t.split(/\s+/).length >= 3 && /[.?!]$/.test(t) && !TRAILING.test(t); };
 let convo = false, followUp = false, discardNext = false, awaitingReply = false, gotReply = false, replyStreaming = false;
@@ -18,7 +18,7 @@ let curAudio = null, barge = null, bargedIn = false, replyTimer = null, muted = 
 const spokenUpTo = new Map();
 const EXIT_PHRASE = /^(that'?s all|that is all|that'?s it|bye|goodbye|bye bye|stop|i'?m done|we'?re done|nothing else|no thanks|thanks,? that'?s (all|it))[.!? ]*$/i;
 let busyRecording = false;
-let mediaRecorder = null;
+let batch = null;
 let audioCtx = null;
 
 let soundsOn = true, cueCtx = null, lastCue = {};
@@ -611,12 +611,6 @@ async function resolveApproval(resolution, item = curItem) {
   refreshPending();
 }
 
-function f32ToPcm(samples) {
-  const pcm = new Int16Array(samples.length);
-  for (let i = 0; i < samples.length; i++) { const s = Math.max(-1, Math.min(1, samples[i])); pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff; }
-  return pcm.buffer;
-}
-
 // Live dictation: stream the transcript into the focused app and let it self-correct in place. We keep
 // what we have already typed and, on each update, backspace only the changed tail and type the new one.
 let liveTyped = '', liveTarget = null, liveTimer = null, usedLive = false, commandMode = false, lead = '', relaxed = false, target = 0, finishing = false, queuedStart = null;
@@ -657,7 +651,7 @@ const FAULTS = {
   blocked: ['Your Mac is not letting Brok listen', 'Open Settings to switch the microphone on.', 'voice'],
   none: ['No microphone is connected', 'Plug one in, or choose one in Settings.', 'voice'],
   busy: ['The microphone could not be opened', 'Another app may be using it. You can choose another one in Settings.', 'voice'],
-  key: ['Brok cannot write down what you say', 'It needs a Deepgram key. Add one in Settings.', 'keys'],
+  key: ['Brok cannot write down what you say', 'Add a Deepgram key or install a model in Settings.', 'voice'],
   service: ['Brok heard you, but could not write it down', 'Check your internet, or run the voice test in Settings.', 'voice'],
 };
 async function voiceFault([title, message, fault]) {
@@ -696,7 +690,7 @@ async function startListening() {
   catch (e) { return stopForFault(FAULTS[e.code] || FAULTS.busy); }
 
   const { live, able } = await statusP;
-  if (able === false) { stream.getTracks().forEach((t) => t.stop()); return stopForFault(FAULTS.key); }
+  if (able === false || !window.BrokTape) { stream.getTracks().forEach((t) => t.stop()); return stopForFault(able === false ? FAULTS.key : FAULTS.service); }
   if (live) streamer = startStream(stream);
   else startBatch(stream);
   if (stopWanted) { stopWanted = false; stopListening(); }
@@ -706,36 +700,25 @@ function endHold() {
   releases++;
   clearTimeout(holdSafety);
   if (!busyRecording || !holdMode) return;
-  if (streamer || (mediaRecorder && mediaRecorder.state === 'recording')) stopListening();
+  if (streamer || batch) stopListening();
   else stopWanted = true;
 }
 
-function keepClip(stream) {
-  const parts = [], tape = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-  tape.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-  tape.start();
-  return () => new Promise((res) => { tape.onstop = () => res(new Blob(parts, { type: 'audio/webm' })); if (tape.state === 'inactive') tape.onstop(); else tape.stop(); });
-}
-async function writeDown(blob) {
-  const { text } = await post('AiService/TranscribeAudio', { audio: bufToB64(await blob.arrayBuffer()), mimeType: 'audio/webm', language: 'en' });
+// A clip is what BrokTape recorded: a WAV, which every engine that listens can read.
+async function writeDown(clip) {
+  const { text } = await post('AiService/TranscribeAudio', { audio: bufToB64(clip), mimeType: 'audio/wav', language: 'en' });
   if (typeof text !== 'string') throw new Error('Could not write that down');
   return (text || '').trim();
 }
 
 function startStream(stream) {
-  const endClip = keepClip(stream);
-  const ctx = new AudioContext({ sampleRate: 16000 });
-  const src = ctx.createMediaStreamSource(stream);
-  const proc = ctx.createScriptProcessor(1024, 1, 1);
   const committed = [], queued = [];
   let socket = null, failed = false, settle = null, heard = false, lastVoiceAt = 0, lastWordsAt = 0, lastPartial = "", partialOpen = false;
   const startedAt = Date.now();
   const url = `${BASE.replace(/^http/, 'ws')}/brok/stt-live`;
   const sendRaw = (msg) => { if (socket && socket.readyState === 1) socket.send(msg); else queued.push(msg); };
-  const send = (samples) => sendRaw(f32ToPcm(samples));
-  proc.onaudioprocess = (e) => {
-    const buf = e.inputBuffer.getChannelData(0);
-    if (!failed) send(new Float32Array(buf));
+  const tape = window.BrokTape.record(stream, (buf, sound) => {
+    if (!failed) sendRaw(sound);
     let peak = 0; for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > peak) peak = a; }
     setAmp(Math.min(1, peak * 3.2));
     if (holdMode) { if (peak > SPEECH_PEAK) heard = true; }
@@ -748,8 +731,7 @@ function startStream(stream) {
       if (!heard && !followUp && now - startedAt > NOTHING_HEARD_MS) stopListening();
       if (now - startedAt > MAX_TURN_MS) stopListening();
     }
-  };
-  src.connect(proc); proc.connect(ctx.destination);
+  });
   socket = new WebSocket(url);
   socket.onopen = () => queued.splice(0).forEach((m) => socket.send(m));
   socket.onerror = () => { failed = true; settle && settle(); };
@@ -764,38 +746,36 @@ function startStream(stream) {
   };
   return {
     async finish() {
-      proc.onaudioprocess = null;
-      const clip = endClip(), lasted = Date.now() - startedAt;
+      const clip = tape.end(), lasted = Date.now() - startedAt;
       if (!failed) {
-        send(new Float32Array(8000));
+        sendRaw(window.BrokTape.pcm16(new Float32Array(8000)));
         sendRaw(JSON.stringify({ type: 'Finalize' }));
         await new Promise((res) => { settle = res; setTimeout(res, 2500); });
       }
-      const broke = failed, tape = await clip;
-      try { proc.disconnect(); src.disconnect(); ctx.close(); stream.getTracks().forEach((t) => t.stop()); socket.close(); } catch {}
+      const broke = failed;
+      try { stream.getTracks().forEach((t) => t.stop()); socket.close(); } catch {}
       const live = committed.join(' ').replace(/\s+/g, ' ').trim();
       if (!heard) return { text: live, fault: lasted > HELD_LONG_MS && !followUp ? nothingHeard(stream.brokName || 'your microphone') : null };
       if (!broke) return { text: live };
-      try { return { text: await writeDown(tape) || live }; } catch { return { text: live, fault: live ? null : FAULTS.service }; }
+      try { return { text: await writeDown(clip) || live }; } catch { return { text: live, fault: live ? null : FAULTS.service }; }
     },
   };
 }
 
+// With no live words to be had, everything said is kept and written down when the turn ends.
 function startBatch(stream) {
-  const chunks = [];
-  mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-  mediaRecorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  mediaRecorder.onstop = async () => {
+  const tape = window.BrokTape.record(stream);
+  batch = { async stop() {
+    batch = null;
+    const clip = tape.end();
     stream.getTracks().forEach((t) => t.stop());
-    const blob = new Blob(chunks, { type: 'audio/webm' });
     busyRecording = false;
-    if (blob.size < 1200) { setState('idle'); setStatus('Click to talk'); return; }
+    if (window.BrokTape.seconds(clip) < SHORTEST_CLIP_S) { setState('idle'); setStatus('Click to talk'); return; }
     setState('thinking'); setStatus(dictateMode ? 'Typing…' : 'Got it…');
     let said = '';
-    try { said = await writeDown(blob); } catch { if (!discardNext) return stopForFault(FAULTS.service); }
+    try { said = await writeDown(clip); } catch { if (!discardNext) return stopForFault(FAULTS.service); }
     routeText(said);
-  };
-  mediaRecorder.start();
+  } };
   if (!holdMode) watchSilence(stream);
 }
 
@@ -809,7 +789,7 @@ function watchSilence(stream) {
   const startedAt = Date.now();
   let quietSince = 0, heard = false;
   const tick = () => {
-    if (!busyRecording || !mediaRecorder || mediaRecorder.state !== 'recording') return;
+    if (!busyRecording || !batch) return;
     an.getByteTimeDomainData(data);
     let peak = 0;
     for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128));
@@ -831,8 +811,8 @@ async function stopListening() {
     if (fault && !text && !discardNext) { clearTimeout(specTimer); liveReset(); return stopForFault(fault); }
     busyRecording = false;
     routeText((text || '').trim());
-  } else if (mediaRecorder && mediaRecorder.state === 'recording') {
-    mediaRecorder.stop();
+  } else if (batch) {
+    batch.stop();
   }
 }
 
@@ -1286,6 +1266,7 @@ function loadShared(name, tries = 0) {
 }
 loadShared('ctxmenu.js');
 loadShared('ears.js');
+loadShared('tape.js');
 loadShared('meetrec.js');
 function loadFaces(tries = 0) {
   const s = document.createElement('script');

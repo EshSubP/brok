@@ -1,8 +1,7 @@
-import * as DG from './deepgram.mjs';
+import * as S from './speaking.mjs';
 import * as C from './config.mjs';
 import * as API from './apiagent.mjs';
 
-export class NotEntitled extends Error { constructor() { super('Voice is off: add a Deepgram API key in Brok setup.'); this.connectCode = 'permission_denied'; } }
 
 function plain(s) {
   return String(s || '')
@@ -50,15 +49,11 @@ export async function spoken(text) {
   return plain(longform(raw) && C.apiReady() ? await summarise(raw) : raw);
 }
 
-export async function speak(text, voiceId) {
-  if (!DG.enabled()) throw new NotEntitled();
-  return DG.speak(plain(String(text || '').trim()), voiceId);
-}
+export const speak = (text, voiceId) => S.speak(plain(String(text || '').trim()), voiceId);
 
 export async function read(text, voiceId) {
-  if (!DG.enabled()) throw new NotEntitled();
+  if (!S.ready()) throw new S.NoVoice();
   const raw = String(text || '').trim();
-  if (!longform(raw) || !C.apiReady()) return DG.speak(raw, voiceId);
-  const r = await DG.speak(await summarise(raw), voiceId);
+  const r = await S.speak(longform(raw) && C.apiReady() ? await summarise(raw) : raw, voiceId);
   return { ...r, charStartMs: [], charEndMs: [] };
 }

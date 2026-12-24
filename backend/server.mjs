@@ -98,7 +98,7 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/inbox-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(new URL('./inbox.html', import.meta.url))); }
     if (p === '/brok/accounts-usage') return json(await (await import('./accounts.mjs')).usage());
     if (p === '/brok/providers') return json((await import('./apiagent.mjs')).PROVIDERS);
-    if (p === '/brok/stt-token') return json({ live: (await import('./deepgram.mjs')).enabled(), able: (await import('./stt.mjs')).available(), relaxed: (await import('./polish.mjs')).savedStyles().messages === 'very casual' });
+    if (p === '/brok/stt-token') { const H = await import('./hearing.mjs'); H.warm(); return json({ live: H.live(), able: H.available(), relaxed: (await import('./polish.mjs')).savedStyles().messages === 'very casual' }); }
     if (p === '/brok/alerts') return json({ alerts: (await import('./mcp.mjs')).recentAlerts(new URL(req.url, 'http://x').searchParams.get('after')), unread: (await import('./inbox.mjs')).unread() });
     if (p === '/brok/notch') return json((await import('./notch.mjs')).state());
     if (p === '/brok/pending') return json({ pending: [...(await import('./attention.mjs')).listPending(), ...(await import('./memory.mjs')).pendingItems()] });
@@ -191,16 +191,16 @@ async function brokRoute(req, res, p, body) {
     }
     if (p === '/brok/box-build') return json((await import('./box.mjs')).buildImage());
     if (p === '/brok/speak') {
-      const D = await import('./deepgram.mjs');
-      if (!D.enabled()) return json({ error: 'Voice is off: add a Deepgram API key in Brok setup.' }, 403);
+      const S = await import('./speaking.mjs');
+      if (!S.ready()) return json({ error: S.NOTHING }, 403);
       const text = await (await import('./tts.mjs')).spoken(input.text);
       if (!text) return json({ error: 'Nothing to say' }, 400);
-      const up = await D.speakStream(text, input.voice);
-      res.writeHead(200, { 'content-type': `audio/l16; rate=${D.RATE}`, 'cache-control': 'no-store' });
+      const up = await S.stream(text, input.voice);
+      res.writeHead(200, { 'content-type': `audio/l16; rate=${S.RATE}`, 'cache-control': 'no-store' });
       res.on('close', () => up.destroy());
       return up.pipe(res);
     }
-    if (p === '/brok/speak-warm') { (await import('./deepgram.mjs')).warm(); return json({ ok: true }); }
+    if (p === '/brok/speak-warm') { (await import('./speaking.mjs')).warm(); return json({ ok: true }); }
     if (p === '/brok/voice-check') return json(await (await import('./deepgram.mjs')).check(input.key || C.get().deepgramKey));
     if (p === '/brok/config') {
       const allowed = ['agentMode', 'maxParallel', 'setupDone', 'apiProvider', 'apiBaseUrl', 'apiModel', 'apiKey', 'deepgramKey', 'deepgramVoice', 'deepgramSpeed', 'boxes', 'useChrome', 'macSpeed'];
@@ -237,7 +237,7 @@ function onRequest(req, res) {
 
 // One port, two protocols: HTTP/2 cleartext (prior knowledge, used by the app for streaming) and HTTP/1.1.
 const h1 = http.createServer(onRequest);
-h1.on('upgrade', (req, sock, head) => import(req.url.startsWith('/brok/meet-live') ? './meetlive.mjs' : './deepgram.mjs').then(D => D.upgrade(req, sock, head)).catch(() => sock.destroy()));
+h1.on('upgrade', (req, sock, head) => import(req.url.startsWith('/brok/meet-live') ? './meetlive.mjs' : './hearing.mjs').then(D => D.upgrade(req, sock, head)).catch(() => sock.destroy()));
 const h2 = http2.createServer({}, onRequest);
 const server = net.createServer(sock => {
   sock.once('data', first => {
