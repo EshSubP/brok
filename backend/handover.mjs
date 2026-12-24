@@ -1,4 +1,5 @@
-import { db, save, now } from './store.mjs';
+import { save, now } from './store.mjs';
+import * as T from './transcript.mjs';
 import * as C from './config.mjs';
 
 export const LIMIT_TOKENS = Number(process.env.BROK_FRESH_TOKENS || 150_000);
@@ -46,9 +47,7 @@ export function isDue(agent) {
 }
 
 export function recentMessages(agentId) {
-  return (db.transcripts[agentId] ?? [])
-    .filter(r => r.kind === 'message' && r.body.content?.trim())
-    .slice(-RECENT_MESSAGES)
+  return T.tail(agentId, RECENT_MESSAGES, r => r.kind === 'message' && r.body.content?.trim())
     .map(r => ({ from: r.body.role === 'user' ? 'User' : 'You', at: r.body.timestampMs, text: r.body.content.trim().slice(0, RECENT_CHARS) }));
 }
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, now } from './store.mjs';
+import * as T from './transcript.mjs';
 import * as P from './platform.mjs';
 
 const FILE = path.join(P.DATA, 'dictation.json');
@@ -66,8 +67,8 @@ export function terms(agentId = '') {
     for (const t of properNames(text)) score.set(t, (score.get(t) || 0) + weight); };
   for (const m of db.memories ?? []) if (m.status !== 'proposed') count(m.text, SAVED_WEIGHT);
   for (const a of Object.values(db.agents)) { count(a.persona, SAVED_WEIGHT); count(a.handover?.text, a.id === agentId ? SAVED_WEIGHT : 1); }
-  for (const [id, rows] of Object.entries(db.transcripts)) {
-    const said = rows.slice(-MESSAGES_PER_BOT * 5).filter(r => r.kind === 'message' && r.body.content).slice(-MESSAGES_PER_BOT);
+  for (const id of T.ids()) {
+    const said = T.tail(id, MESSAGES_PER_BOT * 5).filter(r => r.kind === 'message' && r.body.content).slice(-MESSAGES_PER_BOT);
     for (const r of said) count(r.body.content, id === agentId ? THIS_CHAT_WEIGHT : 1);
   }
   const dict = read();

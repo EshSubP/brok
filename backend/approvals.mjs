@@ -71,7 +71,7 @@ const inWords = input => Object.entries(input || {}).map(([k, v]) => `${k.replac
 // One-shot judgement by a small model. Returns {verdict:'allow'|'ask'|'block', reason}.
 function review(agent, tool, input) {
   const r = rules();
-  const asked = tasks.get(agent?.id) || [...(db.transcripts[agent?.id] ?? [])].reverse().find(x => x.body.kind === 'message' && x.body.role === 'user')?.body.content || '';
+  const asked = tasks.get(agent?.id) || T.latest(agent?.id, x => x.body.kind === 'message' && x.body.role === 'user')?.body.content || '';
   const prompt = `You are the safety reviewer for "${agent?.name}", a personal AI Bot working on the user's Mac.
 Decide whether this action can run without asking the user.
 - "allow": routine, low-risk, reversible, or clearly part of what the user asked for.
@@ -201,7 +201,7 @@ export function expireFor(agentId) {
 }
 
 // After a restart nothing can be waiting on old cards: mark leftover pending ones expired.
-for (const [agentId, rows] of Object.entries(db.transcripts)) for (const row of rows) {
+for (const [agentId, row] of T.every('send-message')) {
   const a = row.body.kind === 'send-message' && row.body.message?.type === 'auto-review-approval' && row.body.message.approval;
   if (a && a.status === 'pending') T.update(agentId, row, { message: { ...row.body.message, approval: { ...a, status: 'expired' } } });
 }

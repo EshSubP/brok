@@ -1,4 +1,4 @@
-import { db } from './store.mjs';
+import * as T from './transcript.mjs';
 import { haiku } from './brain.mjs';
 
 const KEEP = 300;
@@ -14,8 +14,7 @@ Reply with JSON only: {"replies":["...","..."]}`;
 const textOf = b => b.kind === 'message' ? b.content : b.kind === 'send-message' && b.message?.type === 'text' ? b.message.content : '';
 
 function lastTurns(agentId) {
-  const rows = (db.transcripts[agentId] ?? []).filter(r => textOf(r.body));
-  return rows.slice(-6).map(r => `${r.body.role === 'user' ? 'User' : 'Helper'}: ${String(textOf(r.body)).slice(0, 1500)}`).join('\n\n');
+  return T.tail(agentId, 6, r => textOf(r.body)).map(r => `${r.body.role === 'user' ? 'User' : 'Helper'}: ${String(textOf(r.body)).slice(0, 1500)}`).join('\n\n');
 }
 
 function remember(rowId, replies) {
@@ -27,8 +26,7 @@ function remember(rowId, replies) {
 export async function forRow(agentId, rowId) {
   if (cache.has(rowId)) return cache.get(rowId);
   if (busy.has(rowId)) return busy.get(rowId);
-  const rows = db.transcripts[agentId] ?? [];
-  const last = [...rows].reverse().find(r => textOf(r.body));
+  const last = T.latest(agentId, r => textOf(r.body));
   if (!last || last.entryId !== rowId || last.body.role === 'user' || last.body.isStreaming) return [];
   const job = haiku(SYSTEM, lastTurns(agentId)).then(out => {
     const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));

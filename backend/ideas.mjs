@@ -1,4 +1,5 @@
 import { db, save, now } from './store.mjs';
+import * as T from './transcript.mjs';
 import * as MEM from './memory.mjs';
 import * as IN from './inbox.mjs';
 import { haiku } from './brain.mjs';
@@ -11,9 +12,7 @@ let busy = false;
 const flat = (s, n) => String(s || '').replace(/^\[voice\]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 function recentAsks() {
-  return Object.values(db.transcripts || {})
-    .flatMap((rows) => rows.filter((r) => r.kind === 'message' && r.body?.role === 'user' && !r.body.fromAgent && r.body.timestampMs > now() - 7 * DAY))
-    .sort((a, b) => a.body.timestampMs - b.body.timestampMs)
+  return T.after(now() - 7 * DAY, 'message').filter((r) => r.body.role === 'user' && !r.body.fromAgent)
     .map((r) => flat(r.body.content, 200)).filter(Boolean).slice(-40);
 }
 

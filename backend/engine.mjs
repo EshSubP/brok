@@ -149,7 +149,7 @@ async function steerTurn(agentId, r, text, onDone, opts) {
 }
 
 export function clearWaiting(agentId) {
-  for (const row of (db.transcripts[agentId] ?? []).slice(-60)) if (row.body.waiting) T.update(agentId, row, { waiting: false });
+  for (const row of T.tail(agentId, 60)) if (row.body.waiting) T.update(agentId, row, { waiting: false });
 }
 
 export async function liveReading(agentId) {
@@ -206,14 +206,14 @@ export function startHandover(agentId) {
   running.set(agentId, hold); T.setLive(agentId, true);
   const onDone = (ok, said) => {
     const note = ok ? HV.parse(said) : null;
-    delete db.transcripts[tid];
+    T.drop(tid);
     if (!note) { if (agent.wantsFresh) T.append(agentId, { kind: 'notice', text: `${agent.name} could not save its notes yet, so it is still in the same conversation. It will try again after a later message.` }); save(); return console.log(`handover for ${agent.name} did not finish, keeping the current session`); }
     HV.complete(agent, note, recent);
     T.append(agentId, { kind: 'notice', text: `${agent.name} saved its habits and notes, and carried on in a lighter session.` });
   };
   const state = { queue: hold.queue, done: [onDone], later: hold.later, tid, quiet: true };
   BM.resolve(agentId).then(brain => {
-    if (brain.lane !== 'claude') { delete db.transcripts[tid]; running.set(agentId, state); state.done = []; return finish(agentId, state, false); }
+    if (brain.lane !== 'claude') { T.drop(tid); running.set(agentId, state); state.done = []; return finish(agentId, state, false); }
     startClaude(agentId, agent, HV.PROMPT, state, null, false, brain);
   }, () => { running.set(agentId, state); finish(agentId, state, false); });
   return true;
@@ -240,7 +240,7 @@ function maybeReflect() {
     agent.lastReflectAt ??= agent.createdAtMs || now();
     if (now() - agent.lastReflectAt < REFLECT_MS) continue;
     agent.lastReflectAt = now();
-    if (!(db.transcripts[id]?.length > 1)) { save(); continue; }
+    if (!(T.count(id) > 1)) { save(); continue; }
     save();
     sendUserMessage(id, REFLECT + ' Take a quiet moment to reflect on your recent chats with the user. If you have grown as a character, update who you are with evolve_self: your voice, your humour, opinions you hold, running jokes between you, and how you two work best together. Fold any lasting facts into remember and repeatable know-how into save_skill. Keep this to a sentence or two, do not notify the user, and do not start any task.');
   }

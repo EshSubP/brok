@@ -10,7 +10,7 @@ export const isRoom = id => db.agents[id]?.kind === 2;
 const members = room => (room.memberAgentIds || []).filter(id => db.agents[id] && db.agents[id].kind !== 2);
 
 function history(roomId) {
-  return (db.transcripts[roomId] ?? []).slice(-HISTORY * 2).map(r => r.body).filter(b =>
+  return T.tail(roomId, HISTORY * 2).map(r => r.body).filter(b =>
     (b.kind === 'message' && b.role === 'user' && b.content) || (b.kind === 'send-message' && b.author && b.message?.type === 'text'))
     .slice(-HISTORY).map(b => b.author ? `${b.author.name}: ${b.message.content}` : `User: ${b.content}`).join('\n');
 }
@@ -54,7 +54,7 @@ export async function onUserMessage(roomId, text) {
     for (const id of order) {
       const tid = `room:${roomId}:${id}`;
       const said = await new Promise(res => runFresh(id, prompt(room, id, history(roomId)), (ok, out) => res(ok ? String(out || '').trim() : ''), tid));
-      delete db.transcripts[tid]; save();
+      T.drop(tid);
       if (!said || PASS.test(said)) continue;
       T.append(roomId, { id: rid('rm_'), kind: 'send-message', author: { id, name: db.agents[id].name }, message: { type: 'text', content: said }, timestampMs: now() });
     }

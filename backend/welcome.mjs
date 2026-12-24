@@ -54,7 +54,7 @@ export function team(keep) {
       const { agent } = call('BotService/CreateAgent', { name: t.name, purpose: t.purpose, title: t.purpose, description: t.description, avatarShape: t.shape, avatarColor: t.color, origin: 'welcome', introductionSuppressed: true });
       Object.assign(db.agents[agent.id], { faceColor: t.color, createdAtMs: lead.createdAtMs - 1 - TEAM.indexOf(t) });
     }
-    if (!want.has(t.id) && a?.origin === 'welcome' && !(db.transcripts[a.id] ?? []).length) { call('BotService/DeleteAgent', { id: a.id }); T.emitRoster(a.id, 3); }
+    if (!want.has(t.id) && a?.origin === 'welcome' && !T.count(a.id)) { call('BotService/DeleteAgent', { id: a.id }); T.emitRoster(a.id, 3); }
   }
   save();
   for (const a of bots()) T.emitRoster(a.id, 2);

@@ -24,7 +24,7 @@ const send = (res, o, s = 200) => { res.writeHead(s, { 'content-type': 'applicat
 const page = (res, f, type) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); res.end(fs.readFileSync(new URL(f, import.meta.url))); };
 
 const agentOut = a => ({ paused: CTL.isPaused(a.id), id: a.id, name: a.name, purpose: a.purpose || a.title || '', description: a.description || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '',
-  avatarUrl: a.avatarUrl || '', room: a.kind === 2, members: a.memberAgentIds || [], createdAt: a.createdAtMs, last: (db.transcripts[a.id] ?? []).at(-1)?.body?.timestampMs || a.createdAtMs });
+  avatarUrl: a.avatarUrl || '', room: a.kind === 2, members: a.memberAgentIds || [], createdAt: a.createdAtMs, last: T.lastAt(a.id) || a.createdAtMs });
 const rowOut = r => ({ seq: r.seq, u: r.updatedSeq, id: r.entryId, b: r.body });
 const handoffs = () => Object.fromEntries(Object.keys(db.agents).map(id => [id, HO.current(id)]).filter(([, h]) => h));
 
@@ -116,7 +116,7 @@ const OPS = {
     const E = await import('./engine.mjs'), id = String(x.agentId || '');
     if (!db.agents[id] || E.runningIds().includes(id)) return { error: 'It is already working' };
     const asked = [];
-    for (const r of [...(db.transcripts[id] ?? [])].reverse()) {
+    for (const r of T.back(id)) {
       const b = r.body || r;
       if (b.kind === 'message' && b.role === 'user' && !b.fromAgent) asked.unshift(b.content);
       else if (asked.length && b.kind !== 'notice' && b.kind !== 'user-attachment') break;
@@ -219,8 +219,8 @@ export async function route(req, res, p, input, isPost) {
     if (p === '/brok/app/file') return serveFile(req, res, u.searchParams.get('path'));
     if (p === '/brok/app/rows') {
       const id = u.searchParams.get('agent'), before = Number(u.searchParams.get('before') || 0), limit = Math.min(400, Number(u.searchParams.get('limit') || 120));
-      const all = (db.transcripts[id] ?? []).filter(r => !before || r.seq < before);
-      return send(res, { rows: all.slice(-limit).map(rowOut), more: all.length > limit });
+      const got = T.list(id, before, limit + 1);
+      return send(res, { rows: got.slice(-limit).map(rowOut), more: got.length > limit });
     }
     const op = OPS[p.slice('/brok/app/'.length)];
     if (!op) return send(res, { error: 'not found' }, 404);

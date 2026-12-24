@@ -26,7 +26,7 @@ export function createAgent(fields) {
   const id = fields.agentId || rid('bot_');
   const a = { id, name: fields.name || 'Bot', description: fields.description, title: fields.title, purpose: fields.purpose,
     avatarShape: fields.avatarShape, avatarColor: fields.avatarColor, origin: fields.origin, createdAtMs: now(), updatedAtMs: now(), kind: 1 };
-  db.agents[id] = a; db.transcripts[id] ??= []; save();
+  db.agents[id] = a; save();
   return a;
 }
 function ensureMain() {
@@ -64,7 +64,7 @@ H('UpdateAgent', req => {
   if (req.avatarChange?.case === 'clearAvatar') { a.avatarUrl = ''; a.avatarVersion = (a.avatarVersion ?? 1) + 1; }
   a.updatedAtMs = now(); save(); return { agent: agentOut(a) };
 });
-H('DeleteAgent', req => { if (db.agents[req.id]?.kind !== 2) import('./box.mjs').then(BX => BX.forgetBot(req.id)).catch(() => {}); delete db.agents[req.id]; if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
+H('DeleteAgent', req => { if (db.agents[req.id]?.kind !== 2) import('./box.mjs').then(BX => BX.forgetBot(req.id)).catch(() => {}); delete db.agents[req.id]; T.drop(req.id); if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
 H('ListDeletedAgentIds', () => ({}));
 H('CreateRoom', req => { const r = ROOMS.create(req, createAgent); T.emitRoster(r.id, 1, agentOut(r)); return { agent: agentOut(r) }; });
 H('SetRoomMembers', req => { const r = ROOMS.setMembers(req.agentId, req.memberAgentIds); if (r) T.emitRoster(r.id, 5, agentOut(r)); return r ? { agent: agentOut(r) } : {}; });
@@ -108,7 +108,7 @@ H('WatchTranscripts', async function* (req, ctx) {
 H('SendUserMessage', req => {
   req.attachmentPaths ??= []; req.attachmentNames ??= [];
   if (!db.agents[req.agentId]) return { dispatched: false, delivery: 4, refusal: { failureCode: 'not_found', message: 'No such Bot' } };
-  const dup = (db.transcripts[req.agentId] ?? []).some(r => r.entryId === req.messageId);
+  const dup = !!T.find(req.agentId, req.messageId);
   if (dup) return { dispatched: true, delivery: 3, mode: 3 };
   req.attachmentPaths.forEach((p, i) => T.append(req.agentId, { kind: 'user-attachment', file_path: p, name: req.attachmentNames[i] || p.split('/').pop(), ...F.describe(p), clientNonce: req.messageId || undefined }));
   const urow = T.append(req.agentId, { id: req.messageId || rid('m_'), clientNonce: req.messageId || undefined, kind: 'message', role: 'user', content: req.text, timestampMs: Number(req.sentAtMs) || now(),
@@ -128,7 +128,7 @@ JOBS.wire({
 });
 H('GetSendStatus', () => ({}));
 H('InterruptAgentRun', req => { E.interrupt(req.agentId); return {}; });
-H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; db.transcripts[req.agentId] = []; delete a.localSession; delete a.cliSessions; delete a.laneSeen; if (db.apiHistory) for (const k of [a.id, a.id + ':open']) delete db.apiHistory[k]; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
+H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; T.drop(req.agentId); delete a.localSession; delete a.cliSessions; delete a.laneSeen; if (db.apiHistory) for (const k of [a.id, a.id + ':open']) delete db.apiHistory[k]; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
 
 // ---- routines (automations) ------------------------------------------------------------------------
 import * as R from './routines.mjs';
@@ -219,18 +219,9 @@ H('ListUserBotMemories', () => ({ memories: MEM.confirmed().map(m => ({ factId: 
 // ---- search ------------------------------------------------------------------------------------------
 H('SearchTranscripts', req => {
   const q = req.query.trim().toLowerCase(); if (!q || req.target === 2) return { complete: true };
-  const out = [];
-  for (const [agentId, rows] of Object.entries(db.transcripts)) {
-    if (req.agentId && req.agentId !== agentId) continue;
-    for (const r of rows) {
-      const b = r.body; const text = b.kind === 'message' ? b.content : b.kind === 'send-message' && b.message?.type === 'text' ? b.message.content : '';
-      if (!text) continue; const i = text.toLowerCase().indexOf(q); if (i < 0) continue;
-      out.push({ agentId, entryId: r.entryId, seq: BigInt(r.seq), role: b.role === 'user' ? 'user' : 'assistant', timestampMs: BigInt(b.timestampMs ?? 0),
-        snippet: (i > 40 ? '…' : '') + text.slice(Math.max(0, i - 40), i + q.length + 80) });
-    }
-  }
-  out.sort((a, b) => Number(b.timestampMs - a.timestampMs));
-  return { messageMatches: out.slice(0, req.limit || 50), complete: true };
+  const hits = T.search(q, { id: req.agentId || '', limit: req.limit || 50 });
+  return { messageMatches: hits.map(({ id, row, text, at }) => ({ agentId: id, entryId: row.entryId, seq: BigInt(row.seq), role: row.body.role === 'user' ? 'user' : 'assistant', timestampMs: BigInt(row.body.timestampMs ?? 0),
+    snippet: (at > 40 ? '…' : '') + text.slice(Math.max(0, at - 40), at + q.length + 80) })), complete: true };
 });
 
 // ---- attachments ---------------------------------------------------------------------------------------
