@@ -476,6 +476,27 @@ function findStep(d) { const n = find.hits.length; if (!n) return; find.at = (fi
 $('findq').addEventListener('input', () => findRun(true));
 $('findq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? 1 : -1); } });
 
+// Most of a frame's work is drawing rows that have not changed, so a message, a closed group of finished steps or a time
+// stamp is drawn again only when its rows, or what else it shows (the Bot's name, whether it works, read aloud,
+// follow-ups, the day), change.
+const drawn = new WeakMap();
+function kept(first, deps, draw) {
+  const d = drawn.get(first);
+  if (d?.deps.length === deps.length && d.deps.every((x, i) => x === deps[i])) return d.html;
+  const html = draw();
+  drawn.set(first, { deps, html });
+  return html;
+}
+const stamps = { day: '', html: new Map() };
+function stampHtml(t) {
+  const day = new Date().toDateString();
+  if (stamps.day !== day) { stamps.day = day; stamps.html.clear(); }
+  if (!stamps.html.has(t)) stamps.html.set(t, `<div class="stamp">${when(t)}</div>`);
+  return stamps.html.get(t);
+}
+function rowHtml(r, key) { return r.b.kind === 'message' && !r.b.isStreaming && !r.b.fromAgent ? kept(r, [r.b, key], () => renderRow(r)) : renderRow(r); }
+function stepsHtml(list, live) { return live || openTools.has(list[0].id) ? toolHtml(list, live) : kept(list[0], [...list], () => toolHtml(list, false)); }
+
 let raf = 0;
 const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderChat(); }); };
 function renderChat() {
@@ -489,18 +510,19 @@ function renderChat() {
     return;
   }
   wantFollow(lastReplyId());
+  const key = [cur, a?.name, !!a?.room, liveHere(), reading?.id, followFor, JSON.stringify(follow.get(followFor))].join('\n');
   const parts = []; let group = [], files = [], lastT = 0;
-  const flush = live => { if (group.length) { parts.push(['t:' + group[0].id, toolHtml(group, !!live)]); group = []; } };
+  const flush = live => { if (group.length) { parts.push(['t:' + group[0].id, stepsHtml(group, !!live)]); group = []; } };
   const flushFiles = () => { if (files.length) { parts.push(['f:' + files[0].id, sentFiles(files)]); files = []; } };
   if (more) parts.push(['older', `<div class="notice"><button class="btn" data-act="older">Show earlier messages</button></div>`]);
   for (const k of order) {
     const r = rows.get(k), t = r.b.timestampMs || 0;
-    if (t && t - lastT > 45 * 60000 && r.b.kind !== 'tool-call') { flush(); parts.push(['s:' + k, `<div class="stamp">${when(t)}</div>`]); }
+    if (t && t - lastT > 45 * 60000 && r.b.kind !== 'tool-call') { flush(); parts.push(['s:' + k, stampHtml(t)]); }
     if (t) lastT = t;
     if (r.b.kind === 'user-attachment') { flush(); files.push(r); continue; }
     flushFiles();
     if (r.b.kind === 'tool-call') { group.push(r); continue; }
-    flush(); parts.push(['r:' + k, renderRow(r), streams(r.b) ? String(r.b.content || '') : null]);
+    flush(); parts.push(['r:' + k, rowHtml(r, key), streams(r.b) ? String(r.b.content || '') : null]);
   }
   flushFiles();
   flush(liveHere());
