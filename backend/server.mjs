@@ -48,7 +48,8 @@ async function brokRoute(req, res, p, body) {
   try {
     if (p === '/brok/app' || p.startsWith('/brok/app/') || (p !== '/brok/dropdown.js' && /^\/brok\/[a-z]+\.(js|css)$/.test(p))) return (await import('./webapp.mjs')).route(req, res, p, input, isPost);
     if (p === '/brok/apps/back' && req.method === 'GET') { const r = await (await import('./apps.mjs')).landing(new URL(req.url, 'http://x').searchParams); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'" }); return res.end(fs.readFileSync(new URL('./appback.html', import.meta.url), 'utf8').replace('%STATE%', r.ok ? 'yes' : 'no').replaceAll('%TITLE%', plainText(r.title)).replace('%TEXT%', plainText(r.text))); }
-    if (p === '/brok/status') return json({ ...C.status(), box: await (await import('./box.mjs')).info(), browser: (await import('./hostbrowser.mjs')).status() });
+    if (p === '/brok/status') { const noBox = new URL(req.url, 'http://x').searchParams.get('box') === '0', browser = (await import('./hostbrowser.mjs')).status();
+      return json(noBox ? { ...C.status(), browser } : { ...C.status(), box: await (await import('./box.mjs')).info(), browser }); }
     if (p === '/brok/setup') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./setup.html', import.meta.url))); }
     if (p === '/brok/dropdown.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./dropdown.js', import.meta.url))); }
     if (p === '/brok/font.woff2') { const f = path.join(path.dirname(PROTO), '../renderer/assets/X-VF-C7NyO54W.woff2'); res.writeHead(fs.existsSync(f) ? 200 : 404, { 'content-type': 'font/woff2' }); return fs.existsSync(f) ? fs.createReadStream(f).pipe(res) : res.end(); }

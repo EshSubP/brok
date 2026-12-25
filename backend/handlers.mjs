@@ -92,18 +92,27 @@ H('WatchTranscripts', async function* (req, ctx) {
     if (rows.length || fresh) push({ frame: { case: 'rows', value: { agentId: c.agentId, generation: T.GENERATION, entries: rows.map(T.toWire), replay: true, sessionId: c.sessionId } } });
   }
   push({ frame: { case: 'agentState', value: { live: Object.keys(db.agents).map(liveState), snapshot: true } } });
-  const offRows = T.onRows((agentId, rows) => { if (watching(agentId)) push({ frame: { case: 'rows', value: { agentId, generation: T.GENERATION, entries: rows.map(T.toWire) } } }); });
+  // Changes to rows not yet taken by the reader join its last waiting frame, so a slow reader is owed each row once.
+  const offRows = T.onRows((agentId, rows) => {
+    if (!watching(agentId)) return;
+    const tail = q.at(-1);
+    if (tail?.agentId === agentId) for (const r of rows) tail.rows.set(r.seq, r);
+    else push({ agentId, rows: new Map(rows.map(r => [r.seq, r])) });
+  });
   const offLive = T.onLive(agentId => push({ frame: { case: 'agentState', value: { live: [liveState(agentId)] } } }));
   const offRoster = T.onRoster((agentId, kind, agent) => push({ frame: { case: 'rosterChanged', value: { kind, agentId, changedAtMs: BigInt(now()), ...(agent ? { agent } : {}) } } }));
   const offState = T.onStateChanged((agentId, families) => push({ frame: { case: 'agentStateChanged', value: { agentId, families, changedAtMs: BigInt(now()) } } }));
   const hb = setInterval(() => push({ frame: { case: 'heartbeat', value: { serverTimeMs: BigInt(now()) } } }), 15000);
   try {
     while (!ctx.signal.aborted) {
-      while (q.length) yield q.shift();
+      while (q.length) {
+        const f = q.shift();
+        yield f.rows ? { frame: { case: 'rows', value: { agentId: f.agentId, generation: T.GENERATION, entries: [...f.rows.values()].map(T.toWire) } } } : f;
+      }
       await new Promise(r => { wake = r; ctx.signal.addEventListener('abort', r, { once: true }); });
       wake = null;
     }
-  } finally { offRows(); offLive(); offRoster(); offState(); clearInterval(hb); }
+  } finally { offRows(); offLive(); offRoster(); offState(); clearInterval(hb); q.length = 0; }
 });
 
 // threadId names one of the Bot's threads. Without it the message is for the Bot's main chat.
