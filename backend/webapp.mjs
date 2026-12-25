@@ -106,7 +106,7 @@ function search(dir, name, depth) {
   return null;
 }
 
-const ASSETS = new Set(['app.js', 'chatlist.js', 'welcome.js', 'welcome.css', 'faces.js', 'ears.js', 'voice.js', 'voicethreads.js', 'voicecheck.js', 'voicecheck.css', 'dictate.js', 'attach.js', 'speaker.js', 'ctxmenu.js', 'rightclick.js', 'trouble.js', 'kit.js', 'kit.css', 'modelpicker.js', 'modelpicker.css', 'apps.js', 'apps.css', 'applogos.js', 'logos.js', 'settings.js', 'settingsthinking.js', 'settingsusage.js', 'settingsrest.js', 'settings.css', 'meeting.js', 'meetrec.js', 'meeting.css', 'tasks.js', 'tasks.css']);
+const ASSETS = new Set(['app.js', 'chatlist.js', 'markdown.js', 'welcome.js', 'welcome.css', 'faces.js', 'ears.js', 'voice.js', 'voicethreads.js', 'voicecheck.js', 'voicecheck.css', 'dictate.js', 'attach.js', 'speaker.js', 'ctxmenu.js', 'rightclick.js', 'trouble.js', 'kit.js', 'kit.css', 'modelpicker.js', 'modelpicker.css', 'apps.js', 'apps.css', 'applogos.js', 'logos.js', 'settings.js', 'settingsthinking.js', 'settingsusage.js', 'settingsrest.js', 'settings.css', 'meeting.js', 'meetrec.js', 'meeting.css', 'tasks.js', 'tasks.css']);
 
 const OPS = {
   ...SETTINGS, ...AUDIO, ...MEET.OPS, ...WELCOME, ...APPS,
