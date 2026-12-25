@@ -86,51 +86,7 @@ const when = t => { const d = new Date(t), now = new Date(), y = new Date(now - 
   if (d.toDateString() === now.toDateString()) return 'Today ' + time; if (d.toDateString() === y.toDateString()) return 'Yesterday ' + time;
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + time; };
 
-function md(src) {
-  const blocks = [], keep = h => '\u0000' + (blocks.push(h) - 1) + '\u0000';
-  let s = String(src || '').replace(/\r/g, '');
-  s = s.replace(/```([\w+-]*)\n?([\s\S]*?)(```|$)/g, (_, l, code) => keep(`<pre><button class="copy">Copy</button><code>${esc(code.replace(/\n$/, ''))}</code></pre>`));
-  const inline = t => {
-    const codes = []; t = t.replace(/`([^`\n]+)`/g, (_, c) => '\u0001' + (codes.push(c) - 1) + '\u0001');
-    t = esc(t)
-      .replace(/!\[([^\]]*)\]\((\S+?)\)/g, (_, alt, u) => `<img class="img" src="${u}" alt="${alt}">`)
-      .replace(/\[([^\]]+)\]\(((?:https?:|mailto:)[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>')
-      .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?'"])/g, '$1<a href="$2" target="_blank">$2</a>')
-      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
-      .replace(/~~([^~]+)~~/g, '<s>$1</s>');
-    return t.replace(/\u0001(\d+)\u0001/g, (_, i) => { const c = codes[i]; return /^(~|\/Users\/|\/tmp\/|\/private\/)\S+$/.test(c) || (/^[\w.@~-][\w./@~+-]*$/.test(c) && /\.[a-z0-9]{1,5}$/i.test(c) && (c.includes('/') || /\.(mp4|mov|webm|gif|png|jpe?g|webp|svg|pdf|md|txt|csv|json|html?|docx?|xlsx?|pptx?|mp3|wav|m4a|zip|mjs|js|ts|py)$/i.test(c))) ? `<code class="path" data-path="${esc(c)}">${esc(c)}</code>` : `<code>${esc(c)}</code>`; });
-  };
-  const lines = s.split('\n'), out = []; let i = 0;
-  while (i < lines.length) {
-    const l = lines[i];
-    if (/^\u0000\d+\u0000$/.test(l.trim())) { out.push(l.trim()); i++; continue; }
-    if (!l.trim()) { i++; continue; }
-    let m;
-    if ((m = l.match(/^(#{1,4})\s+(.*)/))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++; continue; }
-    if (/^(-{3,}|\*{3,})\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
-    if (/^\|.*\|\s*$/.test(l) && /^\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
-      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
-      const h = cells(l); i += 2; const body = [];
-      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) body.push(cells(lines[i++]));
-      out.push(`<table><tr>${h.map(c => `<th>${inline(c)}</th>`).join('')}</tr>${body.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</table>`); continue;
-    }
-    if (/^>\s?/.test(l)) { const q = []; while (i < lines.length && /^>\s?/.test(lines[i])) q.push(lines[i++].replace(/^>\s?/, '')); out.push(`<blockquote>${inline(q.join(' '))}</blockquote>`); continue; }
-    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
-      const ordered = /^\s*\d/.test(l), items = [];
-      while (i < lines.length && (/^\s*([-*+]|\d+[.)])\s+/.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
-        if (/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, '').replace(/^\[ \]\s/, '☐ ').replace(/^\[x\]\s/i, '☑ '));
-        else items[items.length - 1] += ' ' + lines[i].trim();
-        i++;
-      }
-      out.push(`<${ordered ? 'ol' : 'ul'}>${items.map(t => `<li>${inline(t)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`); continue;
-    }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|>|\s*([-*+]|\d+[.)])\s+|\u0000\d+\u0000$)/.test(lines[i]) && !/^\|.*\|\s*$/.test(lines[i])) para.push(lines[i++]);
-    if (!para.length) { out.push(`<p>${inline(lines[i++])}</p>`); continue; }
-    out.push(`<p>${para.map(inline).join('<br>')}</p>`);
-  }
-  return out.join('').replace(/\u0000(\d+)\u0000/g, (_, n) => blocks[n]);
-}
+const { md } = BrokMarkdown;
 
 function answeredWidget(id) { for (const k of order) { const b = rows.get(k)?.b; if (b?.replyTo === id) return b.content; } return null; }
 
@@ -269,7 +225,7 @@ function renderRow(r) {
     const bubble = said ? `<div class="msg">${q ? `<div class="q">${esc(q.quote)}</div>${esc(q.rest)}` : esc(said)}</div>` : '';
     return `<div class="row me">${bubble}${b.waiting && liveHere() ? `<div class="waitnote">${esc(a?.name || 'The Bot')} reads this when its current step ends</div>` : ''}</div>`;
   }
-  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}${b.aside ? `<div class="who">Quick answer while ${esc(a?.name || 'it')} works</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${md(b.content) || (b.isStreaming ? '' : '')}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
+  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}${b.aside ? `<div class="who">Quick answer while ${esc(a?.name || 'it')} works</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${b.isStreaming ? '' : md(b.content)}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
   if (b.kind === 'send-message') {
     const m = b.message || {};
     if (m.type === 'auto-review-approval' && m.approval?.status && m.approval.status !== 'pending') {
@@ -435,11 +391,32 @@ function toolHtml(list, live) {
   return `<div class="row work live" data-tools="${esc(id)}">${head}<div class="wsteps">${hidden ? `<div class="ws more sum"><span class="i">${sic('more', 12, 2.2)}</span><span class="t">${hidden} earlier step${hidden > 1 ? 's' : ''}</span><span class="d"></span></div>` : ''}${shown.map((r, i) => stepRow(r, list, i + hidden, true)).join('')}</div>${extra}${acts}</div>`;
 }
 
+// A streaming reply only grows at its end, so the blocks before its last blank line are kept and only the rest is drawn
+// again. If the kept part leaves a tag open, which would carry over into what follows, the reply is drawn whole instead.
+const streams = b => b.kind === 'message' && b.role !== 'user' && b.isStreaming;
+function streamBody(row, src) {
+  const box = row.querySelector('.msg'), s = src.replace(/\r/g, '');
+  let st = box._st;
+  if (st?.whole) return void (box.innerHTML = md(s));
+  if (!st || !s.startsWith(st.done)) { box.textContent = ''; st = box._st = { done: '', tail: [], tailSrc: null }; }
+  const cut = st.done.length + BrokMarkdown.cut(s.slice(st.done.length)), tail = s.slice(cut);
+  if (cut === st.done.length && tail === st.tailSrc) return;
+  const nodes = (text, end = '') => { const t = document.createElement('template'); t.innerHTML = md(text) + end; return t.content; };
+  for (const n of st.tail) n.remove();
+  if (cut > st.done.length) {
+    const add = nodes(s.slice(st.done.length, cut), '<p>\u0001</p>');
+    if (add.lastChild.outerHTML !== '<p>\u0001</p>') { st.whole = true; return void (box.innerHTML = md(s)); }
+    add.lastChild.remove(); box.append(add);
+  }
+  const more = nodes(tail); st.tail = [...more.childNodes]; box.append(more);
+  st.done = s.slice(0, cut); st.tailSrc = tail;
+}
+
 function patchRows(parts, box = $('rows')) {
   const have = new Map();
   for (const el of [...box.children]) if (el._k) have.set(el._k, el); else el.remove();
   let at = box.firstChild;
-  for (const [k, html] of parts) {
+  for (const [k, html, body] of parts) {
     if (!html) continue;
     let el = have.get(k);
     if (!el || el._h !== html) {
@@ -450,6 +427,7 @@ function patchRows(parts, box = $('rows')) {
       if (el) { if (el === at) at = fresh; el.replaceWith(fresh); have.delete(k); }
       el = fresh;
     }
+    if (body != null) streamBody(el, body);
     have.delete(k);
     if (el === at) at = at.nextSibling; else box.insertBefore(el, at);
   }
@@ -522,7 +500,7 @@ function renderChat() {
     if (r.b.kind === 'user-attachment') { flush(); files.push(r); continue; }
     flushFiles();
     if (r.b.kind === 'tool-call') { group.push(r); continue; }
-    flush(); parts.push(['r:' + k, renderRow(r)]);
+    flush(); parts.push(['r:' + k, renderRow(r), streams(r.b) ? String(r.b.content || '') : null]);
   }
   flushFiles();
   flush(liveHere());
