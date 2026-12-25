@@ -2,6 +2,12 @@ import './setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../transcript.mjs';
+import * as C from '../chatdb.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { DATA } from './setup.mjs';
 import { TOOLS as STEP_TOOLS } from '../steps.mjs';
 
 let n = 0;
@@ -38,6 +44,37 @@ test('watchers hear every append and update with the chat it belongs to', () => 
   const id = chat(), heard = [], off = T.onRows((chatId, rows) => heard.push([chatId, rows[0].body.content]));
   const a = say(id, 'one'); T.update(id, a, { content: 'two' }); off(); say(id, 'three');
   assert.deepEqual(heard, [[id, 'one'], [id, 'two']]);
+});
+
+test('streamed text reaches watchers at once and is written a moment later', async () => {
+  const id = chat(), a = T.append(id, { kind: 'message', role: 'assistant', content: '', isStreaming: true }), heard = [];
+  const off = T.onRows((chatId, rows) => heard.push(rows[0].body.content));
+  const saved = () => JSON.parse(C.get('SELECT body FROM rows WHERE seq = ?', a.seq).body).content;
+  T.grow(id, a, { content: 'Hel' }); T.grow(id, a, { content: 'Hello' }); off();
+  assert.deepEqual(heard, ['Hel', 'Hello']);
+  assert.equal(saved(), '');
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(saved(), 'Hello');
+  T.grow(id, a, { content: 'Hello there' }); T.update(id, a, { isStreaming: false });
+  assert.equal(saved(), 'Hello there');
+});
+
+test('a read while text streams sees the newest text', () => {
+  const id = chat(), a = T.append(id, { kind: 'message', role: 'assistant', content: '', isStreaming: true }), from = a.updatedSeq;
+  T.grow(id, a, { content: 'streaming zebra words' });
+  assert.deepEqual(T.since(id, from).map(r => r.body.content), ['streaming zebra words']);
+  assert.equal(T.search('zebra', { chats: [id] })[0]?.row.body.content, 'streaming zebra words');
+  T.update(id, a, { isStreaming: false });
+});
+
+test('streamed text is written when the process is stopped', () => {
+  const code = `import * as T from './transcript.mjs'; const a = T.append('stop', { kind: 'message', content: '' }); T.grow('stop', a, { content: 'last words' }); process.kill(process.pid, 'SIGTERM'); setTimeout(() => {}, 5000);`;
+  const dir = fs.mkdtempSync(path.join(DATA, 'stop-'));
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: new URL('..', import.meta.url), env: { ...process.env, BROK_DATA: dir } });
+  assert.equal(r.signal, 'SIGTERM');
+  const d = new DatabaseSync(path.join(dir, 'brok-chats.db'));
+  assert.equal(JSON.parse(d.prepare('SELECT body FROM rows').get().body).content, 'last words');
+  d.close();
 });
 
 test('list pages backwards from a row', () => {
