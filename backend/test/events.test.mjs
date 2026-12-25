@@ -16,6 +16,8 @@ function window() {
   route(req, res, '/brok/app/events', {}, false);
   return { events, res, rows: () => events.filter(e => e[0] === 'rows').flatMap(e => e[1].rows), close: () => req.emit('close') };
 }
+// What the window does with a row: a whole copy, or the text it gained added to the version it holds.
+const apply = (held, r) => { if (!r.a) return r; assert.equal(held?.u, r.p); const b = { ...held.b }; for (const k in r.a) b[k] += r.a[k]; return { ...r, b }; };
 let n = 0;
 const chat = () => `events-${++n}`;
 const stream = (id, words) => { const r = T.append(id, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); for (const w of words) T.update(id, r, { content: r.body.content + w }); return r; };
@@ -51,7 +53,8 @@ test('a window that stops reading is sent nothing more until it drains, then onl
   assert.equal(w.rows().length, before);
   w.res.drain(); await wait(80);
   assert.equal(w.rows().length, before + 1);
-  assert.equal(w.rows().at(-1).b.content, r.body.content);
+  let held = null; for (const x of w.rows()) held = apply(held, x);
+  assert.equal(held.b.content, r.body.content);
 });
 
 test('a closed window stops hearing changes', async t => {
@@ -59,4 +62,40 @@ test('a closed window stops hearing changes', async t => {
   w.close();
   stream(id, ['a']); await wait(80);
   assert.equal(w.rows().length, 0);
+});
+
+test('while a row streams the window gets only the text it gained, and the finished row whole', async t => {
+  const w = window(), id = chat(); t.after(w.close);
+  const r = T.append(id, { kind: 'message', role: 'assistant', content: '', isStreaming: true });
+  for (let i = 0; i < 6; i++) { T.update(id, r, { content: r.body.content + `part ${i} ` }); await wait(60); }
+  T.update(id, r, { isStreaming: false });
+  await wait(80);
+  const sent = w.rows();
+  assert.ok(!sent[0].a);
+  assert.ok(sent.slice(1, -1).every(x => x.a && !x.b));
+  assert.ok(!sent.at(-1).a);
+  let held = null; for (const x of sent) held = apply(held, x);
+  assert.deepEqual(held.b, r.body);
+  assert.equal(held.u, r.updatedSeq);
+});
+
+test('a change that is not added text goes whole', async t => {
+  const w = window(), id = chat(); t.after(w.close);
+  const r = stream(id, ['hello ']); await wait(80);
+  T.update(id, r, { content: 'rewritten' }); await wait(80);
+  T.update(id, r, { content: 'rewritten more', note: 'x' }); await wait(80);
+  const sent = w.rows();
+  assert.equal(sent.length, 3);
+  assert.ok(sent.every(x => !x.a));
+  assert.equal(sent.at(-1).b.note, 'x');
+});
+
+test('each window keeps its own place: one that joins late gets the row whole first', async t => {
+  const a = window(), id = chat(); t.after(a.close);
+  const r = stream(id, ['one ']); await wait(80);
+  const b = window(); t.after(b.close);
+  T.update(id, r, { content: r.body.content + 'two' }); await wait(80);
+  assert.ok(a.rows().at(-1).a);
+  assert.equal(b.rows().length, 1);
+  assert.equal(b.rows()[0].b.content, 'one two');
 });

@@ -647,15 +647,39 @@ async function older() {
   renderChat(); chat.scrollTop = chat.scrollHeight - h;
 }
 
-// Rows arrive under their chat's id: a Bot's id for its main chat, or a thread's id.
+let listRaf = 0;
+// Rows arrive under their chat's id: a Bot's id for its main chat, or a thread's id. A row that is still being written
+// may come as only the text it gained (a) since the version we should hold (p); without that version, fetch the chat.
 function onRows({ agentId: chat, rows: list }) {
   const a = ChatList.bot(S.agents, chat); if (a) a.last = Date.now();
   if (chat !== chatId() || view !== 'chat') {
-    if (a && list.some(r => (r.b.kind === 'message' && r.b.role === 'assistant' && !r.b.isStreaming) || r.b.kind === 'send-message')) unseen.add(chat);
-    renderList(); return;
+    if (a && list.some(r => r.b && ((r.b.kind === 'message' && r.b.role === 'assistant' && !r.b.isStreaming) || r.b.kind === 'send-message'))) unseen.add(chat);
+    if (!listRaf) listRaf = requestAnimationFrame(() => { listRaf = 0; renderList(); });
+    return;
   }
-  for (const r of list) { if (!rows.has(r.id)) order.push(r.id); rows.set(r.id, r); }
+  let lost = false;
+  for (const r of list) {
+    const had = rows.get(r.id);
+    if (had && had.u >= r.u) continue;
+    if (r.a && had?.u !== r.p) { lost = true; continue; }
+    if (r.a) { r.b = { ...had.b }; for (const k in r.a) r.b[k] += r.a[k]; delete r.a; delete r.p; }
+    if (!had) order.push(r.id);
+    rows.set(r.id, r);
+  }
+  if (lost) catchUp(chat);
   schedule();
+}
+let catching = null;
+async function catchUp(chat) {
+  if (catching) return void (catching.again = true);
+  catching = { again: false };
+  try {
+    const j = await get(`/brok/app/rows?agent=${encodeURIComponent(chat)}&limit=150`);
+    if (chat !== chatId() || view !== 'chat') return;
+    for (const r of j.rows) { const had = rows.get(r.id); if (!had) order.push(r.id); if (!had || had.u < r.u) rows.set(r.id, r); }
+    order.sort((x, y) => rows.get(x).seq - rows.get(y).seq);
+    schedule();
+  } catch {} finally { const again = catching.again; catching = null; if (again && chat === chatId()) catchUp(chat); }
 }
 async function refresh() {
   Object.assign(S, await get('/brok/app/state'));

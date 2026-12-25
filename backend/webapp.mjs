@@ -75,6 +75,18 @@ function serveMeeting(req, res, id) {
 // Rows that change while the window is still reading are sent once, as they last stood: a streamed reply changes its
 // row with every word, and a window that falls behind would otherwise be owed every copy.
 const ROWS_MS = 50, MAX_OWED = 8 << 20;
+// What a streaming row gained since the copy last sent: { field: added text }, or null when anything else changed.
+function added(was, row) {
+  if (!was.isStreaming || !row.isStreaming || Object.keys(was).length !== Object.keys(row).length) return null;
+  const a = {};
+  for (const k in row) {
+    const x = was[k], y = row[k];
+    if (x === y && k in was) continue;
+    if (typeof x !== 'string' || typeof y !== 'string' || !y.startsWith(x)) return null;
+    a[k] = y.slice(x.length);
+  }
+  return a;
+}
 function events(req, res) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
   let full = false, gone = false, timer = null, last = 0;
@@ -83,11 +95,18 @@ function events(req, res) {
     full = !res.write(`event: ${ev}\ndata: ${JSON.stringify(data, big)}\n\n`);
     if (res.writableLength > MAX_OWED) { gone = true; res.destroy(); }
   };
-  const owed = new Map();
+  const owed = new Map(), sent = new Map();
+  // While a row streams, the window is sent only the text it gained, with the version it adds to (p). The first copy,
+  // any other change and the finished row go whole.
+  const wire = r => {
+    const was = sent.get(r.seq), a = was && added(was.b, r.body);
+    if (r.body.isStreaming && sent.size < 500) sent.set(r.seq, { u: r.updatedSeq, b: r.body }); else sent.delete(r.seq);
+    return a ? { seq: r.seq, u: r.updatedSeq, id: r.entryId, p: was.u, a } : rowOut(r);
+  };
   const flush = () => {
     clearTimeout(timer); timer = null; last = Date.now();
     const byChat = new Map();
-    for (const [chat, row] of owed.values()) (byChat.get(chat) ?? byChat.set(chat, []).get(chat)).push(rowOut(row));
+    for (const [chat, row] of owed.values()) (byChat.get(chat) ?? byChat.set(chat, []).get(chat)).push(wire(row));
     owed.clear();
     for (const [agentId, rows] of byChat) write('rows', { agentId, rows });
   };
@@ -103,7 +122,7 @@ function events(req, res) {
     MEET.onChange(() => out('meeting', MEET.liveNews())),
   ];
   const hb = setInterval(() => out('ping', { needs: AT.listPending().length, unread: IN.unread() }), 15000);
-  req.on('close', () => { gone = true; offs.forEach(f => f()); clearInterval(hb); clearTimeout(timer); owed.clear(); });
+  req.on('close', () => { gone = true; offs.forEach(f => f()); clearInterval(hb); clearTimeout(timer); owed.clear(); sent.clear(); });
 }
 
 const uploads = new Map();
