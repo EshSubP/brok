@@ -35,9 +35,8 @@ const findBot = q => db.agents[q] || Object.values(db.agents).find(a => a.name.t
 const botOut = a => ({ id: a.id, name: a.name, purpose: a.purpose || '', room: a.kind === 2, busy: T.isLive(a.id), paused: CTL.isPaused(a.id) && a.id !== db.settings.mainAgentId, main: a.id === db.settings.mainAgentId });
 const textOf = b => b.kind === 'message' ? b.content : b.kind === 'send-message' ? (b.message?.type === 'text' ? b.message.content : `[file] ${b.message?.name || ''}`) : b.kind === 'notice' ? `[notice] ${b.text}` : b.kind === 'tool-call' ? `[tool] ${b.name}: ${b.summary || ''}` : '';
 function history(id, limit = 30, q = '') {
-  const rows = (db.transcripts[id] ?? []).map(r => r.body).filter(b => ['message', 'send-message'].includes(b.kind) || (q && b.kind === 'tool-call'));
-  const hit = q ? rows.filter(b => textOf(b).toLowerCase().includes(q.toLowerCase())) : rows;
-  return hit.slice(-Math.min(200, limit)).map(b => ({ role: b.role || (b.author ? 'bot' : b.kind), from: b.author?.name || b.fromAgent?.name || undefined, at: b.timestampMs || undefined, text: String(textOf(b)).slice(0, 4000) }));
+  const wanted = b => (['message', 'send-message'].includes(b.kind) || (q && b.kind === 'tool-call')) && (!q || textOf(b).toLowerCase().includes(q.toLowerCase()));
+  return T.tail(id, Math.min(200, limit), r => wanted(r.body)).map(r => r.body).map(b => ({ role: b.role || (b.author ? 'bot' : b.kind), from: b.author?.name || b.fromAgent?.name || undefined, at: b.timestampMs || undefined, text: String(textOf(b)).slice(0, 4000) }));
 }
 
 let E = null, ROOMS = null;

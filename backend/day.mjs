@@ -119,6 +119,7 @@ export function addSamples(list) {
   const never = new Set(c.never);
   const paused = pausedNow();
   const lines = {};
+  let moved = false;
   for (const s of list.slice(0, 2000)) {
     const t = Number(s.t);
     if (!t || Math.abs(Date.now() - t) > 3 * 86_400_000) continue;
@@ -127,22 +128,28 @@ export function addSamples(list) {
     else {
       const f = s.front || {};
       const hide = (app, title) => never.has(app) || never.has(siteOf(app, title)) || PRIVATE.test(title || '');
-      for (const d of s.screens || []) if (d.name) c.displays[d.name] = { name: d.name, builtIn: !!d.builtIn, main: !!d.main, w: d.w, h: d.h, seen: t };
+      for (const d of s.screens || []) if (d.name) moved = noteDisplay(c, d, t) || moved;
       row = {
         t, i: Math.round(Number(s.idle) || 0), l: s.locked ? 1 : 0,
         f: f.app ? (hide(f.app, f.title) ? ['Private', ''] : [f.app, f.secret ? '' : String(f.title || '').slice(0, 200)]) : null,
         s: (s.screens || []).slice(0, 4).map((d) => [d.name || `Display ${(d.display | 0) + 1}`, (d.windows || []).slice(0, 3).map((w) => (hide(w.app, w.title) ? ['Private', '', Number(w.share) || 0, w.front ? 1 : 0] : [w.app, String(w.title || '').slice(0, 200), Number(w.share) || 0, w.front ? 1 : 0]))]),
       };
-      watchLive(row);
+      moved = watchLive(row) || moved;
     }
     (lines[dayOf(t)] ||= []).push(JSON.stringify(row));
   }
   let n = 0;
   for (const [day, rows] of Object.entries(lines)) { fs.appendFileSync(fileOf(day), rows.join('\n') + '\n'); n += rows.length; delete cache[day]; }
-  if (n) save();
+  if (moved) save();
   refreshCalendar().catch(() => {});
   if (Date.now() - lastEvening > 10 * 60_000) { lastEvening = Date.now(); evening().catch(() => {}); prune(); }
   return n;
+}
+
+function noteDisplay(c, d, t) {
+  const was = c.displays[d.name], next = { name: d.name, builtIn: !!d.builtIn, main: !!d.main, w: d.w, h: d.h, seen: t };
+  c.displays[d.name] = next;
+  return !was || ['builtIn', 'main', 'w', 'h'].some((k) => was[k] !== next[k]);
 }
 
 function prune() {
@@ -462,6 +469,7 @@ export function markSeen(day = dayOf(Date.now())) { const c = cfg(); if (c.seen[
 
 function watchLive(row) {
   const c = cfg(), st = stateOf(row), t = row.t;
+  let moved = false;
   if (!live || t - live.lastAt > STRETCH_GAP_MIN * 60_000) live = { app: null, since: t, lastAt: t, focusSince: null, focusLast: t };
   live.lastAt = t;
   if (st.app && (st.cat === 'watch' || st.cat === 'social')) {
@@ -470,7 +478,7 @@ function watchLive(row) {
   if (isFocusCat(st.cat)) { if (!live.focusSince) live.focusSince = t; live.focusLast = t; }
   else if (live.focusSince && t - live.focusLast > FOCUS_BREAK_MIN * 60_000) {
     const len = (live.focusLast - live.focusSince) / 60000;
-    if (len >= 90) nudge({ kind: 'focus', app: null, title: `That was ${dur(len)} of focus.`, sub: 'A good moment to stand up for a minute?', actions: [{ label: 'Take 5 minutes', do: 'ok' }, { label: 'Keep going', do: 'ok' }] });
+    if (len >= 90) moved = nudge({ kind: 'focus', app: null, title: `That was ${dur(len)} of focus.`, sub: 'A good moment to stand up for a minute?', actions: [{ label: 'Take 5 minutes', do: 'ok' }, { label: 'Keep going', do: 'ok' }] });
     live.focusSince = null;
   }
   if (st.app && MEETINGS.has(st.app)) live.meetingAt = t;
@@ -479,7 +487,7 @@ function watchLive(row) {
   const inMeeting = live.meetingAt && t - live.meetingAt < 10 * 60_000;
   if (live.switches.length >= SWITCH_LIMIT && !c.switchNudgeOff && !(c.quiet.__switch > t) && !inMeeting) {
     nudge({ kind: 'switch', app: '__switch', title: `Lots of back and forth: ${live.switches.length} switches in 15 minutes.`, sub: 'Want to pick one thing for the next 25 minutes together?', actions: [{ label: 'Pick one thing', do: 'focus' }, { label: 'Leave me to it', do: 'quiet_today' }] });
-    c.quiet.__switch = t + 45 * 60_000; live.switches = [];
+    c.quiet.__switch = t + 45 * 60_000; live.switches = []; moved = true;
   }
   const watched = live.app ? (t - live.since) / 60000 : 0;
   const q = c.quiet[live.app];
@@ -487,15 +495,17 @@ function watchLive(row) {
   if (live.app && chosen && watched >= c.nudgeAfter && !(q && q > t) && !(live.meetingAt && t - live.meetingAt < 10 * 60_000)) {
     const at = new Date(t + 20 * 60_000);
     nudge({ kind: 'watch', app: live.app, after: Math.round(watched), title: `You have been on ${live.app} for ${dur(watched)}.`, sub: `All good. Want me to check in again in 20 minutes, or leave you to it?`, actions: [{ label: `Check in at ${pad(at.getHours())}:${pad(at.getMinutes())}`, do: 'snooze', min: 20 }, { label: 'Leave me to it', do: 'quiet_today' }] });
-    c.quiet[live.app] = t + 20 * 60_000;
+    c.quiet[live.app] = t + 20 * 60_000; moved = true;
   }
+  return moved;
 }
 
 function nudge(n) {
   const c = cfg();
-  if (c.nudgesOff || (c.lastNudge && Date.now() - c.lastNudge < NUDGE_EVERY_MS)) return;
+  if (c.nudgesOff || (c.lastNudge && Date.now() - c.lastNudge < NUDGE_EVERY_MS)) return false;
   c.lastNudge = Date.now();
   c.nudge = { id: `n${Date.now().toString(36)}`, at: Date.now(), ...n };
+  return true;
 }
 export function nudgeAction(id, action) {
   const c = cfg(), n = c.nudge;

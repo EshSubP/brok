@@ -10,6 +10,7 @@ import * as EM from './email.mjs';
 import { mascotGet } from './mascotlink.mjs';
 import * as R from './routines.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as A from './approvals.mjs';
 import * as ASK from './asks.mjs';
 import * as FORM from './forms.mjs';
@@ -240,8 +241,8 @@ function sendFile(agentId, { path: p, caption }) {
   if (!fs.existsSync(p)) throw new Error('No such file: ' + p);
   let width, height;
   if (/\.(png|jpe?g|gif|webp|heic|tiff?)$/i.test(p)) ({ width, height } = P.imageSize(p) || {});
-  T.append(agentId, { kind: 'send-message', message: { type: 'attachment', url: width ? F.inlineImage(p) : F.keepSent(p), name: p.split('/').pop(), alt: caption || p.split('/').pop(), ...(width ? { width, height } : {}) } });
-  if (caption) T.append(agentId, { kind: 'message', role: 'assistant', content: caption });
+  T.append(TH.here(agentId), { kind: 'send-message', message: { type: 'attachment', url: width ? F.inlineImage(p) : F.keepSent(p), name: p.split('/').pop(), alt: caption || p.split('/').pop(), ...(width ? { width, height } : {}) } });
+  if (caption) T.append(TH.here(agentId), { kind: 'message', role: 'assistant', content: caption });
   return 'Sent ' + p.split('/').pop() + ' to the user.';
 }
 

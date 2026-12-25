@@ -2,13 +2,14 @@
 // The answer is a tapped option or the user next typed message.
 import { db, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as AT from './attention.mjs';
 
 const waiting = new Map(); // agentId -> {entryId, resolve, row}
 
 export function ask(agentId, { question, options = [], multi_select = false }) {
   waiting.get(agentId)?.resolve('(question superseded by a new one)');
-  const row = T.append(agentId, { id: rid('ask_'), kind: 'send-message', message: { type: 'widget', widget: {
+  const row = T.append(TH.here(agentId), { id: rid('ask_'), kind: 'send-message', message: { type: 'widget', widget: {
     prompt: question, options: options.map(o => typeof o === 'string' ? { label: o } : { label: o.label, ...(o.description ? { description: o.description } : {}) }),
     ...(multi_select ? { multiSelect: true } : {}) } } });
   const nm = db.agents[agentId]?.name || 'Brok';

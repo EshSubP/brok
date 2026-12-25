@@ -30,6 +30,12 @@ aside { background:var(--side); display:flex; flex-direction:column; min-height:
 .item .nm small { display:block; color:var(--t54); font-size:12px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .item .count { font-size:11px; font-weight:600; background:var(--red); color:#fff; border-radius:10px; padding:0 6px; line-height:18px; }
 .gap { height:10px; }
+.item .tools { display:flex; gap:2px; flex:none; } .item .mini { width:24px; height:24px; border-radius:7px; display:grid; place-items:center; color:var(--t54); } .item .mini:hover { background:var(--b08); color:var(--text); }
+.item .mini svg { width:14px; height:14px; transition:rotate 160ms ease; } .item .mini.fold:not(.open) svg { rotate:-90deg; } .item .mini.add { opacity:0; transition:opacity 120ms ease; } .item:hover .mini.add, .item.on .mini.add, .item .mini.add:focus-visible { opacity:1; }
+.item.thread { min-height:30px; padding:0 10px 0 54px; border-radius:9px; gap:6px; font-size:13px; line-height:18px; color:var(--t66); } .item.thread.on { color:var(--text); } .item.thread .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.item.thread.arch { color:var(--t40); } .item.thread.more { color:var(--t40); font-size:12px; } .item.thread .pin { display:grid; flex:none; color:var(--t40); } .item.thread .pin svg { width:11px; height:11px; }
+.tdot { width:7px; height:7px; border-radius:50%; flex:none; } .tdot[data-dot=work] { background:#ff7fbf; } .tdot[data-dot=new] { background:var(--blue); }
+.thr { color:var(--t54); font-weight:400; } .ident .thr { max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .ident .thr::before { content:'/'; margin-right:8px; color:var(--t40); } .ident .working.away { color:var(--t54); }
 .sf { padding:12px 16px 16px; display:flex; gap:8px; align-items:center; flex:none; }
 .me-av { width:36px; height:36px; border-radius:50%; background:var(--raise); display:grid; place-items:center; font-size:13px; font-weight:600; color:var(--t66); flex:none; }
 .me-av:hover { background:var(--raise2); color:var(--text); }
@@ -482,6 +488,8 @@ main { position:relative; display:flex; flex-direction:column; min-width:0; min-
 <script src="/brok/voice.js"></script>
 <script src="/brok/speaker.js"></script>
 <script src="/brok/trouble.js"></script>
+<script src="/brok/chatlist.js"></script>
+<script src="/brok/markdown.js"></script>
 <script src="/brok/tasks.js"></script>
 <script src="/brok/app.js"></script>
 <script src="/brok/dictate.js"></script>

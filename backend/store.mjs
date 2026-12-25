@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import * as P from './platform.mjs';
 
-const FILE = process.env.BROK_DB || path.join(P.DATA, 'brok-db.json');
+export const FILE = process.env.BROK_DB || path.join(P.DATA, 'brok-db.json');
 fs.mkdirSync(path.dirname(FILE), { recursive: true });
 
 const empty = () => ({ agents: {}, settings: {}, transcripts: {}, routines: {}, skills: {}, memories: [], tasks: {}, kv: {} });

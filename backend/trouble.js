@@ -6,7 +6,7 @@
     [/^Out of Claude usage/, (n, t) => ({ title: 'Out of Claude usage', body: `${t.replace(START, '').replace(/ ?Switch account( or model)? in (Brok setup|Settings) to keep going\.$/, '')} Switch to another account or model to keep going.`.trim(), go: 'accounts' })],
     [/credit balance|billing|insufficient_quota/i, () => ({ title: 'Your API credit has run out', body: 'Add credit with your API provider, then try again.', go: 'brain' })],
     [/authentication|invalid x-api-key|invalid.api.key|\b(401|403):/i, () => ({ title: "Your API key wasn't accepted", body: 'It may be wrong, expired or switched off. Check the key in Settings.', go: 'brain' })],
-    [/prompt is too long|context.{0,20}(length|window|limit)|too many tokens|\b413:/i, n => ({ title: 'This chat has got too long', body: `Start a new conversation. ${n} keeps its memories and skills, but this chat is cleared.`, go: 'fresh', retry: false })],
+    [/prompt is too long|context.{0,20}(length|window|limit)|too many tokens|\b413:/i, n => ({ title: 'This chat has got too long', body: `Start afresh here. ${n} keeps its memories and skills, and the messages stay for you to read.`, go: 'fresh', retry: false })],
     [/model declined|refus/i, () => ({ title: 'The model declined this one', body: 'Try another model, or ask in a different way.', go: 'model' })],
     [/\b404:.*model|model.*(not_found|not found|does not exist)/i, () => ({ title: "This model isn't available", body: 'Choose another one, then try again.', go: 'model' })],
     [/overloaded|\b(500|502|503|529):/i, () => ({ title: 'The model is very busy', body: 'This usually clears within a minute or two.' })],
@@ -14,7 +14,7 @@
     [/fetch failed|network|terminated|socket|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT/i, n => ({ title: `${n} couldn't get online`, body: 'Check your internet connection, then try again.' })],
     [/tool_result|tool_use|messages\.\d+|signature/i, n => ({ title: `${n} lost its place in this chat`, body: 'Part of the saved conversation got mixed up. Trying again usually sorts it out.' })],
   ];
-  const GO = { brain: 'Open settings', accounts: 'Switch account', fresh: 'New conversation', model: 'Choose a model' };
+  const GO = { brain: 'Open settings', accounts: 'Switch account', fresh: 'Fresh start', model: 'Choose a model' };
   const REDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4.5V11h-6.5"/></svg>';
   const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 

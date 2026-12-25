@@ -9,6 +9,7 @@ import * as BX from './box.mjs';
 import path from 'node:path';
 import { db, save, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as AT from './attention.mjs';
 
 const pending = new Map(); // requestId -> {resolve, agentId, row}
@@ -71,7 +72,7 @@ const inWords = input => Object.entries(input || {}).map(([k, v]) => `${k.replac
 // One-shot judgement by a small model. Returns {verdict:'allow'|'ask'|'block', reason}.
 function review(agent, tool, input) {
   const r = rules();
-  const asked = tasks.get(agent?.id) || [...(db.transcripts[agent?.id] ?? [])].reverse().find(x => x.body.kind === 'message' && x.body.role === 'user')?.body.content || '';
+  const asked = tasks.get(agent?.id) || T.latest(TH.here(agent?.id), x => x.body.kind === 'message' && x.body.role === 'user')?.body.content || '';
   const prompt = `You are the safety reviewer for "${agent?.name}", a personal AI Bot working on the user's Mac.
 Decide whether this action can run without asking the user.
 - "allow": routine, low-risk, reversible, or clearly part of what the user asked for.
@@ -113,7 +114,7 @@ const dlog = (...a) => fs.appendFileSync(new URL('./calls.log', import.meta.url)
 const SECRET_FILES = new Set([...BROK_FILES, '.credentials.json', 'keychain.pass']);
 const PRIVATE_DIRS = BROK_DIRS;
 const SECRET_TEXT = [
-  /\b(brok-db\.json|keys\.json|team\.key|mascot\.token|keychain\.pass|logins\.enc|apps\.enc)\b/i,
+  /\b(brok-db\.json|brok-chats\.db|keys\.json|team\.key|mascot\.token|keychain\.pass|logins\.enc|apps\.enc)\b/i,
   /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA)[\\'"}]*\/config\.json|\.\.\/\.\.\/config\.json/i,
   /(Application[\\\s'"]*Support[\\'"]*\/Brok|\.local\/share\/brok|BROK_DATA)[\\'"\/}]*(\s|&&|;)[\s\S]*(^|[\s'"=])config\.json/i,
   /\bclaude-accounts\b|\.claude[\w.-]*\/\.credentials\.json/i,
@@ -169,7 +170,7 @@ export const runsEverything = (agentId) => (db.agents[agentId]?.access ? db.agen
 export async function askFirst(agentId, { command, summary, reason = '', said = '', shell = false, key }) {
   if ((db.settings.alwaysAllow ??= []).includes(key)) return true;
   const requestId = rid('apr_');
-  const row = T.append(agentId, { kind: 'send-message', message: { type: 'auto-review-approval', approval: {
+  const row = T.append(TH.here(agentId), { kind: 'send-message', message: { type: 'auto-review-approval', approval: {
     requestId, status: 'pending', surface: shell ? 'shell' : 'tool', command, summary, title: summary,
     cardDescription: reason || summary, createdAtMs: now() } } });
   T.setAwaiting?.(agentId, true);
@@ -201,7 +202,7 @@ export function expireFor(agentId) {
 }
 
 // After a restart nothing can be waiting on old cards: mark leftover pending ones expired.
-for (const [agentId, rows] of Object.entries(db.transcripts)) for (const row of rows) {
-  const a = row.body.kind === 'send-message' && row.body.message?.type === 'auto-review-approval' && row.body.message.approval;
+for (const [agentId, row] of T.cards('auto-review-approval')) {
+  const a = row.body.message.approval;
   if (a && a.status === 'pending') T.update(agentId, row, { message: { ...row.body.message, approval: { ...a, status: 'expired' } } });
 }

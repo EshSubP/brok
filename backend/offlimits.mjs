@@ -5,8 +5,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import * as P from './platform.mjs';
 
-export const BROK_FILES = ['config.json', 'brok-db.json', 'keys.json', 'team.key', 'mascot.token', 'logins.enc', 'apps.enc'];
-export const BROK_DIRS = ['claude-accounts', 'claude-local', 'meetings', 'meeting-audio', 'day'];
+export const BROK_FILES = ['config.json', 'brok-db.json', 'brok-chats.db', 'brok-chats.db-wal', 'brok-chats.db-shm', 'keys.json', 'team.key', 'mascot.token', 'logins.enc', 'apps.enc'];
+export const BROK_DIRS = ['claude-accounts', 'claude-local', 'meetings', 'meeting-audio', 'day', 'moved-chats'];
 const HOME = os.homedir();
 const OWN = ['.codex/auth.json', '.ssh', '.aws/credentials', '.netrc', '.git-credentials', '.config/gh/hosts.yml', 'Library/Keychains'];
 

@@ -36,6 +36,8 @@ const ICON = {
   wrench: svg('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/>'),
   people: svg('<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 4a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.6"/>'),
   trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  pin: svg('<path d="M12 17v5M7 3h10l-1.5 6 3 4H5.5l3-4z"/>'),
 };
 
 let S = { agents: [], main: null, live: [], handoffs: {}, needs: 0, unread: 0, name: '' };
@@ -43,6 +45,14 @@ let cur = null, view = 'chat', rows = new Map(), order = [], more = false, unsee
 let aboutSel = null, pending = [], picked = {}, sideMode = null, query = '', searchHits = null, model = null;
 const byId = id => S.agents.find(a => a.id === id);
 const isLive = id => S.live.includes(id);
+// cur is the open Bot and curThread the open thread of it, null in its main chat (see chatlist.js). A chat's id is
+// the thread's id, or the Bot's id for its main chat.
+let curThread = null;
+const showAll = new Set(), folds = JSON.parse(localStorage.getItem('brokFolds') || '{}');
+const { of: threadsOf, find: threadOf, name: threadName } = ChatList;
+const chatId = () => curThread || cur;
+const liveIn = (a, chat) => ChatList.liveIn(a, chat, S.live);
+const liveHere = () => liveIn(byId(cur), chatId());
 
 
 const blob = a => svgFor(a, S.main);
@@ -58,7 +68,7 @@ function face(a, cls = '', dot = '') {
   return `<div class="face ${cls}" data-own="${faceKey(a, dot)}" data-fk="${esc(a?.id || '')}">${blob(a, faceN++)}${d}</div>`;
 }
 
-BrokFaces.animate({ asleep: () => !document.hasFocus(), key: box => box.dataset.fk + (box.closest('aside') ? ':s' : box.closest('.topbar') ? ':t' : ':m') + (box.dataset.at || ''), working: box => !!(box.dataset.busy || box.querySelector('.dot.work') || (box.closest('.ident') && isLive(cur))) });
+BrokFaces.animate({ asleep: () => !document.hasFocus(), key: box => box.dataset.fk + (box.closest('aside') ? ':s' : box.closest('.topbar') ? ':t' : ':m') + (box.dataset.at || ''), working: box => !!(box.dataset.busy || box.querySelector('.dot.work') || (box.closest('.ident') && liveHere())) });
 const toast = t => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2800); };
 const GLIDE = 'cubic-bezier(.2,0,0,1)', EASE = 'cubic-bezier(.23,1,.32,1)';
 function enter(el, rise = 6) {
@@ -76,56 +86,12 @@ const when = t => { const d = new Date(t), now = new Date(), y = new Date(now - 
   if (d.toDateString() === now.toDateString()) return 'Today ' + time; if (d.toDateString() === y.toDateString()) return 'Yesterday ' + time;
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + time; };
 
-function md(src) {
-  const blocks = [], keep = h => '\u0000' + (blocks.push(h) - 1) + '\u0000';
-  let s = String(src || '').replace(/\r/g, '');
-  s = s.replace(/```([\w+-]*)\n?([\s\S]*?)(```|$)/g, (_, l, code) => keep(`<pre><button class="copy">Copy</button><code>${esc(code.replace(/\n$/, ''))}</code></pre>`));
-  const inline = t => {
-    const codes = []; t = t.replace(/`([^`\n]+)`/g, (_, c) => '\u0001' + (codes.push(c) - 1) + '\u0001');
-    t = esc(t)
-      .replace(/!\[([^\]]*)\]\((\S+?)\)/g, (_, alt, u) => `<img class="img" src="${u}" alt="${alt}">`)
-      .replace(/\[([^\]]+)\]\(((?:https?:|mailto:)[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>')
-      .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?'"])/g, '$1<a href="$2" target="_blank">$2</a>')
-      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
-      .replace(/~~([^~]+)~~/g, '<s>$1</s>');
-    return t.replace(/\u0001(\d+)\u0001/g, (_, i) => { const c = codes[i]; return /^(~|\/Users\/|\/tmp\/|\/private\/)\S+$/.test(c) || (/^[\w.@~-][\w./@~+-]*$/.test(c) && /\.[a-z0-9]{1,5}$/i.test(c) && (c.includes('/') || /\.(mp4|mov|webm|gif|png|jpe?g|webp|svg|pdf|md|txt|csv|json|html?|docx?|xlsx?|pptx?|mp3|wav|m4a|zip|mjs|js|ts|py)$/i.test(c))) ? `<code class="path" data-path="${esc(c)}">${esc(c)}</code>` : `<code>${esc(c)}</code>`; });
-  };
-  const lines = s.split('\n'), out = []; let i = 0;
-  while (i < lines.length) {
-    const l = lines[i];
-    if (/^\u0000\d+\u0000$/.test(l.trim())) { out.push(l.trim()); i++; continue; }
-    if (!l.trim()) { i++; continue; }
-    let m;
-    if ((m = l.match(/^(#{1,4})\s+(.*)/))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++; continue; }
-    if (/^(-{3,}|\*{3,})\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
-    if (/^\|.*\|\s*$/.test(l) && /^\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
-      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
-      const h = cells(l); i += 2; const body = [];
-      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) body.push(cells(lines[i++]));
-      out.push(`<table><tr>${h.map(c => `<th>${inline(c)}</th>`).join('')}</tr>${body.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</table>`); continue;
-    }
-    if (/^>\s?/.test(l)) { const q = []; while (i < lines.length && /^>\s?/.test(lines[i])) q.push(lines[i++].replace(/^>\s?/, '')); out.push(`<blockquote>${inline(q.join(' '))}</blockquote>`); continue; }
-    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
-      const ordered = /^\s*\d/.test(l), items = [];
-      while (i < lines.length && (/^\s*([-*+]|\d+[.)])\s+/.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
-        if (/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, '').replace(/^\[ \]\s/, '☐ ').replace(/^\[x\]\s/i, '☑ '));
-        else items[items.length - 1] += ' ' + lines[i].trim();
-        i++;
-      }
-      out.push(`<${ordered ? 'ol' : 'ul'}>${items.map(t => `<li>${inline(t)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`); continue;
-    }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|>|\s*([-*+]|\d+[.)])\s+|\u0000\d+\u0000$)/.test(lines[i]) && !/^\|.*\|\s*$/.test(lines[i])) para.push(lines[i++]);
-    if (!para.length) { out.push(`<p>${inline(lines[i++])}</p>`); continue; }
-    out.push(`<p>${para.map(inline).join('<br>')}</p>`);
-  }
-  return out.join('').replace(/\u0000(\d+)\u0000/g, (_, n) => blocks[n]);
-}
+const { md } = BrokMarkdown;
 
 function answeredWidget(id) { for (const k of order) { const b = rows.get(k)?.b; if (b?.replyTo === id) return b.content; } return null; }
 
 function card(r) {
-  const b = r.b, m = b.message || {}, id = r.id, live = isLive(cur);
+  const b = r.b, m = b.message || {}, id = r.id, live = liveHere();
   if (b.boxRequestId) {
     const ho = S.handoffs[cur], open = ho && ho.requestId === b.boxRequestId && !b.boxResolution;
     return `<div class="card"><h4>Your turn on my computer</h4><p>${esc(b.boxInstruction)}</p>${open
@@ -203,11 +169,11 @@ function wantFollow(id) {
   followFor = id;
   if (!id || follow.has(id)) return;
   follow.set(id, null);
-  const agentId = cur;
-  api('followups', { agentId, rowId: id }).then(j => { follow.set(id, j.replies || []); if (cur === agentId) schedule(); }).catch(() => follow.delete(id));
+  const chat = chatId();
+  api('followups', { agentId: cur, thread: curThread || undefined, rowId: id }).then(j => { follow.set(id, j.replies || []); if (chatId() === chat) schedule(); }).catch(() => follow.delete(id));
 }
 function lastReplyId() {
-  if (isLive(cur) || byId(cur)?.room) return '';
+  if (liveHere() || byId(cur)?.room) return '';
   for (let i = order.length - 1; i >= 0; i--) {
     const b = rows.get(order[i])?.b;
     if (!b || b.kind === 'tool-call') continue;
@@ -257,9 +223,9 @@ function renderRow(r) {
     if (b.fromAgent) { const f = byId(b.fromAgent.id); return `<div class="row"><div class="who">${f ? face(f, 's24') : ''}From ${esc(b.fromAgent.name)}</div><div class="msg text">${md(b.content)}</div></div>`; }
     const said = b.content === INTERVIEW ? INTERVIEW_SUG : String(b.content || '').replace(/^\[voice\] /, ''), q = splitQuote(said);
     const bubble = said ? `<div class="msg">${q ? `<div class="q">${esc(q.quote)}</div>${esc(q.rest)}` : esc(said)}</div>` : '';
-    return `<div class="row me">${bubble}${b.waiting && isLive(cur) ? `<div class="waitnote">${esc(a?.name || 'The Bot')} reads this when its current step ends</div>` : ''}</div>`;
+    return `<div class="row me">${bubble}${b.waiting && liveHere() ? `<div class="waitnote">${esc(a?.name || 'The Bot')} reads this when its current step ends</div>` : ''}</div>`;
   }
-  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}${b.aside ? `<div class="who">Quick answer while ${esc(a?.name || 'it')} works</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${md(b.content) || (b.isStreaming ? '' : '')}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
+  if (b.kind === 'message') return `<div class="row">${a?.room && b.author ? `<div class="who">${esc(b.author.name)}</div>` : ''}${b.aside ? `<div class="who">Quick answer while ${esc(a?.name || 'it')} works</div>` : ''}<div class="msg text${b.isStreaming ? ' caret' : ''}">${b.isStreaming ? '' : md(b.content)}</div>${b.isStreaming ? '' : readActs(r.id, b.content, a?.room && b.author ? b.author.name : '')}</div>`;
   if (b.kind === 'send-message') {
     const m = b.message || {};
     if (m.type === 'auto-review-approval' && m.approval?.status && m.approval.status !== 'pending') {
@@ -273,7 +239,7 @@ function renderRow(r) {
     if (m.type === 'attachment') return `<div class="row">${who}${attachment(m.url, m.name)}${m.alt && m.alt !== m.name ? `<div class="notice" style="text-align:left;padding-left:4px">${esc(m.alt)}</div>` : ''}</div>`;
     return '';
   }
-  if (b.kind === 'notice' && b.stall && isLive(cur) && r.id === lastStall()) return `<div class="notice">${esc(b.text || '')}<div class="acts stallacts"><button class="btn" data-act="stall-ask">What's happening?</button><button class="btn" data-act="stop-step">Stop this step</button><button class="btn red" data-act="stop-job">Stop the job</button></div></div>`;
+  if (b.kind === 'notice' && b.stall && liveHere() && r.id === lastStall()) return `<div class="notice">${esc(b.text || '')}<div class="acts stallacts"><button class="btn" data-act="stall-ask">What's happening?</button><button class="btn" data-act="stop-step">Stop this step</button><button class="btn red" data-act="stop-job">Stop the job</button></div></div>`;
   if (b.kind === 'notice' && Trouble.is(b.text)) return troubleRow(r, a);
   if (b.kind === 'notice' || b.text) return `<div class="notice">${esc(b.text || '')}</div>`;
   return '';
@@ -282,7 +248,7 @@ function renderRow(r) {
 const troubleSeen = new Set();
 function troubleRow(r, a) {
   const after = order.slice(order.indexOf(r.id) + 1);
-  const latest = !isLive(cur) && after.every(k => rows.get(k)?.b.kind === 'notice' && !Trouble.is(rows.get(k).b.text));
+  const latest = !liveHere() && after.every(k => rows.get(k)?.b.kind === 'notice' && !Trouble.is(rows.get(k).b.text));
   const fresh = Date.now() - (r.b.timestampMs || 0) < 4000 && !troubleSeen.has(r.id);
   if (fresh) setTimeout(() => troubleSeen.add(r.id), 1200);
   const canRetry = !a?.room && order.slice(0, order.indexOf(r.id)).some(k => { const b = rows.get(k)?.b; return b?.kind === 'message' && b.role === 'user' && !b.fromAgent; });
@@ -294,13 +260,13 @@ async function troubleAct(t) {
   if (what === 'copy') { await navigator.clipboard.writeText(t.dataset.raw); return toast('Details copied'); }
   if (what === 'retry') {
     t.disabled = true; t.lastElementChild.textContent = 'Trying again…';
-    const e = await api('retry', { agentId: cur }).then(x => x.error, x => x.message);
+    const e = await api('retry', { agentId: cur, thread: curThread || undefined }).then(x => x.error, x => x.message);
     if (e) { t.disabled = false; t.lastElementChild.textContent = 'Try again'; toast(e); }
     return;
   }
   const go = t.dataset.go;
   if (go === 'model') return $('modelBtn').offsetParent ? modelMenu($('modelBtn')) : openSettings('models');
-  if (go === 'fresh') { if (confirm('Start a new conversation? The Bot keeps its personality, habits, memories and skills, but this chat is cleared.')) { await api('fresh', { agentId: cur }); openAgent(cur); } return; }
+  if (go === 'fresh') return freshStart();
   return openSettings(go === 'accounts' ? 'keys' : 'models');
 }
 const lastStall = () => { for (let i = order.length - 1; i >= 0; i--) if (rows.get(order[i])?.b.stall) return order[i]; return null; };
@@ -388,7 +354,7 @@ function readHtml() {
 }
 function pollLive() {
   clearTimeout(livePoll);
-  const pendingNow = isLive(cur) && view === 'chat' && order.some(k => rows.get(k)?.b.kind === 'tool-call' && rows.get(k)?.b.status === 'pending');
+  const pendingNow = liveHere() && view === 'chat' && order.some(k => rows.get(k)?.b.kind === 'tool-call' && rows.get(k)?.b.status === 'pending');
   if (!pendingNow) { liveRead = null; liveFor = ''; return; }
   const agentId = cur;
   api('live', { agentId }).then(r => { if (cur !== agentId) return; liveRead = r; liveFor = agentId; document.querySelectorAll('#rows .wread').forEach(el => el.innerHTML = readHtml()); }).catch(() => {}).finally(() => { if (cur === agentId) livePoll = setTimeout(pollLive, 2000); });
@@ -425,11 +391,32 @@ function toolHtml(list, live) {
   return `<div class="row work live" data-tools="${esc(id)}">${head}<div class="wsteps">${hidden ? `<div class="ws more sum"><span class="i">${sic('more', 12, 2.2)}</span><span class="t">${hidden} earlier step${hidden > 1 ? 's' : ''}</span><span class="d"></span></div>` : ''}${shown.map((r, i) => stepRow(r, list, i + hidden, true)).join('')}</div>${extra}${acts}</div>`;
 }
 
+// A streaming reply only grows at its end, so the blocks before its last blank line are kept and only the rest is drawn
+// again. If the kept part leaves a tag open, which would carry over into what follows, the reply is drawn whole instead.
+const streams = b => b.kind === 'message' && b.role !== 'user' && b.isStreaming;
+function streamBody(row, src) {
+  const box = row.querySelector('.msg'), s = src.replace(/\r/g, '');
+  let st = box._st;
+  if (st?.whole) return void (box.innerHTML = md(s));
+  if (!st || !s.startsWith(st.done)) { box.textContent = ''; st = box._st = { done: '', tail: [], tailSrc: null }; }
+  const cut = st.done.length + BrokMarkdown.cut(s.slice(st.done.length)), tail = s.slice(cut);
+  if (cut === st.done.length && tail === st.tailSrc) return;
+  const nodes = (text, end = '') => { const t = document.createElement('template'); t.innerHTML = md(text) + end; return t.content; };
+  for (const n of st.tail) n.remove();
+  if (cut > st.done.length) {
+    const add = nodes(s.slice(st.done.length, cut), '<p>\u0001</p>');
+    if (add.lastChild.outerHTML !== '<p>\u0001</p>') { st.whole = true; return void (box.innerHTML = md(s)); }
+    add.lastChild.remove(); box.append(add);
+  }
+  const more = nodes(tail); st.tail = [...more.childNodes]; box.append(more);
+  st.done = s.slice(0, cut); st.tailSrc = tail;
+}
+
 function patchRows(parts, box = $('rows')) {
   const have = new Map();
   for (const el of [...box.children]) if (el._k) have.set(el._k, el); else el.remove();
   let at = box.firstChild;
-  for (const [k, html] of parts) {
+  for (const [k, html, body] of parts) {
     if (!html) continue;
     let el = have.get(k);
     if (!el || el._h !== html) {
@@ -440,6 +427,7 @@ function patchRows(parts, box = $('rows')) {
       if (el) { if (el === at) at = fresh; el.replaceWith(fresh); have.delete(k); }
       el = fresh;
     }
+    if (body != null) streamBody(el, body);
     have.delete(k);
     if (el === at) at = at.nextSibling; else box.insertBefore(el, at);
   }
@@ -488,6 +476,27 @@ function findStep(d) { const n = find.hits.length; if (!n) return; find.at = (fi
 $('findq').addEventListener('input', () => findRun(true));
 $('findq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? 1 : -1); } });
 
+// Most of a frame's work is drawing rows that have not changed, so a message, a closed group of finished steps or a time
+// stamp is drawn again only when its rows, or what else it shows (the Bot's name, whether it works, read aloud,
+// follow-ups, the day), change.
+const drawn = new WeakMap();
+function kept(first, deps, draw) {
+  const d = drawn.get(first);
+  if (d?.deps.length === deps.length && d.deps.every((x, i) => x === deps[i])) return d.html;
+  const html = draw();
+  drawn.set(first, { deps, html });
+  return html;
+}
+const stamps = { day: '', html: new Map() };
+function stampHtml(t) {
+  const day = new Date().toDateString();
+  if (stamps.day !== day) { stamps.day = day; stamps.html.clear(); }
+  if (!stamps.html.has(t)) stamps.html.set(t, `<div class="stamp">${when(t)}</div>`);
+  return stamps.html.get(t);
+}
+function rowHtml(r, key) { return r.b.kind === 'message' && !r.b.isStreaming && !r.b.fromAgent ? kept(r, [r.b, key], () => renderRow(r)) : renderRow(r); }
+function stepsHtml(list, live) { return live || openTools.has(list[0].id) ? toolHtml(list, live) : kept(list[0], [...list], () => toolHtml(list, false)); }
+
 let raf = 0;
 const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderChat(); }); };
 function renderChat() {
@@ -501,22 +510,23 @@ function renderChat() {
     return;
   }
   wantFollow(lastReplyId());
+  const key = [cur, a?.name, !!a?.room, liveHere(), reading?.id, followFor, JSON.stringify(follow.get(followFor))].join('\n');
   const parts = []; let group = [], files = [], lastT = 0;
-  const flush = live => { if (group.length) { parts.push(['t:' + group[0].id, toolHtml(group, !!live)]); group = []; } };
+  const flush = live => { if (group.length) { parts.push(['t:' + group[0].id, stepsHtml(group, !!live)]); group = []; } };
   const flushFiles = () => { if (files.length) { parts.push(['f:' + files[0].id, sentFiles(files)]); files = []; } };
   if (more) parts.push(['older', `<div class="notice"><button class="btn" data-act="older">Show earlier messages</button></div>`]);
   for (const k of order) {
     const r = rows.get(k), t = r.b.timestampMs || 0;
-    if (t && t - lastT > 45 * 60000 && r.b.kind !== 'tool-call') { flush(); parts.push(['s:' + k, `<div class="stamp">${when(t)}</div>`]); }
+    if (t && t - lastT > 45 * 60000 && r.b.kind !== 'tool-call') { flush(); parts.push(['s:' + k, stampHtml(t)]); }
     if (t) lastT = t;
     if (r.b.kind === 'user-attachment') { flush(); files.push(r); continue; }
     flushFiles();
     if (r.b.kind === 'tool-call') { group.push(r); continue; }
-    flush(); parts.push(['r:' + k, renderRow(r)]);
+    flush(); parts.push(['r:' + k, rowHtml(r, key), streams(r.b) ? String(r.b.content || '') : null]);
   }
   flushFiles();
-  flush(isLive(cur));
-  if (isLive(cur) && !rows.get(order[order.length - 1])?.b.isStreaming && !group.length && !order.some(k => rows.get(k)?.b.status === 'pending' && rows.get(k)?.b.kind === 'tool-call')) parts.push(['thinking', `<div class="row"><div class="chipcard" style="width:auto;min-height:40px"><span class="spin"></span><span class="d">Thinking</span></div></div>`]);
+  flush(liveHere());
+  if (liveHere() && !rows.get(order[order.length - 1])?.b.isStreaming && !group.length && !order.some(k => rows.get(k)?.b.status === 'pending' && rows.get(k)?.b.kind === 'tool-call')) parts.push(['thinking', `<div class="row"><div class="chipcard" style="width:auto;min-height:40px"><span class="spin"></span><span class="d">Thinking</span></div></div>`]);
   const focusEl = document.activeElement, focusForm = focusEl?.closest?.('form'), focusKey = focusForm && (focusForm.dataset.form || focusForm.dataset.secret), focusName = focusEl?.name;
   const formVals = {};
   document.querySelectorAll('#rows form').forEach(f => { formVals[f.dataset.form || f.dataset.secret] = Object.fromEntries([...f.elements].filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? e.checked : e.value])); });
@@ -534,8 +544,8 @@ function renderTop() {
   const a = byId(cur), tb = $('topbar'), tr = $('topright');
   tb.classList.toggle('slim', view !== 'chat'); tb.classList.toggle('edge', ['inbox', 'day', 'brain'].includes(view));
   if (view !== 'chat' || !a) { tb.innerHTML = ''; tr.innerHTML = ''; return; }
-  const live = isLive(cur);
-  Kit.paint(tb, `<button class="ident" id="identBtn">${face(a)}<span>${esc(a.name)}</span>${live ? '<span class="working"><i></i>Working</span>' : ''}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>`
+  const live = liveHere(), away = !live && isLive(cur);
+  Kit.paint(tb, `<button class="ident" id="identBtn">${face(a)}<span>${esc(a.name)}</span>${curThread ? `<span class="thr">${esc(threadName(threadOf(a, curThread)))}</span>` : ''}${live ? '<span class="working"><i></i>Working</span>' : away ? '<span class="working away">Busy in another chat</span>' : ''}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>`
     + (a.id === S.main ? `<button class="pill" data-page="brain">${ICON.brain.replace('<svg', '<svg width="15" height="15"')}Brain</button>` : ''));
   const r = (k, icon, t) => `<button class="round${sideMode === k ? ' on' : ''}" data-side="${k}" title="${t}">${icon}</button>`;
   Kit.paint(tr, (a.room ? '' : r('computer', ICON.screen, a.name + "'s computer")) + r('info', ICON.info, 'About ' + a.name));
@@ -543,7 +553,7 @@ function renderTop() {
 
 const dictating = () => !!window.Dictate?.active();
 function renderComposer() {
-  const a = byId(cur), live = isLive(cur), has = $('input').value.trim() || pending.length, send = $('send');
+  const a = byId(cur), live = liveHere(), has = $('input').value.trim() || pending.length, send = $('send');
   $('input').placeholder = 'Message ' + (a?.name || 'Brok');
   const stops = live && !has && !dictating();
   send.innerHTML = stops ? ICON.stop : ICON.up;
@@ -567,16 +577,27 @@ function paintList(html) {
   pill.style.transform = `translateY(${on.offsetTop}px)`; pill.style.height = on.offsetHeight + 'px';
   if (first) { pill.offsetWidth; pill.style.transition = ''; }
 }
+// A Bot's threads, folded under its row. The ones left out of the short list come with Show all.
+function threadRows(a) {
+  const all = showAll.has(a.id), { rows: shown, more, total } = ChatList.shown(a, { open: a.id === cur ? curThread : null, all });
+  const row = t => {
+    const dot = liveIn(a, t.id) ? 'work' : unseen.has(t.id) ? 'new' : '';
+    return `<div class="item thread${a.id === cur && t.id === curThread && view === 'chat' ? ' on' : ''}${t.archivedAt ? ' arch' : ''}" data-k="${t.id}" data-agent="${a.id}" data-thread="${t.id}">${t.pinned ? `<span class="pin">${ICON.pin}</span>` : ''}${t.kind === 'routine' ? `<span class="pin" title="A routine's runs">${ICON.clock}</span>` : ''}<div class="nm">${esc(threadName(t))}</div>${dot ? `<span class="tdot" data-dot="${dot}"></span>` : ''}</div>`;
+  };
+  return shown.map(row).join('') + (more ? `<div class="item thread more" data-k="more:${a.id}" data-act="all-chats" data-bot="${a.id}">${all ? 'Show fewer' : `Show all ${total}`}</div>` : '');
+}
 function renderList() {
   const q = query.toLowerCase();
   const item = a => {
-    const dot = isLive(a.id) ? 'work' : S.handoffs[a.id] ? 'need' : unseen.has(a.id) ? 'new' : '';
-    const sub = isLive(a.id) ? 'Working…' : drafts[a.id] ? 'Draft: ' + drafts[a.id].slice(0, 30) : '';
-    return `<div class="item${a.id === cur && view === 'chat' ? ' on' : ''}" data-k="${a.id}" data-agent="${a.id}">${face(a, '', dot)}<div class="nm"><b>${esc(a.name)}</b>${sub ? `<small${isLive(a.id) ? ' class="busy"' : ''}>${esc(sub)}</small>` : ''}</div></div>`;
+    const mine = threadsOf(a), busy = isLive(a.id), open = mine.length > 0 && folds[a.id] !== false;
+    const dot = busy ? 'work' : S.handoffs[a.id] ? 'need' : unseen.has(a.id) || (!open && mine.some(t => unseen.has(t.id))) ? 'new' : '';
+    const sub = busy ? 'Working…' : drafts[a.id] ? 'Draft: ' + drafts[a.id].slice(0, 30) : '';
+    const tools = a.room ? '' : `<span class="tools"><button class="mini add" data-act="new-chat" data-bot="${a.id}" title="New chat with ${esc(a.name)}" aria-label="New chat with ${esc(a.name)}">${ICON.plus}</button>${mine.length ? `<button class="mini fold${open ? ' open' : ''}" data-act="fold" data-bot="${a.id}" title="${open ? 'Hide' : 'Show'} chats" aria-expanded="${open}">${ICON.chev}</button>` : ''}</span>`;
+    return `<div class="item${a.id === cur && !curThread && view === 'chat' ? ' on' : ''}" data-k="${a.id}" data-agent="${a.id}">${face(a, '', dot)}<div class="nm"><b>${esc(a.name)}</b>${sub ? `<small${busy ? ' class="busy"' : ''}>${esc(sub)}</small>` : ''}</div>${tools}</div>` + (open ? threadRows(a) : '');
   };
   const nav = (k, icon, label, extra = '') => `<div class="item nav${view === k ? ' on' : ''}" data-k="${k}" data-page="${k}"><span class="ic">${icon}</span><div class="nm">${label}</div>${extra}</div>`;
   if (searchHits) {
-    paintList(`<div class="results">${searchHits.length ? searchHits.map(h => { const a = byId(h.agentId); return `<div class="item" data-agent="${h.agentId}" style="align-items:flex-start">${face(a)}<div class="nm"><b>${esc(a?.name || 'Bot')}</b><small style="white-space:normal">${esc(h.snippet).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), m => `<mark>${m}</mark>`)}</small></div></div>`; }).join('') : '<div class="notice">No matches</div>'}</div>`);
+    paintList(`<div class="results">${searchHits.length ? searchHits.map(h => { const a = byId(h.agentId), th = threadOf(a, h.threadId); return `<div class="item" data-agent="${h.agentId}" data-thread="${th?.id || ''}" style="align-items:flex-start">${face(a)}<div class="nm"><b>${esc(a?.name || 'Bot')}${th ? ` <span class="thr">${esc(threadName(th))}</span>` : ''}</b><small style="white-space:normal">${esc(h.snippet).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), m => `<mark>${m}</mark>`)}</small></div></div>`; }).join('') : '<div class="notice">No matches</div>'}</div>`);
     return;
   }
   const n = S.needs + S.unread;
@@ -589,26 +610,28 @@ function renderList() {
 }
 
 const drafts = JSON.parse(localStorage.getItem('brokDrafts') || '{}');
-const saveDraft = () => { if (!cur) return; const v = $('input').value; if (v.trim()) drafts[cur] = v; else delete drafts[cur]; localStorage.setItem('brokDrafts', JSON.stringify(drafts)); };
+const saveDraft = () => { if (!cur) return; const v = $('input').value, chat = chatId(); if (v.trim()) drafts[chat] = v; else delete drafts[chat]; localStorage.setItem('brokDrafts', JSON.stringify(drafts)); };
 
 function showChat() { $('page').className = ''; $('page').innerHTML = ''; $('chatWrap').style.display = 'flex'; }
 function showPage(cls = '') { if (dictating()) Dictate.leave(); saveDraft(); closeSide(); $('chatWrap').style.display = 'none'; $('page').className = 'show ' + cls; renderList(); renderTop(); }
 
 let loading = null;
-async function openAgent(id) {
+// Open a Bot's chat: its main chat, or the thread named.
+async function openAgent(id, thread = null) {
   stopReading();
   if (!byId(id)) id = S.main;
+  if (!threadOf(byId(id), thread)) thread = null;
   if (dictating()) Dictate.leave();
-  const moved = view !== 'chat' || cur !== id;
+  const chat = thread || id, moved = view !== 'chat' || chatId() !== chat;
   if (view !== 'chat') $('rows').innerHTML = '';
-  saveDraft(); view = 'chat'; cur = id; loading = id; unseen.delete(id); rows = new Map(); order = []; openTools = new Set(); picked = {}; model = null;
-  showChat(); localStorage.setItem('brokCur', id);
-  $('input').value = drafts[id] || ''; grow();
+  saveDraft(); view = 'chat'; cur = id; curThread = thread; loading = chat; unseen.delete(chat); rows = new Map(); order = []; openTools = new Set(); picked = {}; model = null;
+  showChat(); localStorage.setItem('brokCur', id); localStorage.setItem('brokThread', thread || '');
+  $('input').value = drafts[chat] || ''; grow();
   renderList(); renderTop(); renderComposer();
   if (moved) enter($('topbar').querySelector('.ident'), 0);
-  const slow = setTimeout(() => { if (cur === id) $('rows').innerHTML = ''; }, 150);
-  const [j, m] = await Promise.all([get(`/brok/app/rows?agent=${encodeURIComponent(id)}&limit=150`), byId(id)?.room ? null : api('model', { agentId: id }).catch(() => null)]).finally(() => { clearTimeout(slow); if (loading === id) loading = null; });
-  if (cur !== id) return;
+  const slow = setTimeout(() => { if (chatId() === chat) $('rows').innerHTML = ''; }, 150);
+  const [j, m] = await Promise.all([get(`/brok/app/rows?agent=${encodeURIComponent(chat)}&limit=150`), byId(id)?.room ? null : api('model', { agentId: id }).catch(() => null)]).finally(() => { clearTimeout(slow); if (loading === chat) loading = null; });
+  if (chatId() !== chat) return;
   model = m; more = j.more; for (const r of j.rows) { rows.set(r.id, r); order.push(r.id); }
   renderChat(); renderComposer(); $('chat').scrollTop = $('chat').scrollHeight;
   if (moved) enter($('rows'));
@@ -618,37 +641,101 @@ async function openAgent(id) {
 
 async function older() {
   const first = rows.get(order[0]); if (!first) return;
-  const j = await get(`/brok/app/rows?agent=${encodeURIComponent(cur)}&before=${first.seq}&limit=150`);
+  const j = await get(`/brok/app/rows?agent=${encodeURIComponent(chatId())}&before=${first.seq}&limit=150`);
   const chat = $('chat'), h = chat.scrollHeight;
   more = j.more; for (const r of j.rows.reverse()) if (!rows.has(r.id)) { rows.set(r.id, r); order.unshift(r.id); }
   renderChat(); chat.scrollTop = chat.scrollHeight - h;
 }
 
-function onRows({ agentId, rows: list }) {
-  const a = byId(agentId); if (a) a.last = Date.now();
-  if (agentId !== cur || view !== 'chat') {
-    if (list.some(r => (r.b.kind === 'message' && r.b.role === 'assistant' && !r.b.isStreaming) || r.b.kind === 'send-message')) unseen.add(agentId);
-    renderList(); return;
+let listRaf = 0;
+// Rows arrive under their chat's id: a Bot's id for its main chat, or a thread's id. A row that is still being written
+// may come as only the text it gained (a) since the version we should hold (p); without that version, fetch the chat.
+function onRows({ agentId: chat, rows: list }) {
+  const a = ChatList.bot(S.agents, chat); if (a) a.last = Date.now();
+  if (chat !== chatId() || view !== 'chat') {
+    if (a && list.some(r => r.b && ((r.b.kind === 'message' && r.b.role === 'assistant' && !r.b.isStreaming) || r.b.kind === 'send-message'))) unseen.add(chat);
+    if (!listRaf) listRaf = requestAnimationFrame(() => { listRaf = 0; renderList(); });
+    return;
   }
-  for (const r of list) { if (!rows.has(r.id)) order.push(r.id); rows.set(r.id, r); }
+  let lost = false;
+  for (const r of list) {
+    const had = rows.get(r.id);
+    if (had && had.u >= r.u) continue;
+    if (r.a && had?.u !== r.p) { lost = true; continue; }
+    if (r.a) { r.b = { ...had.b }; for (const k in r.a) r.b[k] += r.a[k]; delete r.a; delete r.p; }
+    if (!had) order.push(r.id);
+    rows.set(r.id, r);
+  }
+  if (lost) catchUp(chat);
   schedule();
 }
-async function refresh() { Object.assign(S, await get('/brok/app/state')); renderList(); renderTop(); renderComposer(); }
+let catching = null;
+async function catchUp(chat) {
+  if (catching) return void (catching.again = true);
+  catching = { again: false };
+  try {
+    const j = await get(`/brok/app/rows?agent=${encodeURIComponent(chat)}&limit=150`);
+    if (chat !== chatId() || view !== 'chat') return;
+    for (const r of j.rows) { const had = rows.get(r.id); if (!had) order.push(r.id); if (!had || had.u < r.u) rows.set(r.id, r); }
+    order.sort((x, y) => rows.get(x).seq - rows.get(y).seq);
+    schedule();
+  } catch {} finally { const again = catching.again; catching = null; if (again && chat === chatId()) catchUp(chat); }
+}
+async function refresh() {
+  Object.assign(S, await get('/brok/app/state'));
+  if (curThread && view === 'chat' && !threadOf(byId(cur), curThread)) return openAgent(cur);
+  renderList(); renderTop(); renderComposer();
+}
+// A new chat with a Bot. One that was started and never used is taken again, so empty chats do not pile up.
+async function newChat(bot = cur) {
+  const a = byId(bot); if (!a || a.room) return;
+  closeMenu();
+  const spare = ChatList.spare(a);
+  const t = spare || (await api('thread-new', { agentId: bot })).thread;
+  if (!spare) await refresh();
+  folds[bot] = true; localStorage.setItem('brokFolds', JSON.stringify(folds));
+  return openAgent(bot, t.id);
+}
+function renameChat(t) {
+  const m = modal(`<form class="card"><h4>Rename chat</h4><label>Name</label><input type="text" name="title" value="${esc(t.title)}" maxlength="60" required>
+    <div class="acts" style="margin-top:16px"><button class="btn pri" type="submit">Save</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`);
+  const box = m.querySelector('input'); box.focus(); box.select();
+  m.querySelector('form').onsubmit = async e => { e.preventDefault(); try { await api('thread-rename', { thread: t.id, title: box.value }); closeModal(); await refresh(); } catch (er) { toast(er.message); } };
+}
+// Give a chat to another Bot, which carries it on.
+function moveChat(a, t) {
+  const others = S.agents.filter(o => o.id !== a.id && !o.room);
+  const m = modal(`<div class="card"><h4>Move “${esc(threadName(t))}”</h4><p>Its messages go along, and the Bot you pick is told what was said. ${esc(a.name)} no longer has this chat.</p>
+    ${others.map(o => `<button class="item" type="button" data-to="${o.id}" style="width:100%;text-align:start">${face(o, 's24')}<div class="nm"><b>${esc(o.name)}</b></div></button>`).join('')}
+    <div class="acts" style="margin-top:16px"><button class="btn" type="button" data-act="close">Cancel</button></div></div>`);
+  for (const el of m.querySelectorAll('[data-to]')) el.onclick = async () => {
+    try { const r = await api('thread-move', { thread: t.id, to: el.dataset.to }); if (r.error) return toast(r.error); closeModal(); await refresh(); toast(`Moved to ${byId(el.dataset.to).name}`); if (curThread === t.id || !curThread && cur === a.id) openAgent(el.dataset.to, t.id); }
+    catch (er) { toast(er.message); }
+  };
+}
+// Start the model afresh in a chat (the open one unless another is named). The messages stay. sure: already confirmed.
+async function freshStart(bot = cur, thread = curThread, sure = false) {
+  const a = byId(bot); if (!a) return;
+  if (!sure && !confirm(`Start afresh in this chat? The messages stay here for you to read, but ${a.name} no longer has them in mind. It keeps its personality, habits, memories and skills.`)) return;
+  await api('fresh', { agentId: bot, thread: thread || undefined });
+  toast('Fresh start');
+}
 
 function connect() {
   const es = new EventSource('/brok/app/events');
   es.addEventListener('rows', e => onRows(JSON.parse(e.data)));
   es.addEventListener('live', e => {
-    const { agentId, running, handoff } = JSON.parse(e.data);
+    const { agentId, running, at, handoff } = JSON.parse(e.data), bot = byId(agentId);
     S.live = S.live.filter(x => x !== agentId); if (running) S.live.push(agentId);
+    if (bot) bot.at = at || agentId;
     if (handoff) S.handoffs[agentId] = handoff; else delete S.handoffs[agentId];
     renderList(); if (agentId === cur) { renderTop(); renderComposer(); schedule(); } if (agentId === TO.id) drawTakeover();
   });
   es.addEventListener('roster', () => refresh());
   es.addEventListener('meeting', e => BrokMeet.news(JSON.parse(e.data)));
-  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if (families.includes('apps')) BrokApps.news(); if (families.some(f => /task|automation/i.test(f))) { BrokTasks.news(); if (view === 'routines') openPage(view); } });
+  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if (families.includes('apps')) BrokApps.news(); if (families.includes('threads')) refresh(); if (families.some(f => /task|automation/i.test(f))) { BrokTasks.news(); if (view === 'routines') openPage(view); } });
   es.addEventListener('ping', e => { const d = JSON.parse(e.data); if (S.needs !== d.needs) BrokTasks.news(); S.needs = d.needs; S.unread = d.unread; renderList(); });
-  es.addEventListener('hello', () => { if (connect.seen) { refresh(); if (view === 'chat' && cur) openAgent(cur); } connect.seen = true; });
+  es.addEventListener('hello', () => { if (connect.seen) { refresh(); if (view === 'chat' && cur) openAgent(cur, curThread); } connect.seen = true; });
 }
 
 let sending = false;
@@ -661,16 +748,16 @@ async function send() {
 }
 async function sendNow() {
   const box = $('input'), text = box.value.trim();
-  if (!text && !pending.length) { if (isLive(cur)) await api('interrupt', { agentId: cur }).catch(e => toast(e.message)); return; }
+  if (!text && !pending.length) { if (liveHere()) await api('interrupt', { agentId: cur }).catch(e => toast(e.message)); return; }
   if (pending.some(uploading)) return toast('Your files are still being added. Send again in a moment.');
   const attachments = pending.filter(p => p.path).map(p => ({ path: p.path, name: p.name }));
   const spots = pending.filter(p => p.spot).map(p => spotName(p.spot));
   Dictate.sent(text);
   const sentPending = pending, quote = pending.find(p => p.quote)?.quote;
-  box.value = ''; pending = []; delete drafts[cur]; saveDraft(); drawChips(); grow(); renderComposer();
+  box.value = ''; pending = []; delete drafts[chatId()]; saveDraft(); drawChips(); grow(); renderComposer();
   const said = spots.length ? `${text}${text ? '\n\n' : ''}(Pointing at ${spots.join('; ')})` : text;
   const full = quote ? `> ${quote.who}: ${quote.text}\n\n${said}` : said;
-  try { await api('send', { agentId: cur, text: full, attachments }); forget(sentPending); return true; } catch (e) { toast(e.message); box.value = text; pending = sentPending; drawChips(); renderComposer(); }
+  try { await api('send', { agentId: cur, thread: curThread || undefined, text: full, attachments }); forget(sentPending); return true; } catch (e) { toast(e.message); box.value = text; pending = sentPending; drawChips(); renderComposer(); }
   return false;
 }
 const spotName = s => `${s.label ? `${s.role ? s.role.toLowerCase() + ' ' : ''}“${s.label}”` : s.role ? s.role.toLowerCase() : 'this'} in ${s.app}`;
@@ -695,7 +782,7 @@ function popMenu(anchor, html, align = 'left') {
 const closeMenu = () => $('menu').classList.remove('show');
 function identMenu(anchor) {
   const a = byId(cur);
-  popMenu(anchor, `${a.room ? '' : `<button data-side="computer">${ICON.screen}Open computer</button>`}<button data-page="tasks">${ICON.tasks}Tasks</button>${a.room ? '' : `<button data-page="routines" data-for="${a.id}">${ICON.clock}Routines</button>`}<button data-side="info">${ICON.info}About ${esc(a.name)}</button><hr><button data-act="fresh">${ICON.fresh}New conversation</button>`, 'center');
+  popMenu(anchor, `${a.room ? '' : `<button data-side="computer">${ICON.screen}Open computer</button>`}<button data-page="tasks">${ICON.tasks}Tasks</button>${a.room ? '' : `<button data-page="routines" data-for="${a.id}">${ICON.clock}Routines</button>`}<button data-side="info">${ICON.info}About ${esc(a.name)}</button><hr>${a.room ? '' : `<button data-act="new-chat" data-bot="${a.id}">${ICON.plus}New chat</button>`}<button data-act="fresh">${ICON.fresh}Fresh start</button>`, 'center');
 }
 function modelMenu(anchor) {
   if (!model?.brain) return;
@@ -1023,7 +1110,7 @@ document.addEventListener('click', async e => {
     if (t.matches('img.img')) { return look(t.src, 'image', t.alt); }
     if (t.matches('.copy')) { navigator.clipboard.writeText(t.parentElement.querySelector('code').innerText); t.textContent = 'Copied'; return; }
     if (t.matches('.path')) { try { await api('reveal', { path: t.dataset.path, agentId: cur, open: !(e.metaKey || e.ctrlKey) }); } catch (er) { toast(er.message); } return; }
-    if (t.dataset.agent) { if (searchHits) endSearch(); return openAgent(t.dataset.agent); }
+    if (t.dataset.agent) { if (searchHits) endSearch(); return openAgent(t.dataset.agent, t.dataset.thread || null); }
     if (t.dataset.openAgent) return openAgent(t.dataset.openAgent);
     if (t.dataset.sug === INTERVIEW_SUG) return interview();
     if (t.dataset.sug) { $('input').value = t.dataset.sug; grow(); return send(); }
@@ -1062,7 +1149,10 @@ document.addEventListener('click', async e => {
     if (act === 'computer' || act === 'takeover') return openTakeover(cur);
     if (act === 'takeover-end') return endTakeover();
     if (act === 'takeover-stop') { await api('interrupt', { agentId: TO.id }); return; }
-    if (act === 'fresh') { if (confirm('Start a new conversation? The Bot keeps its personality, habits, memories and skills, but this chat is cleared.')) { await api('fresh', { agentId: cur }); openAgent(cur); } return; }
+    if (act === 'fresh') { closeMenu(); return freshStart(); }
+    if (act === 'new-chat') return newChat(t.dataset.bot || cur);
+    if (act === 'fold') { const b = t.dataset.bot; folds[b] = folds[b] === false; localStorage.setItem('brokFolds', JSON.stringify(folds)); return renderList(); }
+    if (act === 'all-chats') { const b = t.dataset.bot; showAll.has(b) ? showAll.delete(b) : showAll.add(b); return renderList(); }
     if (act === 'approve') { t.disabled = true; try { await api('approve', { requestId: t.dataset.req, resolution: +t.dataset.res }); } catch (e) { t.disabled = false; throw e; } return; }
     if (act === 'answer') { await api('widget', { agentId: cur, entryId: row, value: t.dataset.val }); return; }
     if (act === 'pick') { const s = picked[row] ||= []; const v = t.dataset.val; s.includes(v) ? s.splice(s.indexOf(v), 1) : s.push(v); t.classList.toggle('picked'); return; }
@@ -1116,6 +1206,7 @@ addEventListener('keydown', e => {
   if (e.metaKey && e.key === 'k') { e.preventDefault(); startSearch(); }
   if (e.metaKey && e.key === 'f' && view === 'chat') { e.preventDefault(); openFind(); }
   if (e.metaKey && e.key === 'n') { e.preventDefault(); newBot(); }
+  if (e.metaKey && e.shiftKey && e.key === 'N' && view === 'chat') { e.preventDefault(); newChat(); }
   if (e.metaKey && e.key === ',') { e.preventDefault(); openPage('settings'); }
 });
 $('q').addEventListener('blur', () => { if (!$('q').value.trim()) setTimeout(endSearch, 150); });
@@ -1133,10 +1224,10 @@ $('q').addEventListener('input', e => {
   loadUpdate(); setInterval(loadUpdate, 30 * 60_000);
   $('updBtn').onclick = () => updateDialog();
   await refresh();
-  const status = await get('/brok/status').catch(() => ({}));
+  const status = await get('/brok/status?box=0').catch(() => ({}));
   connect(); BrokMeet.boot(); BrokTasks.news();
   if (!status.setupDone) { await openAgent(S.main); window.brokReady = true; return BrokWelcome.open(); }
   if (status.needsSetup) { window.brokReady = true; return openSetup(); }
-  await openAgent(localStorage.getItem('brokCur') || S.main);
+  await openAgent(localStorage.getItem('brokCur') || S.main, localStorage.getItem('brokThread') || null);
   window.brokReady = true;
 })();

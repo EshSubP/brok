@@ -26,7 +26,7 @@ export function createAgent(fields) {
   const id = fields.agentId || rid('bot_');
   const a = { id, name: fields.name || 'Bot', description: fields.description, title: fields.title, purpose: fields.purpose,
     avatarShape: fields.avatarShape, avatarColor: fields.avatarColor, origin: fields.origin, createdAtMs: now(), updatedAtMs: now(), kind: 1 };
-  db.agents[id] = a; db.transcripts[id] ??= []; save();
+  db.agents[id] = a; save();
   return a;
 }
 function ensureMain() {
@@ -64,7 +64,7 @@ H('UpdateAgent', req => {
   if (req.avatarChange?.case === 'clearAvatar') { a.avatarUrl = ''; a.avatarVersion = (a.avatarVersion ?? 1) + 1; }
   a.updatedAtMs = now(); save(); return { agent: agentOut(a) };
 });
-H('DeleteAgent', req => { if (db.agents[req.id]?.kind !== 2) import('./box.mjs').then(BX => BX.forgetBot(req.id)).catch(() => {}); delete db.agents[req.id]; if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
+H('DeleteAgent', req => { if (db.agents[req.id]?.kind !== 2) import('./box.mjs').then(BX => BX.forgetBot(req.id)).catch(() => {}); delete db.agents[req.id]; TH.removeBot(req.id); if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
 H('ListDeletedAgentIds', () => ({}));
 H('CreateRoom', req => { const r = ROOMS.create(req, createAgent); T.emitRoster(r.id, 1, agentOut(r)); return { agent: agentOut(r) }; });
 H('SetRoomMembers', req => { const r = ROOMS.setMembers(req.agentId, req.memberAgentIds); if (r) T.emitRoster(r.id, 5, agentOut(r)); return r ? { agent: agentOut(r) } : {}; });
@@ -73,6 +73,7 @@ H('RemoveRoomPeople', req => ({ agent: db.agents[req.agentId] ? agentOut(db.agen
 
 // ---- transcripts / chat -----------------------------------------------------
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as E from './engine.mjs';
 
 const liveState = id => { const ho = HO.current(id); return { agentId: id, isRunning: T.isLive(id), updatedAtMs: BigInt(now()), staleAfterMs: 120000n, ...(ho ? { boxHandoffRequestId: ho.requestId, boxHandoffInstruction: ho.instruction } : {}) }; };
@@ -91,33 +92,46 @@ H('WatchTranscripts', async function* (req, ctx) {
     if (rows.length || fresh) push({ frame: { case: 'rows', value: { agentId: c.agentId, generation: T.GENERATION, entries: rows.map(T.toWire), replay: true, sessionId: c.sessionId } } });
   }
   push({ frame: { case: 'agentState', value: { live: Object.keys(db.agents).map(liveState), snapshot: true } } });
-  const offRows = T.onRows((agentId, rows) => { if (watching(agentId)) push({ frame: { case: 'rows', value: { agentId, generation: T.GENERATION, entries: rows.map(T.toWire) } } }); });
+  // Changes to rows not yet taken by the reader join its last waiting frame, so a slow reader is owed each row once.
+  const offRows = T.onRows((agentId, rows) => {
+    if (!watching(agentId)) return;
+    const tail = q.at(-1);
+    if (tail?.agentId === agentId) for (const r of rows) tail.rows.set(r.seq, r);
+    else push({ agentId, rows: new Map(rows.map(r => [r.seq, r])) });
+  });
   const offLive = T.onLive(agentId => push({ frame: { case: 'agentState', value: { live: [liveState(agentId)] } } }));
   const offRoster = T.onRoster((agentId, kind, agent) => push({ frame: { case: 'rosterChanged', value: { kind, agentId, changedAtMs: BigInt(now()), ...(agent ? { agent } : {}) } } }));
   const offState = T.onStateChanged((agentId, families) => push({ frame: { case: 'agentStateChanged', value: { agentId, families, changedAtMs: BigInt(now()) } } }));
   const hb = setInterval(() => push({ frame: { case: 'heartbeat', value: { serverTimeMs: BigInt(now()) } } }), 15000);
   try {
     while (!ctx.signal.aborted) {
-      while (q.length) yield q.shift();
+      while (q.length) {
+        const f = q.shift();
+        yield f.rows ? { frame: { case: 'rows', value: { agentId: f.agentId, generation: T.GENERATION, entries: [...f.rows.values()].map(T.toWire) } } } : f;
+      }
       await new Promise(r => { wake = r; ctx.signal.addEventListener('abort', r, { once: true }); });
       wake = null;
     }
-  } finally { offRows(); offLive(); offRoster(); offState(); clearInterval(hb); }
+  } finally { offRows(); offLive(); offRoster(); offState(); clearInterval(hb); q.length = 0; }
 });
 
+// threadId names one of the Bot's threads. Without it the message is for the Bot's main chat.
 H('SendUserMessage', req => {
   req.attachmentPaths ??= []; req.attachmentNames ??= [];
-  if (!db.agents[req.agentId]) return { dispatched: false, delivery: 4, refusal: { failureCode: 'not_found', message: 'No such Bot' } };
-  const dup = (db.transcripts[req.agentId] ?? []).some(r => r.entryId === req.messageId);
+  const chat = req.threadId || req.agentId;
+  if (!db.agents[req.agentId] || TH.botOf(chat) !== req.agentId) return { dispatched: false, delivery: 4, refusal: { failureCode: 'not_found', message: 'No such Bot' } };
+  const dup = !!T.find(chat, req.messageId);
   if (dup) return { dispatched: true, delivery: 3, mode: 3 };
-  req.attachmentPaths.forEach((p, i) => T.append(req.agentId, { kind: 'user-attachment', file_path: p, name: req.attachmentNames[i] || p.split('/').pop(), ...F.describe(p), clientNonce: req.messageId || undefined }));
-  const urow = T.append(req.agentId, { id: req.messageId || rid('m_'), clientNonce: req.messageId || undefined, kind: 'message', role: 'user', content: req.text, timestampMs: Number(req.sentAtMs) || now(),
+  req.attachmentPaths.forEach((p, i) => T.append(chat, { kind: 'user-attachment', file_path: p, name: req.attachmentNames[i] || p.split('/').pop(), ...F.describe(p), clientNonce: req.messageId || undefined }));
+  TH.titleFrom(chat, req.text);
+  const urow = T.append(chat, { id: req.messageId || rid('m_'), clientNonce: req.messageId || undefined, kind: 'message', role: 'user', content: req.text, timestampMs: Number(req.sentAtMs) || now(),
     ...(req.attachmentPaths?.length ? { attachments: req.attachmentPaths.map((p, i) => ({ path: p, name: req.attachmentNames[i] })) } : {}) });
   const text = req.text + F.attachedNote(req.attachmentPaths);
   const onTasksPage = req.sendPage === 1 || !!req.taskId;
   if (onTasksPage) E.sendUserMessage(req.agentId, TK.fromMessage(req.agentId, text, req.taskId));
   else if (ROOMS.isRoom(req.agentId)) ROOMS.onUserMessage(req.agentId, text);
-  else if (!ASK.answer(req.agentId, text) && !MAC.steer(req.agentId, text)) E.sendUserMessage(req.agentId, text, undefined, { fromUser: true, rowId: urow.entryId });
+  // A waiting question is answered only from the chat it was asked in.
+  else if (TH.here(req.agentId) !== chat || (!ASK.answer(req.agentId, text) && !MAC.steer(req.agentId, text))) E.sendUserMessage(req.agentId, text, undefined, { fromUser: true, rowId: urow.entryId, thread: chat });
   return { dispatched: true, delivery: 2, mode: 3, workflowId: rid('wf_') };
 });
 JOBS.wire({
@@ -128,7 +142,18 @@ JOBS.wire({
 });
 H('GetSendStatus', () => ({}));
 H('InterruptAgentRun', req => { E.interrupt(req.agentId); return {}; });
-H('StartFreshConversation', req => { const a = db.agents[req.agentId]; if (!a) return {}; db.transcripts[req.agentId] = []; delete a.localSession; delete a.cliSessions; delete a.laneSeen; if (db.apiHistory) for (const k of [a.id, a.id + ':open']) delete db.apiHistory[k]; if (E.canHandOver(a.id)) { a.wantsFresh = true; E.startHandover(a.id); } else delete a.sessionId; save(); return {}; });
+// Start the model afresh in one thread (the main chat unless threadId names another). Its sessions go and its messages
+// stay. A Claude plan session is closed by a hand-over, so the Bot first writes itself a note to carry across.
+H('StartFreshConversation', req => {
+  const a = db.agents[req.agentId], chat = req.threadId || req.agentId, t = a && TH.get(chat);
+  if (t?.bot !== req.agentId) return {};
+  const handOver = E.canHandOver(a.id, chat);
+  TH.forget(chat, { keepSession: handOver });
+  if (handOver) { t.wantsFresh = true; TH.keep(t); }
+  T.append(chat, { kind: 'notice', text: handOver ? `${a.name} is saving its notes, then carries on in a fresh session. The messages above stay here.` : `Fresh start. ${a.name} no longer has the messages above in mind. They stay here for you to read.` });
+  if (handOver) E.startHandover(a.id, chat);
+  return {};
+});
 
 // ---- routines (automations) ------------------------------------------------------------------------
 import * as R from './routines.mjs';
@@ -179,9 +204,10 @@ H('ListSubagents', req => ({
 H('EndBoxHandoff', req => ({ dispatched: HO.end(req.agentId, req.requestId, req.trigger) }));
 
 H('RespondWidget', req => {
-  T.append(req.agentId, { kind: 'message', role: 'user', content: req.value, replyTo: req.entryId });
+  const chat = TH.find(req.agentId, req.entryId)?.chat ?? req.agentId;
+  T.append(chat, { kind: 'message', role: 'user', content: req.value, replyTo: req.entryId });
   const ok = ASK.answer(req.agentId, req.value, req.entryId);
-  if (!ok) E.sendUserMessage(req.agentId, req.value);
+  if (!ok) E.sendUserMessage(req.agentId, req.value, undefined, { thread: chat });
   return { accepted: true };
 });
 H('DismissWidget', req => { ASK.answer(req.agentId, '(the user dismissed the question)', req.entryId); return {}; });
@@ -219,18 +245,10 @@ H('ListUserBotMemories', () => ({ memories: MEM.confirmed().map(m => ({ factId: 
 // ---- search ------------------------------------------------------------------------------------------
 H('SearchTranscripts', req => {
   const q = req.query.trim().toLowerCase(); if (!q || req.target === 2) return { complete: true };
-  const out = [];
-  for (const [agentId, rows] of Object.entries(db.transcripts)) {
-    if (req.agentId && req.agentId !== agentId) continue;
-    for (const r of rows) {
-      const b = r.body; const text = b.kind === 'message' ? b.content : b.kind === 'send-message' && b.message?.type === 'text' ? b.message.content : '';
-      if (!text) continue; const i = text.toLowerCase().indexOf(q); if (i < 0) continue;
-      out.push({ agentId, entryId: r.entryId, seq: BigInt(r.seq), role: b.role === 'user' ? 'user' : 'assistant', timestampMs: BigInt(b.timestampMs ?? 0),
-        snippet: (i > 40 ? '…' : '') + text.slice(Math.max(0, i - 40), i + q.length + 80) });
-    }
-  }
-  out.sort((a, b) => Number(b.timestampMs - a.timestampMs));
-  return { messageMatches: out.slice(0, req.limit || 50), complete: true };
+  // A Bot's search covers all its threads. A hit names its Bot and, when it is not in the main chat, its thread.
+  const hits = T.search(q, { chats: req.agentId ? TH.list(req.agentId).map(t => t.id) : null, limit: req.limit || 50 });
+  return { messageMatches: hits.map(({ id, row, text, at }) => ({ agentId: TH.botOf(id) ?? id, threadId: TH.botOf(id) && TH.botOf(id) !== id ? id : '', entryId: row.entryId, seq: BigInt(row.seq), role: row.body.role === 'user' ? 'user' : 'assistant', timestampMs: BigInt(row.body.timestampMs ?? 0),
+    snippet: (at > 40 ? '…' : '') + text.slice(Math.max(0, at - 40), at + q.length + 80) })), complete: true };
 });
 
 // ---- attachments ---------------------------------------------------------------------------------------

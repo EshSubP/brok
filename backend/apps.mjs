@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as P from './platform.mjs';
 import { db, save, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
+import * as TH from './threads.mjs';
 import * as AT from './attention.mjs';
 import * as A from './approvals.mjs';
 import * as V from './vision.mjs';
@@ -136,7 +137,7 @@ export function ask(agentId, x) {
   for (const w of [...asks.values()]) if (w.agentId === agentId) endAsk(w, 'gone', 'Replaced by a newer request.');
   const id = rid('app_'), name = nameOf(agentId), why = String(x.why || '').trim().slice(0, 240);
   const a = { status: app ? 'ask' : 'choose', app: app ? brief(app) : null, why, question: String(x.question || '').trim().slice(0, 120) || 'Which app should I use?', options: (options.length ? options : Object.values(mine()).concat(CATALOG.filter(c => !mine()[c.id])).slice(0, 5)).map(brief), bots: [agentId], fault: '' };
-  const row = T.append(agentId, { id, kind: 'send-message', message: { type: 'app-ask', ask: { ...a } } });
+  const row = T.append(TH.here(agentId), { id, kind: 'send-message', message: { type: 'app-ask', ask: { ...a } } });
   AT.addPending({ id, botId: agentId, botName: name, kind: 'app', summary: app ? `${why || `It wants to use ${app.name}.`}` : a.question, said: app ? `Hey, ${name} would like to use ${app.name}. You can let it in from its chat.` : `Hey, ${name} wants to know which app to use.` });
   return new Promise(resolve => asks.set(id, { id, agentId, row, ask: a, resolve, open: true }));
 }
@@ -231,7 +232,7 @@ export async function landing(q) {
   return { ok: r.ok, title: r.ok ? `${name} is connected` : 'Nothing was connected', text: r.ok ? 'You can close this page and go back to Brok.' : r.text };
 }
 
-for (const [agentId, rows] of Object.entries(db.transcripts || {})) for (const row of rows) {
+for (const [agentId, row] of T.cards('app-ask')) {
   const m = row.body.message;
-  if (m?.type === 'app-ask' && ['ask', 'wait', 'choose'].includes(m.ask?.status)) T.update(agentId, row, { message: { ...m, ask: { ...m.ask, status: 'gone' } } });
+  if (['ask', 'wait', 'choose'].includes(m.ask?.status)) T.update(agentId, row, { message: { ...m, ask: { ...m.ask, status: 'gone' } } });
 }
