@@ -114,7 +114,7 @@ async function start({ openIfSetup = true } = {}) {
   allowMedia();
   const up = await ensureBackend();
   if (!up || !openIfSetup) return up;
-  try { const s = await (await fetch(BASE + '/brok/status')).json(); if (s.needsSetup) openMain(); } catch {}
+  try { const s = await (await fetch(BASE + '/brok/status?box=0')).json(); if (s.needsSetup) openMain(); } catch {}
   return up;
 }
 
