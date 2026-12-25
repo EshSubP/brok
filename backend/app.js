@@ -1200,7 +1200,7 @@ $('q').addEventListener('input', e => {
   loadUpdate(); setInterval(loadUpdate, 30 * 60_000);
   $('updBtn').onclick = () => updateDialog();
   await refresh();
-  const status = await get('/brok/status').catch(() => ({}));
+  const status = await get('/brok/status?box=0').catch(() => ({}));
   connect(); BrokMeet.boot(); BrokTasks.news();
   if (!status.setupDone) { await openAgent(S.main); window.brokReady = true; return BrokWelcome.open(); }
   if (status.needsSetup) { window.brokReady = true; return openSetup(); }

@@ -175,9 +175,8 @@ export async function forgetBot(agentId) {
 // ---- setup helpers ---------------------------------------------------------------------------------------
 let build = { state: 'idle', log: '' };
 export async function info() {
-  const d = await docker(['info', '--format', '{{.ServerVersion}}'], 8_000);
-  const img = { ok: d.ok && await hasImage(8_000) };
-  return { dockerInstalled: installed(), dockerRunning: d.ok, imageReady: img.ok, enabled: C.get().boxes !== false, build: build.state, budget: budget() };
+  const [d, image] = await Promise.all([docker(['info', '--format', '{{.ServerVersion}}'], 8_000), hasImage(8_000)]);
+  return { dockerInstalled: installed(), dockerRunning: d.ok, imageReady: d.ok && image, enabled: C.get().boxes !== false, build: build.state, budget: budget() };
 }
 export const up = () => dockerUp(4000);
 export const building = () => build.state === 'building';
