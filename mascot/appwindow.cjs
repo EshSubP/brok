@@ -32,19 +32,10 @@ function runChild(dir, logDir) {
   child.on('exit', code => { child = null; if (!app.quitting && code !== 0) setTimeout(() => runChild(dir, logDir), 3000); });
 }
 
-async function ensureBackend() {
-  if (await portOpen()) return true;
-  const dir = path.join(process.resourcesPath || '', 'backend');
-  if (!app.isPackaged || !fs.existsSync(path.join(dir, 'server.mjs')) || hostedElsewhere()) return waitPort(50);
-  if (!MAC) {
-    const logDir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'brok', 'logs'); fs.mkdirSync(logDir, { recursive: true });
-    if (!child) runChild(dir, logDir);
-    return waitPort(150);
-  }
-  const logDir = path.join(os.homedir(), 'Library/Logs/Brok'); fs.mkdirSync(logDir, { recursive: true });
+function agentPlist(dir, logDir) {
   const env = { ELECTRON_RUN_AS_NODE: '1', BROK_LOG: path.join(logDir, 'brok-calls.log'),
     PATH: `${os.homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir() };
-  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${LABEL}</string>
@@ -52,14 +43,36 @@ async function ensureBackend() {
   <key>WorkingDirectory</key><string>${dir}</string>
   <key>EnvironmentVariables</key><dict>${Object.entries(env).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('')}</dict>
   <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>${path.join(logDir, 'brok-backend.log')}</string>
   <key>StandardErrorPath</key><string>${path.join(logDir, 'brok-backend.log')}</string>
 </dict></plist>
 `;
+}
+
+async function bootout() {
+  const job = `gui/${process.getuid()}/${LABEL}`;
+  spawnSync('/bin/launchctl', ['bootout', job]);
+  for (let i = 0; i < 50 && spawnSync('/bin/launchctl', ['print', job], { stdio: 'ignore' }).status === 0; i++) await sleep(100);
+}
+
+async function ensureBackend() {
+  const dir = path.join(process.resourcesPath || '', 'backend');
+  const packaged = app.isPackaged && fs.existsSync(path.join(dir, 'server.mjs')) && !hostedElsewhere();
+  const logDir = path.join(os.homedir(), 'Library/Logs/Brok');
+  const plist = MAC && packaged ? agentPlist(dir, logDir) : '';
+  const stale = !!plist && fs.existsSync(AGENT) && fs.readFileSync(AGENT, 'utf8') !== plist;
+  if (!stale && await portOpen()) return true;
+  if (!packaged) return waitPort(50);
+  if (!MAC) {
+    const logDir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'brok', 'logs'); fs.mkdirSync(logDir, { recursive: true });
+    if (!child) runChild(dir, logDir);
+    return waitPort(150);
+  }
+  fs.mkdirSync(logDir, { recursive: true });
   fs.mkdirSync(path.dirname(AGENT), { recursive: true });
   if (!fs.existsSync(AGENT) || fs.readFileSync(AGENT, 'utf8') !== plist) {
-    spawnSync('/bin/launchctl', ['bootout', `gui/${process.getuid()}/${LABEL}`]);
+    await bootout();
     fs.writeFileSync(AGENT, plist);
   }
   spawnSync('/bin/launchctl', ['bootstrap', `gui/${process.getuid()}`, AGENT]);
