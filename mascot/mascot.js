@@ -416,13 +416,25 @@ function render() {
   sharePanel(o.w, h);
   shell.style.setProperty('--r', (o.r || 12) + 'px');
   shell.style.setProperty('--sh', o.sh || 0);
+  liven(v);
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let mood = '';
+function perk(cls, ms) {
+  if (calm.matches || body.classList.contains(cls)) return;
+  body.classList.add(cls);
+  setTimeout(() => body.classList.remove(cls), ms);
+}
+function liven(v) {
+  const now = [v, D.working.map((w) => w.id), pendingItems.length, unreadCount, window.stage.hasCard()].join('|');
+  if (now === mood) return;
+  mood = now; perk('lively', 1700); perk('blink', 260);
 }
 window.stage.onChange = () => render();
 window.dayKit.face = (s) => faceHtml(brokBot(), s, '');
 window.stage.onTalk = () => { hovering = false; window.stage.fold(); render(); startTalk(); };
 setInterval(() => { if (lastView !== 'talk') render(); }, 1000);
-(function livelyLater() { setTimeout(() => { body.classList.add('lively'); setTimeout(() => { body.classList.remove('lively'); livelyLater(); }, 1700); }, 6000 + Math.random() * 3000); })();
-(function blinkLater() { setTimeout(() => { body.classList.add('blink'); setTimeout(() => { body.classList.remove('blink'); blinkLater(); }, 260); }, 3800 + Math.random() * 2400); })();
+(function blinkLater() { setTimeout(() => { perk('blink', 260); blinkLater(); }, 24000 + Math.random() * 16000); })();
 
 async function post(method, payloadObj) {
   const r = await fetch(RPC(method), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payloadObj) });
@@ -444,16 +456,23 @@ function cleanForSpeech(t, most = 800) {
 }
 
 
-let overPanel = false;
+let overPanel = false, gaze = '';
+const REACH = 120, unit = (d, span) => Math.max(-1, Math.min(1, d / span));
+function lookAt(x, y, r) {
+  const near = !calm.matches && x >= r.left - REACH && x <= r.right + REACH && y <= r.bottom + REACH;
+  const g = near ? [unit(x - r.left - r.width / 2, 260) * 2.2, unit(y - r.top - 16, 200) * 1.8].map((n) => n.toFixed(1) + 'px') : ['0px', '0px'];
+  if (g.join() === gaze) return;
+  gaze = g.join();
+  notch.style.setProperty('--ex', g[0]);
+  notch.style.setProperty('--ey', g[1]);
+}
 document.addEventListener('mousemove', (e) => {
   const r = notch.getBoundingClientRect();
   const M = 4;
   const menu = window.CtxMenu?.rect(), near = !!menu && e.clientX >= menu.left - 28 && e.clientX <= menu.right + 28 && e.clientY >= menu.top - 40 && e.clientY <= menu.bottom + 28;
   const over = near || (e.clientX >= r.left - M && e.clientX <= r.right + M && e.clientY <= r.bottom + M);
   if (menu && !over) window.CtxMenu.close();
-  const cx = r.left + r.width / 2, cy = r.top + 16;
-  document.documentElement.style.setProperty('--ex', (Math.max(-1, Math.min(1, (e.clientX - cx) / 260)) * 2.2).toFixed(2) + 'px');
-  document.documentElement.style.setProperty('--ey', (Math.max(-1, Math.min(1, (e.clientY - cy) / 200)) * 1.8).toFixed(2) + 'px');
+  lookAt(e.clientX, e.clientY, r);
   if (over && lastView === 'ask') attnUntil = Math.max(attnUntil, Date.now() + 4000);
   if (over && !hovering && !hoverTimer) hoverTimer = setTimeout(() => { hoverTimer = null; hovering = true; render(); }, 110);
   if (!over) { clearTimeout(hoverTimer); hoverTimer = null; if (hovering) { hovering = false; botView = null; weekOpen = false; cardW = 520; window.stage.fold(); render(); } }
