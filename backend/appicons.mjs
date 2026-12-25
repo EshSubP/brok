@@ -7,7 +7,6 @@ import * as P from './platform.mjs';
 const DIR = path.join(P.DATA, 'icons');
 const TMP = path.join(DIR, 'tmp');
 const MISS_MS = 6 * 3600_000;
-const COPY_MS = 10 * 60_000;
 const APP_DIRS = ['/Applications', '/Applications/Utilities', '/System/Applications', '/System/Applications/Utilities', path.join(P.HOME, 'Applications'), '/System/Library/CoreServices'];
 const APP_NAMES = { 'VS Code': ['Visual Studio Code'], Brave: ['Brave Browser'], Zoom: ['zoom.us'], iTerm: ['iTerm', 'iTerm2'], TV: ['TV'], 'Microsoft Teams': ['Microsoft Teams', 'Microsoft Teams (work or school)'] };
 const BROWSER_ROOTS = P.MAC
@@ -16,7 +15,8 @@ const BROWSER_ROOTS = P.MAC
 
 const misses = new Map();
 const pending = new Map();
-const copies = new Map();
+
+try { for (const f of fs.readdirSync(TMP)) if (/-(History|Favicons)$/.test(f)) fs.rmSync(path.join(TMP, f), { force: true }); } catch {}
 
 const run = (cmd, args, ms = 8000) => new Promise((resolve) => execFile(cmd, args, { timeout: ms, maxBuffer: 8 << 20, encoding: 'buffer' }, (err, out) => resolve(err ? null : out)));
 const fileFor = (key) => path.join(DIR, crypto.createHash('sha1').update(key.toLowerCase()).digest('hex').slice(0, 20) + '.png');
@@ -84,25 +84,25 @@ function profiles() {
   return out;
 }
 
-function copyOf(dir, name) {
-  const src = path.join(dir, name);
-  const dst = path.join(TMP, crypto.createHash('sha1').update(src).digest('hex').slice(0, 12) + '-' + name);
-  const at = copies.get(dst) || 0;
-  if (Date.now() - at > COPY_MS || !fs.existsSync(dst)) {
-    try { fs.copyFileSync(src, dst); copies.set(dst, Date.now()); } catch { return null; }
-  }
-  return dst;
+function isWal(db) {
+  const head = Buffer.alloc(20);
+  try {
+    const fd = fs.openSync(db, 'r');
+    try { fs.readSync(fd, head, 0, 20, 0); } finally { fs.closeSync(fd); }
+  } catch { return false; }
+  return head[18] === 2;
 }
 
 async function query(db, sql) {
-  const out = await run('sqlite3', ['-readonly', '-separator', '\t', db, sql], 6000);
+  const uri = 'file:' + db.replace(/[%?#]/g, (c) => '%' + c.charCodeAt(0).toString(16));
+  const read = (mode) => run('sqlite3', ['-readonly', '-separator', '\t', uri + '?' + mode, sql], 6000);
+  const out = (isWal(db) && await read('mode=ro')) || await read('immutable=1');
   return out ? out.toString().split('\n').filter(Boolean).map((l) => l.split('\t')) : [];
 }
 
 async function hostOf(key, dir) {
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(key)) return key.toLowerCase();
-  const db = copyOf(dir, 'History');
-  if (!db) return null;
+  const db = path.join(dir, 'History');
   const k = sq(key);
   const tail = key === 'X' ? "title LIKE '% / X'" : `title LIKE '% - ${k}' OR title LIKE '% | ${k}' OR title LIKE '% · ${k}' OR title LIKE '% — ${k}' OR title = '${k}'`;
   const rows = await query(db, `SELECT url FROM urls WHERE ${tail} ORDER BY last_visit_time DESC LIMIT 40`);
@@ -117,8 +117,7 @@ async function siteIcon(key, file) {
   for (const dir of profiles()) {
     const host = await hostOf(key, dir);
     if (!host) continue;
-    const db = copyOf(dir, 'Favicons');
-    if (!db) continue;
+    const db = path.join(dir, 'Favicons');
     const h = sq(host.replace(/[%_]/g, ''));
     const rows = await query(db, `SELECT b.icon_id, b.width FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id WHERE (m.page_url LIKE 'https://${h}/%' OR m.page_url LIKE 'http://${h}/%') AND b.width <= 64 ORDER BY b.width DESC, b.last_updated DESC LIMIT 1`);
     if (!rows.length) continue;
