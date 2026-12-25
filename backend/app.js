@@ -812,7 +812,7 @@ async function openTakeover(id = cur) {
   const body = $('toBody'); body.innerHTML = `<div class="wake"><span>Waking up…</span></div>`;
   try {
     const st = await api('box', { agentId: id, wake: true }); if (TO.id !== id) return;
-    if (!st?.vncUrl) { body.innerHTML = `<div class="wake"><span>${esc(a.name)} works directly on your computer. Start Docker Desktop to give each Bot its own computer.</span></div>`; return; }
+    if (!st?.vncUrl) { body.innerHTML = `<div class="wake"><span>${esc(a.name)} works directly on your computer. Start ${esc(st?.needs || 'Docker')} to give each Bot its own computer.</span></div>`; return; }
     body.innerHTML = `<iframe src="${esc(st.vncUrl)}" allow="clipboard-read; clipboard-write"></iframe>`;
     const f = body.querySelector('iframe'); f.addEventListener('load', () => f.focus()); f.focus();
   } catch (e) { body.innerHTML = `<div class="wake"><span>${esc(e.message)}</span></div>`; }
@@ -853,7 +853,7 @@ async function openSide(mode) {
     tb.innerHTML = `<div class="screen"><div class="wake">${face(a, 's32')}<span>Waking up…</span></div></div><div class="cap">${esc(a.name)}'s screen</div>`;
     try {
       const st = await api('box', { agentId: cur, wake: true }); if (sideMode !== 'computer' || body.dataset.for !== a.id) return;
-      tb.querySelector('.screen').innerHTML = st?.vncUrl ? `<iframe src="${esc(viewUrl(st.vncUrl))}" tabindex="-1"></iframe>` : `<div class="wake"><span>${esc(a.name)} works directly on your computer. Start Docker Desktop to give each Bot its own computer.</span></div>`;
+      tb.querySelector('.screen').innerHTML = st?.vncUrl ? `<iframe src="${esc(viewUrl(st.vncUrl))}" tabindex="-1"></iframe>` : `<div class="wake"><span>${esc(a.name)} works directly on your computer. Start ${esc(st?.needs || 'Docker')} to give each Bot its own computer.</span></div>`;
       if (st?.vncUrl) tb.querySelector('.cap').insertAdjacentHTML('afterend', `<div class="toacts"><button class="btn pri" data-act="takeover">Take over</button></div>`);
     } catch (e) { tb.querySelector('.screen').innerHTML = `<div class="wake"><span>${esc(e.message)}</span></div>`; }
     return;

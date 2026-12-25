@@ -1,5 +1,5 @@
 # Brok Bot computer: a small Linux desktop with Chromium, viewable over noVNC and drivable over CDP.
-FROM debian:bookworm-slim
+FROM docker.io/library/debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb x11vnc fluxbox novnc websockify chromium socat xdotool dbus-x11 \
