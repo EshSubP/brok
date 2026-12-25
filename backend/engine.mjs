@@ -416,7 +416,7 @@ function startClaude(agentId, agent, text, state, box, fresh, brain) {
       const e = ev.event;
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') {
         if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true });
-        T.update(tx, cur, { content: cur.body.content + e.delta.text });
+        T.grow(tx, cur, { content: cur.body.content + e.delta.text });
       }
       if (e.type === 'content_block_stop') finishText();
     }
@@ -485,7 +485,7 @@ function runApiTurn(agentId, agent, text, state, box, fresh, brain) {
     system: systemPrompt(agent, fresh, brain, mem).replace('mcp__brok__*', 'brok_*') + (box?.cdp ? '\n\nYou have your own Linux computer the user can watch; run commands in it with Bash: ' + BX.shellPrefix(agentId) + " '<command>'" : ''), history, cwd, env: { ...SEC.load(agentId) }, signal: ac.signal,
     brokTools: MCPT.toolSpecs(), callBrok: (name, args) => MCPT.callTool(agentId, name, args),
     approve: (tool, input) => A.decide(agentId, tool, input),
-    onText: d => { if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.update(tx, cur, { content: cur.body.content + d }); },
+    onText: d => { if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.grow(tx, cur, { content: cur.body.content + d }); },
     onTextEnd: finishText,
     onTool: (name, input) => { BR.step(agentId, toolName(name), toolSummary(name, input), input?.command); return T.append(tx, { kind: 'tool-call', name: toolName(name), summary: toolSummary(name, input), status: 'pending', detail: toolDetail(name, input) }); },
     onToolDone: (row, ok, out) => T.update(tx, row, { status: ok ? 'completed' : 'failed', result: String(out).slice(0, 4000), doneMs: Date.now() }),
@@ -517,7 +517,7 @@ function runCliTurn(agentId, agent, text, state, box, fresh, brain) {
     system: systemPrompt(agent, fresh, brain, mem) + (box?.cdp ? '\n\n' + boxPrompt(agentId) : ''), hide: AC.folders().map(d => path.join(d, '.credentials.json')) };
   const hooks = {
     onThread: id => { if (fresh || id === thread) return; (mem.cliSessions ??= {})[brain.cli] = id; TH.keep(mem); },
-    onText: d => { lastAct = now(); if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.update(tx, cur, { content: cur.body.content + d }); },
+    onText: d => { lastAct = now(); if (!cur) cur = T.append(tx, { kind: 'message', role: 'assistant', content: '', isStreaming: true }); T.grow(tx, cur, { content: cur.body.content + d }); },
     onTextEnd: finishText,
     onTool: (id, name, input) => {
       lastAct = now(); finishText();
