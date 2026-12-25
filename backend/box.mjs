@@ -178,8 +178,8 @@ export async function forgetBot(agentId) {
 // ---- setup helpers ---------------------------------------------------------------------------------------
 let build = { state: 'idle', log: '' };
 export async function info() {
-  const rt = await RT.choose(), running = !!rt && await up(8_000);
-  return { runtime: rt?.name || '', needs: needs(), installed: !!rt, running, imageReady: running && await hasImage(8_000), enabled: C.get().boxes !== false, build: build.state, budget: budget() };
+  const rt = await RT.choose(), [running, image] = rt ? await Promise.all([up(8_000), hasImage(8_000)]) : [false, false];
+  return { runtime: rt?.name || '', needs: needs(), installed: !!rt, running, imageReady: running && image, enabled: C.get().boxes !== false, build: build.state, budget: budget() };
 }
 export const building = () => build.state === 'building';
 export function buildImage() {
