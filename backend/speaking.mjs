@@ -14,6 +14,7 @@ import { SPEECH_RATE } from './pcm.mjs';
 import { speaks as deepgram } from './deepgram.mjs';
 import { speaks as mac } from './macvoices.mjs';
 import { speaks as server } from './speechserver.mjs';
+import { url as faceOf } from './voicefaces.mjs';
 
 const pace = e => e.speed ? { speed: e.speed(), speeds: !!e.speeds(e.voice()) } : { speeds: false };
 const R = registry({ all: { deepgram, mac, server }, setting: 'speakWith', job: 'speaking', shows: e => ({ voice: e.voice(), ...pace(e) }) });
@@ -28,7 +29,8 @@ export const use = id => { R.use(id); return state(); };
 function named(id) { const e = get(id); if (!e) throw new Error('Brok does not know that way of speaking.'); return e; }
 function inUse() { const e = chosen(); if (!e) throw new NoVoice(); return e; }
 
-export const voices = id => named(id).voices();
+// An engine's voices, each with a face: Deepgram's photo of it, or one drawn for it (voicefaces.mjs).
+export const voices = async id => (await named(id).voices()).map(v => ({ ...v, pic: faceOf(v.id) }));
 export function setVoice(id, voice) { named(id).setVoice(String(voice || '')); return state(); }
 export function setSpeed(id, speed) {
   const e = named(id), x = Number(speed);
