@@ -1,13 +1,13 @@
 import * as C from './config.mjs';
 import * as P from './platform.mjs';
-import * as DG from './deepgram.mjs';
-import * as STT from './stt.mjs';
+import * as H from './hearing.mjs';
+import * as S from './speaking.mjs';
 import { mascotPost } from './mascotlink.mjs';
 
 const NAME_MAX = 200;
 const START = { mic: null, speaker: null, follow: true, quiet: true };
 const read = () => ({ ...START, ...C.get().audio });
-const state = () => ({ ...read(), writes: STT.available(), talks: DG.enabled(), mac: P.MAC });
+const state = () => ({ ...read(), writes: H.available(), live: H.live(), talks: S.ready(), mac: P.MAC });
 
 const nameOf = v => String(v || '').slice(0, NAME_MAX);
 const choice = v => (v?.name ? { name: nameOf(v.name), usual: nameOf(v.usual) } : null);
@@ -30,5 +30,5 @@ export const OPS = {
   'audio-set': x => set(x),
   'audio-devices': async () => ({ devices: (await ask({})).devices || [] }),
   'audio-level': async x => ({ ok: !!(await ask({ side: x.side === 'mic' ? 'mic' : 'speaker', name: nameOf(x.name), level: Number(x.level) || 0 })).ok }),
-  'audio-service': async () => ({ service: await DG.reach() }),
+  'audio-service': async () => ({ service: await H.reach() }),
 };

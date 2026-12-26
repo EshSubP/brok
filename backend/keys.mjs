@@ -4,6 +4,8 @@ import * as KS from './keystore.mjs';
 import * as AC from './accounts.mjs';
 import * as M from './media.mjs';
 import * as DG from './deepgram.mjs';
+import * as H from './hearing.mjs';
+import * as S from './speaking.mjs';
 import { PROVIDERS, listModels } from './apiagent.mjs';
 
 const SERVICE = 'Brok Keys';
@@ -38,7 +40,7 @@ export function read(id) {
 function used(id) {
   const c = C.get(), bots = Object.values(db.agents), media = M.current();
   const thinks = (c.apiProvider === id && C.apiReady()) || bots.some(a => a.brain?.provider === id) || (id === 'anthropic' && bots.some(a => AC.isKey(a.account)));
-  return { thinking: thinks, voice: id === 'deepgram' && DG.enabled(), pictures: media.image === id, video: media.video === id };
+  return { thinking: thinks, voice: H.chosen()?.id === id || S.chosen()?.id === id, pictures: media.image === id, video: media.video === id };
 }
 
 export function state() {

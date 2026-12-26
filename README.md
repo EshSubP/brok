@@ -17,7 +17,7 @@ You need an Apple silicon Mac or a Linux computer.
 ## Getting started
 
 1. **Pick a brain.** Setup asks how your Bots should think. The easiest is Claude Code signed in with your own Claude subscription. You can also paste an API key instead (see Brain below).
-2. **Voice (optional).** To talk to Brok, hear replies and dictate, paste a [Deepgram](https://deepgram.com) key in setup's Voice section.
+2. **Voice (optional).** To talk to Brok, hear replies and dictate, paste a [Deepgram](https://deepgram.com) key in setup's Voice section. Or keep it all on your Mac: in Settings, Voice, install a speech model and choose one of your Mac's voices.
 3. **Permissions (Mac).** Open Settings, Permissions and allow what you want to use: Microphone for voice, Accessibility for dictation and for Brok using your Mac, Screen Recording so Brok can see your screen. Calendars, Reminders, Contacts and Full Disk Access are optional.
 4. **Bot computers (optional).** Install [Docker](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Podman](https://podman.io) to give each Bot its own computer with a browser. Without one, turn on "Give Bots a browser on this computer" in Settings and each Bot gets a Chrome of its own, out of sight. Either way the browser is driven by [agent-browser](https://github.com/vercel-labs/agent-browser), which Brok downloads once.
 5. **Say hello.** Click the notch and talk to Brok, or open the window and type. Brok is the manager: tell it what you need and it does it, hands it to one of your Bots, or hires a new one.
@@ -76,6 +76,9 @@ This bumps the version (`patch`, `minor`, `major` or an exact number like `1.2.0
 
 * `backend/` the local server: Bots, transcripts, routines, approvals, voice, tools for the Bots, the Brok window (`app.html`, `app.js`).
 * `mascot/` the Mac app: notch, dictation, and the window host.
+* `native/hear/` the helper that runs speech models on a Mac with Apple silicon. `native/hear/install.sh` builds it and puts it in `~/Brok/bin`.
+* `third_party/` licences and notices for code taken from other projects.
+* `design/` how parts of Brok are built and why, such as [voice](design/voice/architecture.md).
 * `desktop/` the Linux app.
 * `tools/` packaging and release.
 

@@ -15,6 +15,7 @@ import * as P from './platform.mjs';
 import * as CTL from './control.mjs';
 import { OPS as SETTINGS } from './settingsops.mjs';
 import { OPS as AUDIO } from './audio.mjs';
+import { OPS as VOICE } from './voiceops.mjs';
 import * as MEET from './meetops.mjs';
 import { OPS as WELCOME } from './welcome.mjs';
 import { OPS as APPS } from './apps.mjs';
@@ -144,10 +145,10 @@ function search(dir, name, depth) {
   return null;
 }
 
-const ASSETS = new Set(['app.js', 'chatlist.js', 'markdown.js', 'welcome.js', 'welcome.css', 'faces.js', 'ears.js', 'voice.js', 'voicethreads.js', 'voicecheck.js', 'voicecheck.css', 'dictate.js', 'attach.js', 'speaker.js', 'ctxmenu.js', 'rightclick.js', 'trouble.js', 'kit.js', 'kit.css', 'modelpicker.js', 'modelpicker.css', 'apps.js', 'apps.css', 'applogos.js', 'logos.js', 'settings.js', 'settingsthinking.js', 'settingsusage.js', 'settingsrest.js', 'settings.css', 'meeting.js', 'meetrec.js', 'meeting.css', 'tasks.js', 'tasks.css']);
+const ASSETS = new Set(['app.js', 'chatlist.js', 'markdown.js', 'welcome.js', 'welcome.css', 'faces.js', 'ears.js', 'tape.js', 'voice.js', 'voicethreads.js', 'voicecheck.js', 'voicecheck.css', 'dictate.js', 'attach.js', 'speaker.js', 'ctxmenu.js', 'rightclick.js', 'trouble.js', 'kit.js', 'kit.css', 'modelpicker.js', 'modelpicker.css', 'apps.js', 'apps.css', 'applogos.js', 'logos.js', 'settings.js', 'settingsthinking.js', 'settingsusage.js', 'settingsrest.js', 'settingsvoice.js', 'settings.css', 'meeting.js', 'meetrec.js', 'meeting.css', 'tasks.js', 'tasks.css']);
 
 const OPS = {
-  ...SETTINGS, ...AUDIO, ...MEET.OPS, ...WELCOME, ...APPS,
+  ...SETTINGS, ...AUDIO, ...VOICE, ...MEET.OPS, ...WELCOME, ...APPS,
   'background': async x => ({ items: (await import('./background.mjs')).list(String(x.agentId || '')) }),
   'background-add': async x => ({ items: (await import('./background.mjs')).add(String(x.agentId || ''), { text: x.text, path: x.path, name: x.name }) }),
   'background-remove': async x => ({ items: (await import('./background.mjs')).remove(String(x.agentId || ''), String(x.id || '')) }),

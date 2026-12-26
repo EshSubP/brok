@@ -15,13 +15,13 @@ window.BrokSettings = (() => {
   const FIND = [['Your name', 'general'], ['Spelling', 'general'], ['Send with command and return', 'general'], ['Updates and version', 'general'], ['Let Brok get to know you', 'general'], ['Getting started and set up', 'general'], ['Notes and Obsidian', 'general'],
     ['Model for a Bot', 'models'], ['Model for routines', 'models'], ['Ollama', 'models/local'], ['Download an open model', 'models/local'], ['LM Studio address', 'models/local'], ['When the plan runs out', 'models/plan'], ['Codex, opencode and other agent apps', 'models'],
     ['Deepgram key', 'keys'], ['Gemini key', 'keys'], ['OpenAI key', 'keys'], ['Claude account', 'keys'], ['Pictures and video', 'keys'], ['Weekly limit', 'usage'], ['Spending limits', 'usage'], ['Usage by Bot', 'usage'],
-    ['Notifications', 'bots'], ['Approvals', 'bots'], ['Pause a Bot', 'bots'], ['Blocked tools', 'bots'], ['Shared logins', 'bots'], ['Microphone', 'voice'], ['Speaker', 'voice'], ['Test your voice', 'voice'], ['Background noise', 'voice'], ["Brok's voice", 'voice'], ['Dictation style', 'voice'], ['Sounds', 'voice'],
+    ['Notifications', 'bots'], ['Approvals', 'bots'], ['Pause a Bot', 'bots'], ['Blocked tools', 'bots'], ['Shared logins', 'bots'], ['Microphone', 'voice'], ['Speaker', 'voice'], ['Test your voice', 'voice'], ['Background noise', 'voice'], ["Brok's voice", 'voice'], ['Who listens', 'voice'], ['Speech model on this Mac', 'voice'], ['Whisper and Parakeet', 'voice'], ['Mac voices', 'voice'], ['Speech server', 'voice'], ['Dictation style', 'voice'], ['Sounds', 'voice'],
     ['Permissions', 'mac'], ['Screen recording', 'mac'], ['Bot computers', 'mac'], ['Bots at the same time', 'mac'], ['Speed on this Mac', 'mac'], ['Rules for using my Mac', 'mac'], ['Restore a backup', 'backup'], ['Move in from ChatGPT', 'backup'], ['Connect an app', 'plugins'], ['Notion, Linear, Stripe, Jira', 'plugins'], ['Slack, Gmail and Google Sheets', 'plugins'], ['Plugins and MCP servers', 'plugins'], ['Bot API and team key', 'plugins'], ['Share my team', 'plugins']];
   const OLD = { '/brok/setup': 'models', '/brok/setup?view=accounts': 'keys', '/brok/bots-page': 'bots', '/brok/usage-page': 'usage', '/brok/backup-page': 'backup', '/brok/plugins-page': 'plugins', '/brok/media-page': 'keys', '/brok/permissions-page': 'mac' };
   const SRC = {
     models: () => api('models'), keys: () => api('keys').then(r => r.keys), accounts: () => get('/brok/accounts'), meters: () => get('/brok/accounts-usage'), week: () => api('usage-week'), paid: () => api('usage-paid'),
     usage: () => get('/brok/usage-data?days=90'), bots: () => get('/brok/bots'), plugins: () => get('/brok/plugins'), apps: () => api('apps'), perms: () => get('/brok/permissions'), backups: () => get('/brok/backups'), status: () => get('/brok/status'),
-    media: () => get('/brok/media'), prefs: () => api('prefs'), voices: () => post('/brok/voice-check', {}).then(r => { if (!r.voices) throw new Error(r.error || 'The voices could not be loaded. Check your Deepgram key.'); return r.voices; }), upd: () => get('/brok/update'),
+    media: () => get('/brok/media'), prefs: () => api('prefs'), voice: () => api('voice'), voices: () => api('voice-voices', {}), upd: () => get('/brok/update'),
   };
   const NEAR_LIMIT = 80;
   let root = null, body = null, from = null, queued = 0;
@@ -112,5 +112,13 @@ window.BrokSettings = (() => {
   });
   const page = (id, def) => { PAGES[id] = { needs: [], sub: '', ...def, title: typeof def.title === 'function' ? def.title : () => def.title || navName(id) }; Object.assign(DO, def.does); };
   const draft = (id, fallback = '') => esc(st.drafts[id] ?? fallback);
-  return { open, leave, page, load, draw, go, D, st, problem, draft, navName, calm, at: id => !!root && st.page === id };
+  const later = '<p class="dim" style="margin-top:18px">Loading…</p>';
+  const field = (id, value, { hint = '', label, width = '', kind = 'text', area = 0, save = '', more = '' }) => area
+    ? `<textarea class="fld" id="${id}" rows="${area}" placeholder="${esc(hint)}" aria-label="${esc(label)}" data-in="keep"${save ? ` data-ch="${save}"` : ''}${more}>${draft(id, value)}</textarea>`
+    : `<input class="fld" id="${id}" type="${kind}"${width ? ` style="width:${width}"` : ''} placeholder="${esc(hint)}" aria-label="${esc(label)}" autocomplete="off" data-in="keep"${save ? ` data-ch="${save}"` : ''}${more} value="${draft(id, value)}">`;
+  const val = id => (st.drafts[id] ?? document.getElementById(id)?.value ?? '').trim();
+  const size = b => b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
+  // A button that undoes something asks once more: its second press within five seconds goes through. st.sure names it.
+  const confirmFirst = id => { if (st.sure === id) { st.sure = ''; return true; } st.sure = id; draw(); setTimeout(() => { if (st.sure === id) { st.sure = ''; draw(); } }, 5000); return false; };
+  return { open, leave, page, load, draw, go, D, st, problem, draft, later, field, val, size, confirmFirst, navName, calm, at: id => !!root && st.page === id };
 })();
