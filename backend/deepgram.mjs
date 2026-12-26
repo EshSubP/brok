@@ -2,12 +2,12 @@ import https from 'node:https';
 import { WebSocketServer } from 'ws';
 import * as C from './config.mjs';
 import * as G from './guard.mjs';
+import { SPEECH_RATE } from './pcm.mjs';
 
 const API = process.env.BROK_DEEPGRAM_API || 'https://api.deepgram.com';
 const LIVE = 'wss://api.deepgram.com/v1/listen';
 export const DEFAULT_VOICE = 'flux-cole-en';
 const COLE_PICTURE = 'https://cdn.sanity.io/images/zf5tfwjf/production/bf5bfe1f89eae1609d91a6eb076575fd7dd280c4-486x486.png';
-export const RATE = 24000;
 const SPEAK_MAX = 2000;
 const agent = new https.Agent({ keepAlive: true, keepAliveMsecs: 20_000, maxSockets: 4 });
 const key = () => C.get().deepgramKey;
@@ -54,12 +54,14 @@ export async function check(k) {
   return { voices };
 }
 
-const voiceOf = v => /^(aura|flux)-[\w-]+$/.test(v || '') ? v : (C.get().deepgramVoice || DEFAULT_VOICE);
+const saved = () => C.get().deepgramVoice || DEFAULT_VOICE;
+const voiceOf = v => /^(aura|flux)-[\w-]+$/.test(v || '') ? v : saved();
+const speedNow = () => C.get().deepgramSpeed ?? 1.1;
 
 function speakPath(voiceId, encoding) {
   const model = voiceOf(voiceId), flux = model.startsWith('flux-');
   const q = new URLSearchParams({ model, ...encoding });
-  if (flux) q.set('speed', String(C.get().deepgramSpeed ?? 1.1));
+  if (flux) q.set('speed', String(speedNow()));
   return `/${flux ? 'v2' : 'v1'}/speak?${q}`;
 }
 
@@ -72,7 +74,7 @@ export function speakStream(text, voiceId) {
   warm(20_000);
   const body = JSON.stringify({ text: String(text).slice(0, SPEAK_MAX) });
   return new Promise((resolve, reject) => {
-    const req = https.request({ host: 'api.deepgram.com', path: speakPath(voiceId, { encoding: 'linear16', sample_rate: String(RATE), container: 'none' }), method: 'POST', agent,
+    const req = https.request({ host: 'api.deepgram.com', path: speakPath(voiceId, { encoding: 'linear16', sample_rate: String(SPEECH_RATE), container: 'none' }), method: 'POST', agent,
       headers: { authorization: 'Token ' + key(), 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, res => {
       if (res.statusCode === 200) return resolve(res);
       let t = ''; res.on('data', c => { t += c; }); res.on('end', () => reject(new Error(`Deepgram ${res.statusCode}: ${t.slice(0, 200)}`)));
@@ -146,3 +148,15 @@ export async function upgrade(req, sock, head) {
     client.on('error', end);
   });
 }
+
+export const hears = {
+  id: 'deepgram', name: 'Deepgram', logo: 'Deepgram', local: false, auto: true, live: true, keyed: true,
+  gives: 'Live words as you speak', needs: 'Needs a key', ready: enabled, reach, transcribe, upgrade,
+};
+export const speaks = {
+  id: 'deepgram', name: 'Deepgram', logo: 'Deepgram', local: false, auto: true, keyed: true,
+  gives: 'Starts speaking fastest', needs: 'Needs a key', ready: enabled,
+  voices: async () => (await check(key())).voices.map(v => ({ ...v, name: v.name.replace(/ \(.*\)$/, '') })), voice: saved, setVoice: id => C.set({ deepgramVoice: voiceOf(id) }),
+  speeds: id => voiceOf(id).startsWith('flux-'), speed: speedNow, setSpeed: x => C.set({ deepgramSpeed: x }),
+  speak, stream: speakStream, warm,
+};

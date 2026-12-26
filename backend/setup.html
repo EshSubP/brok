@@ -66,7 +66,7 @@ html.embed .acct { background:#1f1f1f; border:0; border-radius:14px; } html.embe
   <p style="margin:2px 0 0"><small>Through the Claude extension, for sites you're logged in to. Bots open their own tabs and ask before doing anything risky.</small></p>
 </section>
 
-<section id="voice" class="full"><h2>Voice <span class="pill">optional</span></h2><p>Dictation and read-aloud through Deepgram. Without a key, dictation runs on this computer and read-aloud is off.</p>
+<section id="voice" class="full"><h2>Voice <span class="pill">optional</span></h2><p>Dictation and read-aloud through Deepgram. Without a key, both can run on this Mac: choose how in Settings, Voice.</p>
   <label>Deepgram API key</label><input id="el" type="password" placeholder="Paste your Deepgram key" autocomplete="off">
   <div class="row"><button id="elcheck">Check key</button><small id="elmsg"></small></div>
   <div id="vbox" class="hidden"><label>Voice</label><select id="voice"></select></div>
@@ -181,10 +181,11 @@ $('save').onclick = async () => {
   setMode(st.mode); setPlan('local'); if (st.agents.claude) loadAccts();
   const bx = st.box; setBox(bx.enabled); $('chrome').checked = !!st.useChrome;
   const bdesc = () => { const b = st.box;
-    $('bdesc').innerHTML = !b.dockerRunning ? '<span class="warn">Docker isn\'t running.</span> Install/open Docker Desktop to give Bots their own computers. Without it, Bots work on this computer.'
+    $('bdesc').innerHTML = !b.installed ? `<span class="warn">No container app is installed.</span> Install ${b.needs} to give Bots their own computers. Without one, Bots work on this computer.`
+      : !b.running ? `<span class="warn">${b.runtime} isn't running.</span> Open it to give Bots their own computers. Without it, Bots work on this computer.`
       : b.imageReady ? '<span class="ok">Ready.</span> Each computer uses about 0.5–2 GB of RAM while a Bot works, and sleeps after 30 minutes idle.'
-      : b.build === 'building' ? 'Setting up the computer image (a few minutes, one time)…' : 'Docker is running. One-time setup downloads a small Linux desktop (about 1 GB).';
-    $('bbuild').classList.toggle('hidden', !b.dockerRunning || b.imageReady || b.build === 'building'); };
+      : b.build === 'building' ? 'Setting up the computer image (a few minutes, one time)…' : `${b.runtime} is running. One-time setup downloads a small Linux desktop (about 1 GB).`;
+    $('bbuild').classList.toggle('hidden', !b.running || b.imageReady || b.build === 'building'); };
   bdesc();
   $('bbuild').onclick = async () => { await j('/brok/box-build', {}); st.box.build = 'building'; bdesc();
     const t = setInterval(async () => { const s2 = await j('/brok/status'); st.box = s2.box; bdesc(); if (s2.box.build !== 'building') clearInterval(t); }, 4000); };

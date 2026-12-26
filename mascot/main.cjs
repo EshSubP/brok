@@ -96,6 +96,26 @@ function syncTopOffset() {
   win.webContents.send('top-offset', offset);
 }
 
+// macOS sends every mouse move on the screen to a click-through window that forwards them, and the notch page works on each one.
+// So forward only while the cursor is near the notch, and pass on one move whenever that changes so hover and the eyes catch up.
+function followCursor(w, { area, cursor, every = 100, reach = 120 }) {
+  let forward = true, interactive = false;
+  const apply = () => w.setIgnoreMouseEvents(!interactive, { forward });
+  const near = (p, r) => !r || (p.x >= r.x - reach && p.x <= r.x + r.width + reach && p.y >= r.y - reach && p.y <= r.y + r.height + reach);
+  const timer = setInterval(() => {
+    if (w.isDestroyed()) return clearInterval(timer);
+    const p = cursor(), want = interactive || near(p, area());
+    if (want === forward) return;
+    forward = want;
+    apply();
+    const b = w.getBounds();
+    w.webContents.sendInputEvent({ type: 'mouseMove', x: p.x - b.x, y: p.y - b.y });
+  }, every);
+  apply();
+  return { setInteractive: (yes) => { interactive = !!yes; forward ||= interactive; apply(); } };
+}
+
+let notchMouse = null;
 function createWindow() {
   const bounds = computeBounds();
   win = new BrowserWindow({
@@ -117,7 +137,7 @@ function createWindow() {
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  win.setIgnoreMouseEvents(true, { forward: true });
+  notchMouse = followCursor(win, { area: panelRect, cursor: () => screen.getCursorScreenPoint() });
   win.loadFile(path.join(__dirname, 'index.html'));
   win.webContents.on('did-finish-load', () => sendSounds());
   if (isMac) {
@@ -880,7 +900,7 @@ app.whenReady().then(() => {
 });
 
 ipcMain.on('log', (_e, m) => insLog('voice ' + m));
-ipcMain.on('interactive', (_e, yes) => { if (win) win.setIgnoreMouseEvents(!yes, { forward: true }); });
+ipcMain.on('interactive', (_e, yes) => notchMouse?.setInteractive(yes));
 
 ipcMain.on('insert-text', (_e, text) => {
   if (!isMac || !text) return;

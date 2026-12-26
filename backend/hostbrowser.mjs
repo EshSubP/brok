@@ -1,0 +1,49 @@
+// The browser of a Bot that has no computer of its own: a Chrome on this computer, out of sight, each Bot in a profile
+// of its own, never the user's, and with a cookie key of its own instead of the user's keychain (the engine starts
+// Chrome that way itself). The user turns it on in Settings. agentbrowser.mjs drives it.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as C from './config.mjs';
+import * as P from './platform.mjs';
+import * as AB from './agentbrowser.mjs';
+
+const profileOf = agentId => path.join(AB.DIR, 'profiles', AB.safe(agentId));
+
+// The browsers Brok can drive, best first. On a Mac by app, elsewhere by command.
+const APPS = ['Google Chrome', 'Chromium', 'Brave Browser', 'Microsoft Edge'];
+const COMMANDS = [['google-chrome', 'Google Chrome'], ['google-chrome-stable', 'Google Chrome'], ['chromium', 'Chromium'], ['chromium-browser', 'Chromium'], ['brave-browser', 'Brave Browser'], ['microsoft-edge', 'Microsoft Edge']];
+const onPath = cmd => (process.env.PATH || '/usr/bin:/bin').split(':').filter(Boolean).map(d => path.join(d, cmd)).find(f => fs.existsSync(f)) || null;
+const DISK = { mac: P.MAC, home: os.homedir(), exists: f => fs.existsSync(f), which: onPath };
+export function chrome(probe = DISK) {
+  if (probe.mac) {
+    for (const name of APPS) for (const root of ['/Applications', path.join(probe.home, 'Applications')]) {
+      const bin = path.join(root, `${name}.app`, 'Contents/MacOS', name);
+      if (probe.exists(bin)) return { name, bin };
+    }
+    return null;
+  }
+  for (const [cmd, name] of COMMANDS) { const bin = probe.which(cmd); if (bin) return { name, bin }; }
+  return null;
+}
+
+export const enabled = () => C.get().hostBrowser === true;
+// For Settings: { enabled, supported, engine: ready | downloading | failed | missing, error, chrome }.
+export const status = () => ({ enabled: enabled(), ...AB.state(), chrome: chrome()?.name || '' });
+// Whether a Bot can be given this browser now.
+export const ready = (engine = AB) => enabled() && !!chrome() && engine.want();
+
+// The Bot's `browser` MCP server.
+export function mcp(agentId) {
+  fs.mkdirSync(profileOf(agentId), { recursive: true });
+  return AB.server(agentId, { env: { AGENT_BROWSER_PROFILE: profileOf(agentId), AGENT_BROWSER_EXECUTABLE_PATH: chrome()?.bin || '' } });
+}
+
+export function prompt() {
+  return `You also have your own web browser on the user's ${P.MAC ? 'Mac' : 'computer'}: a Chrome with a profile of its own, not the user's, so it starts signed out and keeps the sign-ins it gets. It works out of sight. ` +
+    'Use your browser tools (mcp__browser__agent_browser_*) for anything on the web that needs a real browser (logging in, clicking, forms, reading dynamic pages). ' + AB.HOWTO +
+    'When a site needs a human (signing in, a captcha, a 2FA code, a payment confirmation), call agent_browser_open on that page with headed true: the browser window then appears on the user\'s screen. Ask them with ask_user to do that step there and to say when it is done, then carry on, and open your next page with headed false so the window goes away again. Never ask for a password in the chat.';
+}
+
+// A deleted Bot: close its browser and remove its profile, sign-ins included.
+export const forget = agentId => AB.close(agentId, '', () => fs.rmSync(profileOf(agentId), { recursive: true, force: true }));

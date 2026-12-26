@@ -1,14 +1,6 @@
 (() => {
-  const { esc, ICONS, seg, button, row, fold, toggle, face } = Kit, { D, st, page, load, draw, go, problem, draft } = BrokSettings;
-  const later = '<p class="dim" style="margin-top:18px">Loading…</p>';
-  const field = (id, value, { hint = '', label, width = '', kind = 'text', area = 0, save = '', more = '' }) => area
-    ? `<textarea class="fld" id="${id}" rows="${area}" placeholder="${esc(hint)}" aria-label="${esc(label)}" data-in="keep"${save ? ` data-ch="${save}"` : ''}${more}>${draft(id, value)}</textarea>`
-    : `<input class="fld" id="${id}" type="${kind}"${width ? ` style="width:${width}"` : ''} placeholder="${esc(hint)}" aria-label="${esc(label)}" autocomplete="off" data-in="keep"${save ? ` data-ch="${save}"` : ''}${more} value="${draft(id, value)}">`;
-  const val = id => (st.drafts[id] ?? document.getElementById(id)?.value ?? '').trim();
-  const size = b => b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
+  const { esc, ICONS, seg, button, row, fold, toggle, face } = Kit, { D, st, page, load, draw, go, problem, later, field, val, size, confirmFirst } = BrokSettings;
   const when1 = ms => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  let sure = '';
-  const confirmFirst = id => { if (sure === id) { sure = ''; return true; } sure = id; draw(); setTimeout(() => { if (sure === id) { sure = ''; draw(); } }, 5000); return false; };
 
   page('general', {
     title: 'General', sub: 'You, the app and updates.', needs: ['upd'],
@@ -56,36 +48,6 @@
     },
   });
 
-  const FIRST_VOICES = 4, SAMPLE = "Hello, it's Brok. Your morning looks clear until ten, so I left the notes from yesterday on your desk.", FLUX = /^flux-/;
-  const STYLES = [['very casual', 'As I text'], ['casual', 'Casual'], ['formal', 'Formal']], STYLE_NOTE = { 'very casual': 'lowercase, flowing, few full stops', casual: 'Relaxed, with normal capitals', formal: 'Full sentences, for documents' };
-  let player = null;
-  function hush() { player?.stop(); player = null; st.playing = ''; draw(); }
-  async function hear(id) {
-    const again = st.playing === id; hush(); if (again) return;
-    const sound = BrokSpeaker.prepare(SAMPLE, { voice: id }), mine = player = BrokSpeaker.play(sound);
-    st.playing = id; draw(); await mine.ended;
-    if (player === mine) hush();
-    if (sound.failed) toast('That voice could not be played just now');
-  }
-  page('voice', {
-    title: 'Voice', sub: 'How Brok hears you, sounds, and writes what you say.', needs: ['status', 'prefs', 'voices'], enter: body => VoiceCheck.enter(body), after: body => VoiceCheck.after(body), leave: () => { hush(); VoiceCheck.leave(); },
-    html: () => {
-      const s = D.status, P = D.prefs; if (!s) return VoiceCheck.html();
-      const using = s.voice.voiceId || 'flux-cole-en', all = D.voices || [], list = st.allVoices ? all : [...all.filter(v => v.id === using), ...all.filter(v => v.id !== using)].slice(0, FIRST_VOICES), sp = st.speed ?? s.voice.speed ?? 1.1;
-      const voices = list.map(v => { const n = v.name.replace(/ \(.*\)$/, ''), on = st.playing === v.id; return row(n, [v.accent, FLUX.test(v.id) ? 'Starts speaking fastest' : ''].filter(Boolean).join(', '), `${on ? Kit.wave : ''}${v.id === using ? '<span class="b no" style="cursor:default">In use</span>' : button('useVoice', 'Use', { v: v.id })}`, { key: v.id, left: button('hear', `<span class="pic" style="background-image:url('/brok/voice-face?id=${encodeURIComponent(v.id)}')"></span><span class="badge">${on ? ICONS.pause : ICONS.play}</span>`, { v: v.id, cls: 'vface', label: `${on ? 'Stop' : 'Hear'} ${n}` }) }); }).join('');
-      const speak = s.voice.deepgram ? `${voices || problem('voices') || later}${all.length > FIRST_VOICES ? `<button type="button" class="lnk" data-do="moreVoices" style="margin-top:8px">${st.allVoices ? 'Show fewer' : `Show all ${all.length} voices`}</button>` : ''}${row('Speed', FLUX.test(using) ? '' : 'This voice has one speed', `<input type="range" min="0.8" max="1.4" step="0.1" value="${sp}" aria-label="Speed" data-in="speed" data-ch="speedDone" style="--v:${((sp - .8) / .6 * 100).toFixed(1)}%"${FLUX.test(using) ? '' : ' disabled'}><span class="num" style="width:36px;text-align:end">${Number(sp).toFixed(1)}×</span>`)}` : row('Brok has no voice yet', 'Add a Deepgram key and Brok can listen and speak', button('go', 'Add a key', { v: 'keys', cls: 'pri' }));
-      return `${VoiceCheck.html()}<div class="sec"><h3>Brok's voice</h3><div style="margin-top:4px">${speak}</div></div>
-        ${P ? `<div class="sec"><h3>Dictation</h3>${row('Writing style', STYLE_NOTE[P.styles.messages], seg('style', STYLES, P.styles.messages, 'Writing style'))}${row('In email', STYLE_NOTE[P.styles.email], seg('mailStyle', STYLES, P.styles.email, 'Writing style in email'))}${row('Clean up with AI', 'Removes filler words and fixes names', toggle('flag', P.polish, 'Clean up with AI', 'polish'))}${row('Sounds', 'Small cues when Brok listens or finishes', toggle('flag', P.sounds, 'Sounds', 'sounds'))}</div>` : ''}
-        <div class="sec"><h3>Who listens</h3>${row('Deepgram', s.voice.deepgram ? 'Live words as you speak. Your key is saved.' : 'Needs a key', '<button type="button" class="lnk" data-do="go" data-v="keys">Manage key</button>', { left: `<div class="logo"><img src="${BrokLogos.Deepgram}" width="18" height="18" alt=""></div>` })}</div>`;
-    },
-    does: {
-      ...VoiceCheck.does, hear, moreVoices: () => { st.allVoices = !st.allVoices; draw(); }, useVoice: async id => { D.status.voice.voiceId = id; draw(); await post('/brok/config', { deepgramVoice: id }); },
-      speed: v => { st.speed = +v; draw(); }, speedDone: v => post('/brok/config', { deepgramSpeed: +v }),
-      style: async v => { D.prefs = await api('prefs', { styles: { messages: v, other: v } }); draw(); }, mailStyle: async v => { D.prefs = await api('prefs', { styles: { email: v } }); draw(); },
-      flag: async v => { D.prefs = await api('prefs', { [v]: !D.prefs[v] }); draw(); },
-    },
-  });
-
   const POPULAR = [
     { n: 'GitHub', d: 'Issues, pull requests and code', t: '{"github":{"type":"http","url":"https://api.githubcopilot.com/mcp/","headers":{"Authorization":"Bearer <token>"}}}', h: 'github.com/settings/tokens' },
     { n: 'Bitwarden', d: 'Your password vault, unlocked', t: 'BW_SESSION= npx -y @bitwarden/mcp-server', h: 'bw unlock in a terminal' },
@@ -98,7 +60,7 @@
   const pl = { needs: null, name: '', from: '', key: null, plan: null, busy: '' };
   const plug = (op, body) => post('/brok/plugins/' + op, body || {});
   function serversHtml(P) {
-    return P.servers.map(s => `<div class="rw" data-k="s-${esc(s.name)}"><div class="logo">${esc(s.name[0].toUpperCase())}</div><div class="g"><b>${esc(s.name)}</b><small class="el">${esc(s.target)}</small></div><select class="fld" aria-label="Who can use ${esc(s.name)}" data-ch="srvBots" data-name="${esc(s.name)}"><option value="">Every Bot</option>${P.bots.map(b => `<option value="${b.id}"${s.bots.length === 1 && s.bots[0] === b.id ? ' selected' : ''}>Only ${esc(b.name)}</option>`).join('')}</select>${button('srvDrop', sure === 'srv' + s.name ? `Remove ${esc(s.name)}` : 'Remove', { v: s.name, cls: sure === 'srv' + s.name ? 'red' : 'no' })}${toggle('srvOn', s.enabled, `Use ${s.name}`, s.name)}</div>`).join('');
+    return P.servers.map(s => `<div class="rw" data-k="s-${esc(s.name)}"><div class="logo">${esc(s.name[0].toUpperCase())}</div><div class="g"><b>${esc(s.name)}</b><small class="el">${esc(s.target)}</small></div><select class="fld" aria-label="Who can use ${esc(s.name)}" data-ch="srvBots" data-name="${esc(s.name)}"><option value="">Every Bot</option>${P.bots.map(b => `<option value="${b.id}"${s.bots.length === 1 && s.bots[0] === b.id ? ' selected' : ''}>Only ${esc(b.name)}</option>`).join('')}</select>${button('srvDrop', st.sure === 'srv' + s.name ? `Remove ${esc(s.name)}` : 'Remove', { v: s.name, cls: st.sure === 'srv' + s.name ? 'red' : 'no' })}${toggle('srvOn', s.enabled, `Use ${s.name}`, s.name)}</div>`).join('');
   }
   page('plugins', {
     title: 'Apps', sub: 'What your Bots can work with. They ask you before they change anything.', needs: ['plugins', 'apps'], enter: () => BrokApps.enter(), after: body => BrokApps.after(body), leave: () => { pl.key = null; BrokApps.leave(); },
@@ -112,7 +74,7 @@
         ${serversHtml(P)}
         <div style="margin-top:18px">${POPULAR.slice(0, st.allPop ? 99 : 4).map(p => row(p.n, p.d, button('popular', 'Add', { v: p.n, label: `Add ${p.n}` }), { key: p.n })).join('')}<button type="button" class="lnk" data-do="morePop" style="margin-top:8px">${st.allPop ? 'Show fewer' : `Show ${POPULAR.length - 4} more`}</button></div>`)}</div>
         <div class="sec"><h3>Talk to your team from other apps</h3><p>Scripts, Shortcuts, Claude Desktop or Cursor can message your Bots. It all stays on this computer.</p>
-          ${row('Team key', k.team ? 'Reaches every Bot. Saved for the brok command and other assistants.' : 'Reaches every Bot. Create one to use the brok command.', `${k.team ? button('teamDrop', sure === 'team' ? 'Remove team key' : 'Remove', { cls: sure === 'team' ? 'red' : 'no' }) : ''}${button('teamKey', k.team ? 'Replace' : 'Create')}`)}
+          ${row('Team key', k.team ? 'Reaches every Bot. Saved for the brok command and other assistants.' : 'Reaches every Bot. Create one to use the brok command.', `${k.team ? button('teamDrop', st.sure === 'team' ? 'Remove team key' : 'Remove', { cls: st.sure === 'team' ? 'red' : 'no' }) : ''}${button('teamKey', k.team ? 'Replace' : 'Create')}`)}
           ${fold(!!pl.key, `<div class="stk" style="padding:10px 0"><span>${esc(pl.key?.who)} key. Copy it now, it is not shown again.</span><pre>${esc(pl.key?.key)}</pre><div>${button('copyKey', 'Copy key')}</div></div>`)}
           ${row('Keys for one Bot', 'Reaches only that Bot', button('foldOne', st.oneBot ? 'Close' : 'Show', { more: ` aria-expanded="${!!st.oneBot}"` }))}${fold(st.oneBot, P.bots.map(b => row(b.name, k.bots.includes(b.id) ? 'Has its own key' : 'No key of its own', `${k.bots.includes(b.id) ? button('botKeyDrop', 'Remove', { v: b.id, cls: 'no' }) : ''}${button('botKey', k.bots.includes(b.id) ? 'Replace' : 'Create', { v: b.id })}`, { key: b.id })).join(''))}
           ${row('How to use it', 'Commands to copy', button('foldHow', st.how ? 'Close' : 'Show', { more: ` aria-expanded="${!!st.how}"` }))}${fold(st.how, `<pre>${P.onPath ? '# the brok command is ready in your terminal' : `alias brok='"${esc(P.cli)}"'`}
@@ -159,17 +121,19 @@ curl -s http://127.0.0.1:${k.port}/bots/Brok/messages -H "Authorization: Bearer 
   let watch = 0;
   page('mac', {
     title: () => BrokSettings.navName('mac'), sub: 'What Brok may use here, and how hard it can work your computer.', needs: ['status', 'perms', 'prefs'], leave: () => clearInterval(watch),
-    enter: () => { clearInterval(watch); watch = setInterval(() => { if (!BrokSettings.at('mac')) return clearInterval(watch); if (document.hidden) return; load('perms'); if (D.status?.box.build === 'building') load('status'); }, 4000); },
+    enter: () => { clearInterval(watch); watch = setInterval(() => { if (!BrokSettings.at('mac')) return clearInterval(watch); if (document.hidden) return; load('perms'); if (D.status?.box.build === 'building' || D.status?.browser?.engine === 'downloading') load('status'); }, 4000); },
     html: () => {
       const s = D.status, p = D.perms; if (!s) return later;
       const m = s.machine, b = s.box, par = st.par ?? s.maxParallel, top = Math.max(12, m.cores), B = b.budget;
       const perms = p ? PERMS.map(([k, t, n]) => { const ok = GOOD.includes(p[k]), fresh = FRESH.includes(p[k]); return row(t, n, ok ? '<span class="okay"><i class="dot"></i>Allowed</span>' : button('allow', fresh ? 'Allow' : 'Open settings', { v: k, label: `${fresh ? 'Allow' : 'Open settings for'} ${t}` }), { key: k }); }).join('') : `<p class="dim" style="margin-top:10px">${D.permsErr ? esc(D.permsErr) : 'Checking…'}</p>`;
       const boxNote = !b.installed ? `Needs ${b.needs}, and none is installed` : !b.running ? `Needs ${b.runtime}, which is not running` : b.imageReady ? 'A small Linux desktop each, asleep when idle' : b.build === 'building' ? 'Setting up, a few minutes, only once' : 'Ready to set up, about 1 GB to download';
+      const w = s.browser || {}, webNote = !w.supported ? 'Not available on this kind of computer' : !w.chrome ? 'Needs Google Chrome, which is not installed' : !w.enabled ? `For Bots without a computer of their own. Uses ${w.chrome} out of sight, with its own sign-ins, not yours` : w.engine === 'downloading' ? 'Getting the part that drives the browser, about 20 MB, only once' : w.engine === 'failed' ? `${w.error}. Turn this off and on to try again` : w.engine !== 'ready' ? 'Getting ready' : b.enabled && b.imageReady ? `Ready. A Bot uses its own computer first, and ${w.chrome} when that is not running` : `Each Bot gets ${w.chrome} out of sight, with its own sign-ins, not yours`;
       return `<div class="sec"><h3>Permissions</h3><p>Each one is only used for the job next to it.</p>${perms}</div>
         <div class="sec"><h3>Work</h3>${row('Bots at the same time', par > m.suggestedParallel ? `More than ${m.suggestedParallel} may make this computer hot and slow` : `${m.chip}, ${m.cores} cores, ${m.memGB} GB of memory`, `<input type="range" min="1" max="${top}" value="${par}" aria-label="Bots at the same time" data-in="par" data-ch="parDone" style="--v:${((par - 1) / (top - 1) * 100).toFixed(1)}%"><span class="num" style="width:24px;text-align:end">${par}</span>`)}
           ${row('Put idle chats away', 'Chats not used for this long are archived. Pinned chats and main chats stay.', seg('idleChats', [['0', 'Never'], ['14', '2 weeks'], ['30', '1 month'], ['90', '3 months']], String(s.archiveIdleDays || 0), 'Put idle chats away'))}
           ${row('Give Bots their own computers', boxNote, `${b.enabled && b.running && !b.imageReady && b.build !== 'building' ? button('boxBuild', 'Set up') : ''}${toggle('boxes', b.enabled, 'Give Bots their own computers')}`)}
           ${b.enabled ? row('Computers awake at once', `${B.freeDisk} GB of disk is free. The one idle longest goes to sleep first.`, seg('boxMax', [['0', `Auto, ${B.auto}`], ...[1, 2, 3, 4, 5, 6].map(n => [String(n), String(n)])], String(B.picked ? B.max : 0), 'Computers awake at once')) : ''}
+          ${row('Give Bots a browser on this computer', webNote, w.supported && w.chrome ? toggle('hostBrowser', w.enabled, 'Give Bots a browser on this computer') : '')}
           ${row('Let Bots use my Chrome', 'For sites where you are signed in. They open their own tabs.', toggle('chrome', s.useChrome, 'Let Bots use my Chrome'))}</div>
         ${p ? `<div class="sec"><h3>When Brok uses your Mac</h3>${row('Speed', PACE_NOTE[s.mac.speed], seg('macSpeed', PACE, s.mac.speed, 'Speed'))}<label class="stk" style="padding:12px 0"><span style="font-weight:550">Your rules</span>${field('macrules', s.mac.rules, { area: 3, label: 'Your rules', hint: 'For example: use Apple Mail for email. Never touch my Downloads folder.', save: 'macRules', more: ' maxlength="2000"' })}</label>
           ${D.prefs ? row('Right click anywhere with ⌘', 'Rewrite, translate or ask about what you selected', toggle('flag', D.prefs.rightClick, 'Right click anywhere with ⌘', 'rightClick')) + row('Keep track of my day', 'Shows where your time goes in Your day. Stays on this Mac.', toggle('flag', D.prefs.dayTracking, 'Keep track of my day', 'dayTracking')) : ''}</div>` : ''}`;
@@ -177,6 +141,7 @@ curl -s http://127.0.0.1:${k.port}/bots/Brok/messages -H "Authorization: Bearer 
     does: {
       allow: async k => { await post('/brok/permissions/open', { kind: k }); setTimeout(() => load('perms'), 1500); }, par: v => { st.par = +v; draw(); }, parDone: v => config({ maxParallel: +v }), idleChats: v => config({ archiveIdleDays: +v }),
       boxes: async () => { const on = !D.status.box.enabled; D.status.box.enabled = on; draw(); await post('/brok/config', { boxes: on }); load('status'); }, boxMax: async v => { await post('/brok/bots/set', { boxMax: +v }); load('status'); }, boxBuild: async () => { await post('/brok/box-build', {}); load('status'); },
+      hostBrowser: async () => { const on = !D.status.browser.enabled; D.status.browser.enabled = on; draw(); await post('/brok/config', { hostBrowser: on }); load('status'); },
       chrome: () => config({ useChrome: !D.status.useChrome }), macSpeed: v => config({ macSpeed: v }), macRules: async v => { await config({ macRules: v }); toast('Rules saved'); },
     },
   });
@@ -189,8 +154,8 @@ curl -s http://127.0.0.1:${k.port}/bots/Brok/messages -H "Authorization: Bearer 
     html: () => {
       const auto = (D.backups?.backups || []).filter(b => b.auto), B = (n, t, busy, o = {}) => button(n, bk.busy === n ? busy : t, { ...o, off: !!bk.busy });
       return `<div class="sec"><h3>Every day</h3>${row('Automatic backup', auto[0] ? `Last one ${when1(auto[0].at)}, ${size(auto[0].bytes)}. Keeps the last 7 in the Brok folder.` : 'Keeps the last 7 in the Brok folder', B('backNow', 'Back up now', 'Backing up…'))}
-        ${row('Go back to an earlier day', 'Brok saves a safety copy first, then opens again', button('backList', bk.open ? 'Close' : 'Choose a backup', { off: !auto.length, more: ` aria-expanded="${bk.open}"` }))}${fold(bk.open, auto.map(b => row(when1(b.at), size(b.bytes), B('backTo', sure === b.name ? 'Go back to this day' : 'Restore', 'Restoring…', { v: b.name, cls: sure === b.name ? 'pri' : '' }), { key: b.name })).join(''))}</div>
-        <div class="sec"><h3>Move to another computer</h3><p>One file, locked with a password you choose. API keys and Claude sign ins are not in it, so add those again after.</p><div class="acts1">${field('bpass', '', { label: 'Password for the file', hint: 'Password, at least 8 characters', kind: 'password', width: '280px' })}${B('backOut', 'Export', 'Saving…', { cls: 'pri' })}${B('backIn', sure === 'file' ? 'Replace everything here' : 'Restore from a file', 'Restoring…', { cls: sure === 'file' ? 'red' : '' })}</div></div>
+        ${row('Go back to an earlier day', 'Brok saves a safety copy first, then opens again', button('backList', bk.open ? 'Close' : 'Choose a backup', { off: !auto.length, more: ` aria-expanded="${bk.open}"` }))}${fold(bk.open, auto.map(b => row(when1(b.at), size(b.bytes), B('backTo', st.sure === b.name ? 'Go back to this day' : 'Restore', 'Restoring…', { v: b.name, cls: st.sure === b.name ? 'pri' : '' }), { key: b.name })).join(''))}</div>
+        <div class="sec"><h3>Move to another computer</h3><p>One file, locked with a password you choose. API keys and Claude sign ins are not in it, so add those again after.</p><div class="acts1">${field('bpass', '', { label: 'Password for the file', hint: 'Password, at least 8 characters', kind: 'password', width: '280px' })}${B('backOut', 'Export', 'Saving…', { cls: 'pri' })}${B('backIn', st.sure === 'file' ? 'Replace everything here' : 'Restore from a file', 'Restoring…', { cls: st.sure === 'file' ? 'red' : '' })}</div></div>
         <div class="sec"><h3>Move in from ChatGPT or Claude</h3><p>Ask it this question, then paste the answer. Brok keeps each line as a memory.</p><pre>${ASK}</pre><div class="acts1">${button('copyAsk', 'Copy question')}</div><div style="margin-top:12px">${field('mem', '', { area: 4, label: 'The answer', hint: 'Paste the answer here' })}</div><div class="acts1">${B('memIn', 'Add to memories', 'Adding…')}</div></div>`;
     },
     does: {

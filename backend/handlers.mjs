@@ -64,7 +64,7 @@ H('UpdateAgent', req => {
   if (req.avatarChange?.case === 'clearAvatar') { a.avatarUrl = ''; a.avatarVersion = (a.avatarVersion ?? 1) + 1; }
   a.updatedAtMs = now(); save(); return { agent: agentOut(a) };
 });
-H('DeleteAgent', req => { if (db.agents[req.id]?.kind !== 2) import('./box.mjs').then(BX => BX.forgetBot(req.id)).catch(() => {}); delete db.agents[req.id]; TH.removeBot(req.id); if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
+H('DeleteAgent', req => { if (db.agents[req.id]?.kind !== 2) { import('./box.mjs').then(BX => BX.forgetBot(req.id)).catch(() => {}); import('./browsers.mjs').then(WB => WB.forget(req.id)).catch(() => {}); } delete db.agents[req.id]; TH.removeBot(req.id); if (db.settings.mainAgentId === req.id) delete db.settings.mainAgentId; save(); return {}; });
 H('ListDeletedAgentIds', () => ({}));
 H('CreateRoom', req => { const r = ROOMS.create(req, createAgent); T.emitRoster(r.id, 1, agentOut(r)); return { agent: agentOut(r) }; });
 H('SetRoomMembers', req => { const r = ROOMS.setMembers(req.agentId, req.memberAgentIds); if (r) T.emitRoster(r.id, 5, agentOut(r)); return r ? { agent: agentOut(r) } : {}; });

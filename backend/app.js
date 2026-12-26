@@ -213,7 +213,7 @@ function readAloud(id) {
   const h = window.BrokSpeaker.play(s);
   reading = { id, h };
   setReadButton(id, true);
-  h.ended.then(() => { if (reading?.h === h) { reading = null; setReadButton(id, false); if (s.failed) toast('Read aloud needs a Deepgram key in Settings, Brain'); } });
+  h.ended.then(() => { if (reading?.h === h) { reading = null; setReadButton(id, false); if (s.failed) toast('Read aloud needs a voice. Choose one in Settings, Voice'); } });
 }
 
 function renderRow(r) {
