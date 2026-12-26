@@ -77,7 +77,7 @@ async function brokRoute(req, res, p, body) {
     if (p === '/brok/day/icon') { const f = await (await import('./appicons.mjs')).icon(new URL(req.url, 'http://x').searchParams.get('k'));
       if (!f) { res.writeHead(404, { 'cache-control': 'max-age=600' }); return res.end(); }
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400' }); return res.end(fs.readFileSync(f)); }
-    if (p === '/brok/voice-face') { const f = await (await import('./voicefaces.mjs')).face(new URL(req.url, 'http://x').searchParams.get('id'));
+    if (p === '/brok/voice-face') { const q = new URL(req.url, 'http://x').searchParams, f = await (await import('./voicefaces.mjs')).face(q.get('id'), q.get('g'));
       if (!f) { res.writeHead(404, { 'cache-control': 'no-store' }); return res.end(); }
       res.writeHead(200, { 'content-type': f.type, 'cache-control': f.keep ? 'max-age=86400' : 'no-store' }); return res.end(f.body); }
     if (p === '/brok/usage-page') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(new URL('./usage.html', import.meta.url))); }
