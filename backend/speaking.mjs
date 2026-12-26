@@ -29,8 +29,9 @@ export const use = id => { R.use(id); return state(); };
 function named(id) { const e = get(id); if (!e) throw new Error('Brok does not know that way of speaking.'); return e; }
 function inUse() { const e = chosen(); if (!e) throw new NoVoice(); return e; }
 
-// An engine's voices, each with a face: Deepgram's photo of it, or one drawn for it (voicefaces.mjs).
-export const voices = async id => (await named(id).voices()).map(v => ({ ...v, pic: faceOf(v.id) }));
+// An engine's voices, each with a face: Deepgram's photo of it, or one drawn for it (voicefaces.mjs), a man's or a
+// woman's for a voice the engine says is one.
+export const voices = async id => (await named(id).voices()).map(v => ({ ...v, pic: faceOf(v.id, v.gender) }));
 export function setVoice(id, voice) { named(id).setVoice(String(voice || '')); return state(); }
 export function setSpeed(id, speed) {
   const e = named(id), x = Number(speed);

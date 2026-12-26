@@ -21,6 +21,16 @@ test('an id that cannot be a voice’s has no face', async () => {
   assert.equal(await F.face('x'.repeat(201)), null);
 });
 
-test('a face is asked for by the voice’s id', () => {
+test('a face is asked for by the voice’s id, and as a man’s or a woman’s when the voice is one', () => {
   assert.equal(F.url('Eddy (English (UK))'), '/brok/voice-face?id=Eddy%20(English%20(UK))');
+  assert.equal(F.url('Eddy', 'm'), '/brok/voice-face?id=Eddy&g=m');
+  assert.equal(F.url('Flo', 'f'), '/brok/voice-face?id=Flo&g=f');
+  assert.equal(F.url('Bells', 'constructor'), '/brok/voice-face?id=Bells');
+});
+
+test('a man’s face and a woman’s face are drawn apart, each the same every time', async () => {
+  const [m, f, none] = await Promise.all([F.drawn('Sam', 'm'), F.drawn('Sam', 'f'), F.drawn('Sam', '')]);
+  assert.notDeepEqual(m, f);
+  assert.deepEqual(await F.drawn('Sam', 'f'), f);
+  assert.deepEqual(await F.drawn('Sam', 'toString'), none, 'anything else is no gender');
 });
