@@ -38,7 +38,7 @@ import * as BM from './models.mjs';
 import * as CM from './claudemodels.mjs';
 import * as J from './jobs.mjs';
 import * as H from './harnesses.mjs';
-import { BROK_FILES, BROK_DIRS } from './offlimits.mjs';
+import { claudeDeny } from './offlimits.mjs';
 
 import { WORK } from './skills.mjs';
 const running = new Map();
@@ -348,10 +348,8 @@ function sayStandIn(agentId, tx, brain) {
   T.append(tx, { kind: 'notice', text: `The Claude plan has run out for now, so ${db.agents[agentId].name} is carrying on with ${brain.name} ${brain.where}.` });
 }
 
-const SECRET_DENY = () => {
-  const files = BROK_FILES.map(f => `/${path.join(P.DATA, f)}`).concat(BROK_DIRS.map(d => `/${path.join(P.DATA, d)}/**`), '~/.claude*/.credentials.json', ...AC.folders().map(d => `/${path.join(d, '.credentials.json')}`), '~/.ssh/id_*', '~/.aws/credentials', '~/Library/Keychains/**');
-  return [...files.flatMap(f => [`Read(${f})`, `Edit(${f})`]), ...['security find-generic-password', 'security find-internet-password', 'security dump-keychain', 'security export', 'secret-tool lookup', 'printenv'].map(c => `Bash(${c}:*)`)];
-};
+const SECRET_DENY = () => [...claudeDeny(AC.folders().map(d => path.join(d, '.credentials.json'))),
+  ...['security find-generic-password', 'security find-internet-password', 'security dump-keychain', 'security export', 'secret-tool lookup', 'printenv'].map(c => `Bash(${c}:*)`)];
 function afresh(asked, rows) {
   const did = rows.filter(r => r.body.status === 'completed').map(r => `- ${r.body.name}: ${String(r.body.summary || '').slice(0, 160)}`).slice(-40);
   if (!did.length) return asked;

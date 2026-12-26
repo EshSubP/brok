@@ -41,6 +41,8 @@ export function get(id) {
   return bot ? make(id, id, 'main', '', bot.createdAtMs || now()) : null;
 }
 export const botOf = id => get(id)?.bot ?? null;
+// A Bot's main chat, or null when the id is not a Bot's: get() also knows threads by their own ids.
+const mainOf = bot => db.agents[bot] ? get(bot) : null;
 const isMain = t => t.id === t.bot;
 const titleOf = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS);
 
@@ -49,12 +51,12 @@ const titleOf = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 
 export const outline = ({ id, bot, title, kind, createdAt, activeAt, archivedAt, pinned }) => ({ id, bot, title, kind, createdAt, activeAt, archivedAt, pinned });
 // Main chat first, then pinned, then the most recently used.
 export function list(bot) {
-  if (!get(bot)) return [];
+  if (!mainOf(bot)) return [];
   const rank = t => isMain(t) ? 2 : t.pinned ? 1 : 0;
   return C.all('SELECT * FROM threads WHERE bot = ?', bot).map(known).sort((a, b) => rank(b) - rank(a) || b.activeAt - a.activeAt);
 }
 export function create(bot, { title = '', kind = 'chat' } = {}) {
-  if (!get(bot) || db.agents[bot]?.kind === 2) return null;
+  if (!mainOf(bot) || db.agents[bot].kind === 2) return null;
   const t = make(rid('th_'), bot, kind, titleOf(title), now());
   changed(bot);
   return t;
@@ -86,7 +88,7 @@ export function remove(id) {
 // session belongs to the Bot that made it. Only a chat the user started moves, and not while its Bot is in it.
 export function move(id, bot) {
   const t = get(id), from = t?.bot;
-  if (t?.kind !== 'chat' || from === bot || !get(bot) || db.agents[bot].kind === 2 || at.get(from) === id) return null;
+  if (t?.kind !== 'chat' || from === bot || !mainOf(bot) || db.agents[bot].kind === 2 || at.get(from) === id) return null;
   forget(id);
   for (const k of SESSION) delete t[k];
   Object.assign(t, { bot, activeAt: now(), archivedAt: 0, pinned: false });

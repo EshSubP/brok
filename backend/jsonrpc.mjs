@@ -19,6 +19,8 @@ export function connect(child, { requests = {}, events = {} } = {}) {
     events[m.method]?.(m.params || {});
   }
   child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) onLine(line); } });
+  // A CLI that has quit can no longer be written to (EPIPE). Its close, which follows, fails whatever was waiting.
+  child.stdin.on('error', () => {});
   child.on('close', () => { for (const w of waiting.values()) w.rej(new Error(CLOSED)); waiting.clear(); });
   return {
     ask: (method, params) => new Promise((res, rej) => { const id = next++; waiting.set(id, { res, rej }); send({ id, method, params }); }),

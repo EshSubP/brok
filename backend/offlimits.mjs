@@ -14,3 +14,8 @@ const claudeLogins = () => { try { return fs.readdirSync(HOME).filter(n => /^\.c
 
 // Absolute paths, for a sandbox. A path that does not exist yet is kept, so the rule holds once it does.
 export const offLimits = (extra = []) => [...new Set([...[...BROK_FILES, ...BROK_DIRS].map(f => path.join(P.DATA, f)), ...claudeLogins(), ...OWN.map(f => path.join(HOME, f)), ...extra])];
+// The same list as Claude Code deny rules. '//' starts an absolute path, '/**' covers what is inside a folder, and the
+// pattern catches a Claude login made after the Bot started.
+export const claudeDeny = (extra = []) => [...offLimits(extra).flatMap(f => [`/${f}`, `/${f}/**`]), '~/.claude*/.credentials.json'].flatMap(f => [`Read(${f})`, `Edit(${f})`]);
+// Whether a path is one of them or inside one.
+export const isOffLimits = file => offLimits().some(f => file === f || file.startsWith(f + path.sep));
