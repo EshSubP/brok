@@ -63,3 +63,12 @@ test('closing rejects whatever is still waiting', async () => {
   f.child.emit('close');
   await assert.rejects(pending, new RegExp(CLOSED));
 });
+
+test('a CLI that has quit cannot be written to, and that fails the waiting asks instead of Brok', async () => {
+  const f = fake(), rpc = connect(f.child);
+  const a = rpc.ask('one');
+  f.child.stdin.destroy(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+  rpc.tell('more'); await tick();
+  f.child.emit('close');
+  await assert.rejects(a, new RegExp(CLOSED));
+});

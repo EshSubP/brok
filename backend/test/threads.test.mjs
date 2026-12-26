@@ -177,6 +177,15 @@ test('a thread does not move to its own Bot, to a room, to nobody, or while its 
   assert.equal(TH.botOf(t.id), b);
 });
 
+test('a thread is not a Bot: nothing moves into it, nothing is made in it, and it has no list of its own', () => {
+  const a = bot(), b = bot(), t = TH.create(a), u = TH.create(b);
+  assert.equal(TH.move(t.id, u.id), null);
+  assert.equal(TH.botOf(t.id), a);
+  assert.equal(TH.create(u.id), null);
+  assert.deepEqual(TH.list(u.id), []);
+  assert.deepEqual(TH.list(b).map(x => x.id), [b, u.id]);
+});
+
 test('idle threads are archived, but not pinned ones, main chats, or one a Bot is working in', () => {
   const a = bot(), day = 86_400_000, old = Date.now() - 40 * day;
   const [idle, pinned, busy, recent] = ['Idle', 'Pinned', 'Busy', 'Recent'].map(title => TH.create(a, { title }));
