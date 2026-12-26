@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-const L = await import('../localhear.mjs');
+const L = await import('../localhear.mjs'), H = await import('../hearhelper.mjs');
 
 // A helper process that answers each line it is sent with `reply(message)`, or stays silent when that gives nothing.
 function fake(reply) {
@@ -21,7 +21,7 @@ const MODEL = { id: 'whisper-base', engine: 'whisper', folder: '/models/whisper-
 
 test('a recording is heard by the model in use, in the language given, and each answer goes to its own asker', async () => {
   const { start, started } = fake(m => m.type === 'transcribe' ? { type: 'transcript', job: m.job, text: `heard ${m.file}` } : null);
-  const helper = L.createHelper({ start });
+  const helper = H.createHelper({ start });
   assert.equal(started.length, 0, 'nothing runs until there is something to hear');
   const [a, b] = await Promise.all([helper.hear('/a.pcm', MODEL, 'en'), helper.hear('/b.pcm', MODEL, '')]);
   assert.deepEqual([a, b], ['heard /a.pcm', 'heard /b.pcm']);
@@ -34,7 +34,7 @@ test('a recording is heard by the model in use, in the language given, and each 
 test('a model that fails, takes too long, or stops says so, and the next recording starts a new helper', async () => {
   let mode = 'fail';
   const { start, started } = fake((m, child) => { if (mode === 'fail') return { type: 'failed', job: m.job, reason: 'notLoaded' }; if (mode === 'die') setImmediate(() => child.emit('exit')); return mode === 'work' ? { type: 'transcript', job: m.job, text: 'fine' } : null; });
-  const helper = L.createHelper({ start, waitMs: 40 });
+  const helper = H.createHelper({ start, waitMs: 40 });
   await assert.rejects(helper.hear('/a.pcm', MODEL), /could not write that down/);
   mode = 'silent';
   await assert.rejects(helper.hear('/a.pcm', MODEL), /took too long/);
@@ -48,7 +48,7 @@ test('a model that fails, takes too long, or stops says so, and the next recordi
 
 test('the helper goes after a while with nothing to hear, and unload asks nothing of one that is not running', async () => {
   const { start, started } = fake(m => m.type === 'transcribe' ? { type: 'transcript', job: m.job, text: '' } : null);
-  const helper = L.createHelper({ start, idleMs: 30 });
+  const helper = H.createHelper({ start, idleMs: 30 });
   helper.unload();
   assert.equal(started.length, 0);
   assert.equal(await helper.hear('/a.pcm', MODEL), '');

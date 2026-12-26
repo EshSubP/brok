@@ -42,7 +42,9 @@ voice check ┘   one recorder, always WAV        ▼
 | `backend/hearing.mjs` | Who listens. Everything that needs words from sound goes through it. |
 | `backend/speaking.mjs` | Who speaks. Everything that needs sound from words goes through it. |
 | `backend/deepgram.mjs` | Deepgram, for both jobs. The only engine with live words. |
-| `backend/localhear.mjs` | A model on this Mac: starts and stops the helper, names the models for Settings. |
+| `backend/hearhelper.mjs` | The helper as the engines on this Mac share it: starts and stops it, asks which engines it runs. |
+| `backend/localhear.mjs` | A model on this Mac: names the models for Settings and runs the one in use through the helper. |
+| `backend/applehear.mjs` | Apple's recognizer (macOS 26 and later) through the helper. macOS keeps its language files. |
 | `backend/voicemodels.mjs` | The model list, downloads, and which model is in use. |
 | `backend/whispercpp.mjs` | whisper-cli from Homebrew, for people who set it up by hand. |
 | `backend/macvoices.mjs` | The Mac's own voices, through `say`. |
@@ -95,7 +97,7 @@ Recordings are made as WAV in the browser by `tape.js`. `pcm.mjs` reads WAV itse
 
 ## Listening on this Mac
 
-`brok-hear` is a small Swift program that runs WhisperKit and FluidAudio. It needs an Apple silicon Mac and macOS 14 or later.
+`brok-hear` is a small Swift program that runs WhisperKit and FluidAudio, and on macOS 26 and later Apple's own SpeechAnalyzer. It needs an Apple silicon Mac and macOS 14 or later. `brok-hear --engines` says which engines this Mac can run.
 
 - The backend starts it when there is something to hear and stops it after 10 minutes with nothing, which gives the model's memory back.
 - They talk in lines of JSON over the helper's input and output: `load`, `transcribe` and `unload` go in, `ready`, `transcript` and `failed` come out. The exact shapes are at the top of `native/hear/Sources/brok-hear/main.swift`.
@@ -169,6 +171,6 @@ Nothing in the routes, the browser or the Voice page should need to change. If i
 
 ## Tests
 
-`npm test` in `backend`. The voice tests are `engines`, `hearing`, `speaking`, `pcm`, `voicemodels`, `localhear`, `macvoices`, `speechserver`, `tape` and `settingsvoice` in `backend/test`. `swift test` in `native/hear` covers the helper's own parts.
+`npm test` in `backend`. The voice tests are `engines`, `hearing`, `speaking`, `pcm`, `voicemodels`, `hearhelper`, `localhear`, `macvoices`, `speechserver`, `tape` and `settingsvoice` in `backend/test`. `swift test` in `native/hear` covers the helper's own parts.
 
 What the tests do not cover, and was checked by hand in a run from source: a real model writing down a real recording, a Mac voice playing through the speaker, and the page in a browser. A real microphone in the packaged app, a real speech server, and models other than Whisper Base have not been tried.
