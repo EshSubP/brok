@@ -34,8 +34,13 @@ public protocol SpeechEngine: AnyObject, Sendable {
     func hear(_ samples: [Float], language: String?) async throws -> Heard
 }
 
-public enum SpeechEngineKind: String, Sendable {
+public enum SpeechEngineKind: String, Sendable, CaseIterable {
     case whisper, parakeet
+    /// Apple's own recognizer, built into macOS 26 and later. macOS keeps its language files, so it has no folder.
+    case apple
+
+    /// Whether the engine loads a model from a folder Brok keeps.
+    public var hasFolder: Bool { self != .apple }
 }
 
 /// Audio as Brok's backend hands it over: raw little-endian Float32, mono, 16 kHz.

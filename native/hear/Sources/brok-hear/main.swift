@@ -3,10 +3,12 @@ import HearCore
 import HearEngines
 
 // brok-hear: speech to text on this Mac. Brok's backend starts it and talks to it in lines of JSON (backend/localhear.mjs).
-//   in:  {"type":"load","engine":"whisper","folder":"/…"}
+//   brok-hear --engines: prints {"type":"engines","engines":["whisper","parakeet","apple"]}, the engines this Mac can
+//   run, and ends. Without it:
+//   in:  {"type":"load","engine":"whisper","folder":"/…"}   (an engine with no folder, such as apple, is sent none)
 //        {"type":"transcribe","job":1,"file":"/….pcm","engine":"whisper","folder":"/…","language":"en"}
 //        {"type":"unload"}
-//   out: {"type":"ready","supported":true}
+//   out: {"type":"ready","supported":true,"engines":["whisper","parakeet","apple"]}
 //        {"type":"transcript","job":1,"text":"…","ms":120}
 //        {"type":"failed","job":1,"reason":"…"}
 // One model is loaded at a time and stays loaded until another is asked for. Commands are done one after another.
@@ -20,9 +22,11 @@ struct Command: Decodable, Sendable {
     let folder: String?
     let language: String?
 
-    /// The model a command names: a known engine and an absolute folder.
+    /// The model a command names: a known engine and, for one that keeps its model in a folder, an absolute folder.
     var model: Model? {
-        guard let engine, let kind = SpeechEngineKind(rawValue: engine), let folder, folder.hasPrefix("/") else { return nil }
+        guard let engine, let kind = SpeechEngineKind(rawValue: engine) else { return nil }
+        guard kind.hasFolder else { return Model(kind: kind, folder: "") }
+        guard let folder, folder.hasPrefix("/") else { return nil }
         return Model(kind: kind, folder: folder)
     }
 }
@@ -46,7 +50,7 @@ actor Hearer {
         if let engine, loaded == model { return engine }
         engine = nil
         loaded = nil
-        let made = SpeechEngines.make(model.kind)
+        let made = try SpeechEngines.make(model.kind)
         try await made.load(folder: URL(fileURLWithPath: model.folder))
         engine = made
         loaded = model
@@ -85,6 +89,12 @@ actor Hearer {
     }
 }
 
+let engines = SpeechEngines.available.map(\.rawValue)
+if CommandLine.arguments.contains("--engines") {
+    send(["type": "engines", "engines": engines])
+    exit(0)
+}
+
 let (commands, feed) = AsyncStream.makeStream(of: Command.self)
 
 Thread.detachNewThread {
@@ -96,9 +106,9 @@ Thread.detachNewThread {
 
 Task.detached {
     let hearer = Hearer()
-    send(["type": "ready", "supported": SpeechEngines.supported])
+    send(["type": "ready", "supported": !engines.isEmpty, "engines": engines])
     for await command in commands {
-        guard SpeechEngines.supported else {
+        guard !engines.isEmpty else {
             if let job = command.job { send(["type": "failed", "job": job, "reason": "unsupported"]) }
             continue
         }

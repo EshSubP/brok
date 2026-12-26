@@ -10,10 +10,11 @@
 //     for an engine that runs models kept on this computer. act gives true once the model is in use.
 import { registry } from './engines.mjs';
 import { hears as deepgram } from './deepgram.mjs';
+import { hears as apple } from './applehear.mjs';
 import { hears as local } from './localhear.mjs';
 import { hears as whispercpp } from './whispercpp.mjs';
 
-const R = registry({ all: { deepgram, local, whispercpp }, setting: 'hearWith', job: 'listening', shows: e => ({ live: !!e.live, byHand: !!e.byHand, ...(e.models ? { models: e.models() } : {}) }) });
+const R = registry({ all: { deepgram, apple, local, whispercpp }, setting: 'hearWith', job: 'listening', shows: e => ({ live: !!e.live, byHand: !!e.byHand, ...(e.models ? { models: e.models() } : {}) }) });
 export const NOTHING = 'Brok hears you, but has nothing to write your words down with. Add a Deepgram key or install a model in Settings, Voice.';
 
 export const { get, chosen, state } = R;
