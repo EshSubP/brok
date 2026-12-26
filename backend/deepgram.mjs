@@ -156,7 +156,7 @@ export const hears = {
 export const speaks = {
   id: 'deepgram', name: 'Deepgram', logo: 'Deepgram', local: false, auto: true, keyed: true,
   gives: 'Starts speaking fastest', needs: 'Needs a key', ready: enabled,
-  voices: async () => (await check(key())).voices.map(v => ({ ...v, name: v.name.replace(/ \(.*\)$/, ''), pic: `/brok/voice-face?id=${encodeURIComponent(v.id)}` })), voice: saved, setVoice: id => C.set({ deepgramVoice: voiceOf(id) }),
+  voices: async () => (await check(key())).voices.map(v => ({ ...v, name: v.name.replace(/ \(.*\)$/, '') })), voice: saved, setVoice: id => C.set({ deepgramVoice: voiceOf(id) }),
   speeds: id => voiceOf(id).startsWith('flux-'), speed: speedNow, setSpeed: x => C.set({ deepgramSpeed: x }),
   speak, stream: speakStream, warm,
 };
