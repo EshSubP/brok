@@ -10,10 +10,17 @@ import * as C from './config.mjs';
 import * as P from './platform.mjs';
 import { SPEECH_RATE, unwav, tmp } from './pcm.mjs';
 
-const SAY = '/usr/bin/say';
+const SAY = '/usr/bin/say', OSASCRIPT = '/usr/bin/osascript';
 const WORDS_A_MINUTE = 175, LIST_MS = 5000, SAY_MS = 30_000, FRESH_MS = 10 * 60_000, HEADER_BYTES = 4096;
 // Sound effects more than voices: listed last.
 const NOVELTY = new Set(['Albert', 'Bad News', 'Bahh', 'Bells', 'Boing', 'Bubbles', 'Cellos', 'Good News', 'Jester', 'Organ', 'Superstar', 'Trinoids', 'Whisper', 'Wobble', 'Zarvox']);
+// Voices macOS calls neither male nor female that plainly are one, by name: its own gender for a voice comes first.
+const NAMED = { Eddy: 'm', Flo: 'f', Grandma: 'f', Grandpa: 'm', Jacques: 'm', Junior: 'm', Kathy: 'f', Ralph: 'm', Reed: 'm', Rocko: 'm', Sandy: 'f', Shelley: 'f' };
+// macOS's gender of each voice, as `name<tab>m|f|`, by the name `say -v ?` gives it.
+const GENDERS = `ObjC.import('AppKit'); const all = $.NSSpeechSynthesizer.availableVoices, out = [];
+for (let i = 0; i < all.count; i++) { const a = $.NSSpeechSynthesizer.attributesForVoice(all.objectAtIndex(i)), g = ObjC.unwrap(a.objectForKey('VoiceGender'));
+  out.push(a.objectForKey('VoiceName').js + '\\t' + (g === 'VoiceGenderMale' ? 'm' : g === 'VoiceGenderFemale' ? 'f' : '')); }
+out.join('\\n');`;
 const run = promisify(execFile);
 const here = () => Intl.DateTimeFormat().resolvedOptions().locale;
 const languages = new Intl.DisplayNames(['en-GB'], { type: 'language' });
@@ -37,6 +44,13 @@ export function parseVoiceList(stdout) {
   return voices.filter(v => times.get(v.id) === 1);
 }
 
+// macOS's answer to GENDERS, as a Map of voice id to 'm' or 'f'.
+export function parseGenders(stdout) {
+  return new Map(stdout.split('\n').map(line => line.split('\t')).filter(([id, g]) => id && /^[mf]$/.test(g)));
+}
+// A voice's gender, 'm' or 'f', or '' for a voice that has none, such as a sound effect.
+export const genderOf = (voice, told) => told.get(voice.id) || NAMED[voice.name.replace(/ \((Enhanced|Premium)\)$/, '')] || '';
+
 // Voices in the person's own language first, the better-made ones before the plain, sound effects last, then by name.
 export function ranked(voices, locale = here()) {
   const mine = locale.split('-')[0], near = v => v.locale === locale ? 0 : v.locale.split('-')[0] === mine ? 1 : 2;
@@ -46,8 +60,11 @@ export function ranked(voices, locale = here()) {
 let listed = { at: 0, voices: [] };
 async function voices() {
   if (Date.now() - listed.at < FRESH_MS) return listed.voices;
-  const { stdout } = await run(SAY, ['-v', '?'], { timeout: LIST_MS, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' }));
-  const found = ranked(parseVoiceList(stdout));
+  const [{ stdout }, told] = await Promise.all([
+    run(SAY, ['-v', '?'], { timeout: LIST_MS, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' })),
+    run(OSASCRIPT, ['-l', 'JavaScript', '-e', GENDERS], { timeout: LIST_MS, maxBuffer: 4 * 1024 * 1024 }).then(r => parseGenders(r.stdout), () => new Map()),
+  ]);
+  const found = ranked(parseVoiceList(stdout)).map(v => ({ ...v, gender: genderOf(v, told) }));
   if (found.length) listed = { at: Date.now(), voices: found };
   return found;
 }

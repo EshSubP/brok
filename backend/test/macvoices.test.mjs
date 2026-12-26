@@ -34,3 +34,15 @@ test('say is always given a voice, the speaker’s rate, and text that cannot be
   assert.deepEqual(M.sayArgs('/out.wav', '--output-file=/etc/x', 'Daniel', 1), ['-o', '/out.wav', '--data-format=LEI16@24000', '-v', 'Daniel', '--', '--output-file=/etc/x']);
   assert.deepEqual(M.sayArgs('/out.wav', 'hi', 'Daniel', 1.2).slice(5, 7), ['-r', '210']);
 });
+
+test('a voice is a man’s or a woman’s as macOS says, or by its name where macOS says neither, and a sound effect is neither', () => {
+  const told = M.parseGenders('Samantha\tf\nDaniel\tm\nEddy (English (UK))\t\nBells\t\nnot a line\n');
+  assert.deepEqual([...told], [['Samantha', 'f'], ['Daniel', 'm']]);
+  const of = (id, name = id) => M.genderOf({ id, name }, told);
+  assert.equal(of('Samantha'), 'f');
+  assert.equal(of('Daniel'), 'm');
+  assert.equal(of('Eddy (English (UK))', 'Eddy'), 'm');
+  assert.equal(of('Flo (English (US))', 'Flo'), 'f');
+  assert.equal(of('Shelley (Enhanced)'), 'f');
+  assert.equal(of('Bells'), '');
+});

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const H = await import('../hearing.mjs');
 
 test('every engine that hears has the same shape', () => {
-  for (const id of ['deepgram', 'local', 'whispercpp']) {
+  for (const id of ['deepgram', 'apple', 'local', 'whispercpp']) {
     const e = H.get(id);
     assert.equal(e.id, id);
     for (const word of ['name', 'gives', 'needs']) assert.equal(typeof e[word], 'string', `${id}.${word}`);
