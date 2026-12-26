@@ -10,7 +10,8 @@ import * as AC from './accounts.mjs';
 import * as KEYS from './keys.mjs';
 import * as OL from './ollama.mjs';
 import * as BX from './box.mjs';
-import * as DG from './deepgram.mjs';
+import * as H from './hearing.mjs';
+import * as S from './speaking.mjs';
 import * as EM from './email.mjs';
 import * as NOTES from './notes.mjs';
 import * as T from './transcript.mjs';
@@ -323,7 +324,7 @@ export async function state({ brain } = {}) {
   const using = brainReady(signed), notes = NOTES.out(), mail = (db.emailAccounts ?? []).map(a => a.address);
   const ready = {
     brain: using === 'local' ? `${C.get().apiModel} on ${HERE}` : using === 'key' ? 'Using your key' : using === 'claude' ? 'Using your Claude plan' : '',
-    docker: box.imageReady ? 'Every Bot has a computer' : '', voice: DG.enabled() ? 'Brok can hear and speak' : '',
+    docker: box.imageReady ? 'Every Bot has a computer' : '', voice: H.available() && S.ready() ? 'Brok can hear and speak' : '',
     mac: mac && ['microphone', 'accessibility', 'screen'].every(k => mac[k] === 'granted') ? 'All three are on' : '',
     notes: notes && !notes.missing ? `${notes.name}, ${notes.count ? `${notes.count} ${notes.count === 1 ? 'note' : 'notes'}` : 'empty for now'}` : db.settings.metAt ? 'Brok asks you in the chat' : '', email: mail.join(', '),
   };

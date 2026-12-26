@@ -1,0 +1,11 @@
+OpenMausBot
+Copyright 2026 Supamaus Software Private Limited and OpenMausBot contributors
+
+Brok uses parts of OpenMausBot (https://github.com/milind-soni/OpenMausBot) under the Apache License,
+Version 2.0, a copy of which is in this folder. Each file below says at its top what was changed.
+
+backend/voicemodels.mjs          from electron/voice-models.mjs
+backend/test/voicemodels.test.mjs from electron/voice-models.node-test.mjs
+backend/macvoices.mjs            from server/tts/system-voices.ts
+backend/speechserver.mjs         from server/tts/chatterbox.ts
+native/hear                      from native/pointer (PointerVoice, and the sound and wire parts of PointerCore)
