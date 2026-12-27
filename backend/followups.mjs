@@ -11,10 +11,8 @@ Each must move things forward in a different way (go deeper, take the next step,
 If the last message is a plain answer that needs nothing more, or a question only the user can answer with their own facts, return an empty list.
 Reply with JSON only: {"replies":["...","..."]}`;
 
-const textOf = b => b.kind === 'message' ? b.content : b.kind === 'send-message' && b.message?.type === 'text' ? b.message.content : '';
-
 function lastTurns(agentId) {
-  return T.tail(agentId, 6, r => textOf(r.body)).map(r => `${r.body.role === 'user' ? 'User' : 'Helper'}: ${String(textOf(r.body)).slice(0, 1500)}`).join('\n\n');
+  return T.tail(agentId, 6, r => T.words(r.body)).map(r => `${r.body.role === 'user' ? 'User' : 'Helper'}: ${T.words(r.body).slice(0, 1500)}`).join('\n\n');
 }
 
 function remember(rowId, replies) {
@@ -26,7 +24,7 @@ function remember(rowId, replies) {
 export async function forRow(agentId, rowId) {
   if (cache.has(rowId)) return cache.get(rowId);
   if (busy.has(rowId)) return busy.get(rowId);
-  const last = T.latest(agentId, r => textOf(r.body));
+  const last = T.latest(agentId, r => T.words(r.body));
   if (!last || last.entryId !== rowId || last.body.role === 'user' || last.body.isStreaming) return [];
   const job = haiku(SYSTEM, lastTurns(agentId)).then(out => {
     const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
