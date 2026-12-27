@@ -157,6 +157,7 @@ H('StartFreshConversation', req => {
 
 // ---- routines (automations) ------------------------------------------------------------------------
 import * as R from './routines.mjs';
+import * as W from './watch.mjs';
 import * as MCP from './mcp.mjs';
 import * as MAC from './mac.mjs';
 MAC.onUnheard((text) => E.sendUserMessage(db.settings.mainAgentId, text));
@@ -171,6 +172,7 @@ H('RunAgentAutomationNow', req => { R.runNow(req.automationId); return {}; });
 H('RerunAgentAutomationFromCard', req => { R.runNow(req.automationId); return {}; });
 
 R.startScheduler(E.runFresh, E.noteRoutine);
+W.begin(E.runFresh, E.noteRoutine);
 GW.start(E, ROOMS);
 TEAMS.wire(f => { const a = createAgent(f); T.emitRoster(a.id, 1, agentOut(a)); return a; }, f => { const r = ROOMS.create(f, createAgent); T.emitRoster(r.id, 1, agentOut(r)); return r; });
 ROOMS.wire(E.runFresh);

@@ -233,6 +233,7 @@ function renderRow(r) {
       return `<div class="row"><div class="chipcard" title="${esc(ap.command || ap.summary || '')}"><span class="ic">${ICON.shield}</span><b>Auto-review</b><span class="d">${esc(st)} · ${esc(ap.cardDescription || ap.summary || '')}</span></div></div>`;
     }
     if (m.type === 'app-ask') return BrokApps.askHtml(r);
+    if (m.type === 'watch-ask') return BrokWatch.askHtml(r);
     const shown = BrokShown.html(r, (byId(m.by) || a)?.name || 'a Bot'); if (shown) return shown;
     const c = card(r); if (c) return `<div class="row" data-row="${esc(r.id)}">${c}</div>`;
     const who = b.author ? `<div class="who">${byId(b.author.id) ? face(byId(b.author.id), 's24') : ''}${esc(b.author.name)}</div>` : '';
@@ -584,7 +585,7 @@ function threadRows(a) {
   const all = showAll.has(a.id), { rows: shown, more, total } = ChatList.shown(a, { open: a.id === cur ? curThread : null, all });
   const row = t => {
     const dot = liveIn(a, t.id) ? 'work' : unseen.has(t.id) ? 'new' : '';
-    return `<div class="item thread${a.id === cur && t.id === curThread && view === 'chat' ? ' on' : ''}${t.archivedAt ? ' arch' : ''}" data-k="${t.id}" data-agent="${a.id}" data-thread="${t.id}">${t.pinned ? `<span class="pin">${ICON.pin}</span>` : ''}${t.kind === 'routine' ? `<span class="pin" title="A routine's runs">${ICON.clock}</span>` : ''}<div class="nm">${esc(threadName(t))}</div>${dot ? `<span class="tdot" data-dot="${dot}"></span>` : ''}</div>`;
+    return `<div class="item thread${a.id === cur && t.id === curThread && view === 'chat' ? ' on' : ''}${t.archivedAt ? ' arch' : ''}" data-k="${t.id}" data-agent="${a.id}" data-thread="${t.id}">${t.pinned ? `<span class="pin">${ICON.pin}</span>` : ''}${t.kind === 'routine' ? `<span class="pin" title="A routine or a watch">${ICON.clock}</span>` : ''}<div class="nm">${esc(threadName(t))}</div>${dot ? `<span class="tdot" data-dot="${dot}"></span>` : ''}</div>`;
   };
   return shown.map(row).join('') + (more ? `<div class="item thread more" data-k="more:${a.id}" data-act="all-chats" data-bot="${a.id}">${all ? 'Show fewer' : `Show all ${total}`}</div>` : '');
 }
@@ -735,7 +736,7 @@ function connect() {
   });
   es.addEventListener('roster', () => refresh());
   es.addEventListener('meeting', e => BrokMeet.news(JSON.parse(e.data)));
-  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if (families.includes('apps')) BrokApps.news(); if (families.includes('threads')) refresh(); if (families.some(f => /task|automation/i.test(f))) { BrokTasks.news(); if (view === 'routines') openPage(view); } });
+  es.addEventListener('state', e => { const { families } = JSON.parse(e.data); if (families.includes('apps')) BrokApps.news(); if (families.includes('watches')) BrokWatch.news(); if (families.includes('threads')) refresh(); if (families.some(f => /task|automation/i.test(f))) { BrokTasks.news(); if (view === 'routines') openPage(view); } });
   es.addEventListener('ping', e => { const d = JSON.parse(e.data); if (S.needs !== d.needs) BrokTasks.news(); S.needs = d.needs; S.unread = d.unread; renderList(); });
   es.addEventListener('hello', () => { if (connect.seen) { refresh(); if (view === 'chat' && cur) openAgent(cur, curThread); } connect.seen = true; });
 }
@@ -941,7 +942,7 @@ const IDEAS = [
   [9.5, '9:30', 'on weekdays', 'Bring me the news in my field', 'Every weekday at 9:30, look for news in my field and tell me the three things that matter, with links. Ask me first what my field is.'],
   [13, 'Any time', 'when an email arrives', 'Draft a reply for me', 'When an email arrives that needs an answer, draft a reply for me to check. Never send it yourself.'],
   [16, '16:00', 'every Friday', 'Look back at my week', 'Every Friday at 16:00, sum up my week: what got done, what is still open, and what to start with on Monday.'],
-  [18, '18:00', 'every day', 'Watch a page for changes', 'Every day at 18:00, check a web page for me and tell me only when something changed. Ask me first which page.'],
+  [18, 'Any time', 'when it changes', 'Watch a page for changes', 'Watch a web page for me and tell me when it changes. Ask me first which page.'],
 ];
 const dayAt = h => ((h - 6) / 15 * 100).toFixed(2) + '%';
 function dayIdeas() {
@@ -978,7 +979,8 @@ async function openPage(k, opts = {}) {
   if (k === 'routines') {
     const list = opts.agentId ? j.routines.filter(r => r.agentId === opts.agentId) : j.routines;
     p.innerHTML = `<div class="col"><div class="ph">Routines</div><div class="psub">Jobs your Bots run by themselves: on a schedule, every morning, when an email arrives, or when a web link is called. ${list.length ? 'Ask a Bot to set one up.' : 'Pick one to start with, and change it as you like.'}</div>
-      ${list.length ? groups(list, r => `<div class="line"><div class="nm"><b>${esc(r.name)}</b><small>${esc(r.triggerDescription || '')}${r.lastRun ? ` · last run ${when(r.lastRun.finishedAt || r.lastRun.startedAt)}${r.lastRun.status === 'failed' ? ', failed' : ''}` : ''}</small></div><button class="btn" data-routine-run="${esc(r.automationId)}">Run now</button><button class="toggle${r.enabled ? ' on' : ''}" data-routine="${esc(r.automationId)}" data-on="${r.enabled ? 1 : 0}" title="${r.enabled ? 'On' : 'Off'}"></button></div>`) : dayIdeas()}</div>`;
+      ${BrokWatch.box(opts.agentId)}${list.length ? groups(list, r => `<div class="line"><div class="nm"><b>${esc(r.name)}</b><small>${esc(r.triggerDescription || '')}${r.lastRun ? ` · last run ${when(r.lastRun.finishedAt || r.lastRun.startedAt)}${r.lastRun.status === 'failed' ? ', failed' : ''}` : ''}</small></div><button class="btn" data-routine-run="${esc(r.automationId)}">Run now</button><button class="toggle${r.enabled ? ' on' : ''}" data-routine="${esc(r.automationId)}" data-on="${r.enabled ? 1 : 0}" title="${r.enabled ? 'On' : 'Off'}"></button></div>`) : dayIdeas()}</div>`;
+    BrokWatch.news();
     if (!list.length) wireIdeas(p, opts.agentId || S.main);
   }
   if (moved) enter(p);
