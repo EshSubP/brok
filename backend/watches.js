@@ -12,7 +12,7 @@
     const { cond } = d, busy = d.status === 'busy', id = esc(d.id), typed = cond.value !== undefined;
     const sees = d.kind === 'email' ? 'Only unread email counts.' : d.count !== null ? `${d.count} on the list now.` : d.part ? `It says “${esc(d.text)}” now.` : '';
     return `<h4>${esc(d.name)}</h4><p class="soft">${esc(bot)} would like to watch this for you. ${esc(d.where)}${sees ? `. ${sees}` : ''}</p>
-      ${d.missed ? `<p class="soft">“${esc(d.missed)}” is not on the page as Brok reads it, so the whole page is watched unless you choose a part.</p>` : ''}
+      ${d.missed ? `<p class="soft">“${esc(d.missed)}” is not on the page as Brok reads it, so the whole page is watched unless you choose a part.${d.why ? ` ${esc(d.why)}` : ''}</p>` : ''}
       <div class="opts">
         ${d.parts.length ? group('Watch', d.parts.map(p => pick('part', p.path === d.part, p.text, p.path)).join('') + pick('part', !d.part, 'All of the page', '')) : ''}
         ${group('Tell me when', d.conds.map(c => pick('is', c.is === cond.is, c.say, `${c.is}|${c.value ?? ''}`)).join(''))}

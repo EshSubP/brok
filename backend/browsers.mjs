@@ -34,5 +34,7 @@ export function forBot(agentId, box, { host = HB, engine = AB } = {}) {
   if (box?.cdp) return inBox(agentId, box, engine);
   return host.ready() ? { mcp: host.mcp(agentId), prompt: host.prompt() } : null;
 }
+// Whether the browser on this computer is the one a Bot drives itself, so that it can sign in there.
+export const drivesHost = async agentId => db.settings.mainAgentId !== agentId && !(await BX.available());
 // A deleted Bot's browser on this computer. The one in its own computer goes with that computer.
 export const forget = agentId => HB.forget(agentId);

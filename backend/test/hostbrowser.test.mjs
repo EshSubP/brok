@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 const HB = await import('../hostbrowser.mjs');
 const C = await import('../config.mjs');
 
@@ -61,6 +62,27 @@ test('the Bot is told how to hand a sign in to the user, and never to ask for a 
   assert.match(said, /ask_user/);
   assert.match(said, /Never ask for a password/);
   assert.match(said, /not the user's/);
+});
+
+test('only the Chrome that has the Bot\'s profile open is ended, never what a stale lock names', () => {
+  const dir = HB.mcp('bot-quit').env.AGENT_BROWSER_PROFILE, lock = path.join(dir, 'SingletonLock');
+  const ended = command => { const pids = []; HB.quit('bot-quit', { command: pid => { assert.equal(pid, 4321); return command; }, end: pid => pids.push(pid) }); return pids; };
+  assert.deepEqual(ended('never asked'), [], 'no lock');
+  fs.symlinkSync('My-Mac.local-4321', lock);
+  assert.deepEqual(ended(`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new --user-data-dir=${dir} --lang=en\n`), [4321]);
+  assert.deepEqual(ended(`/usr/bin/google-chrome --user-data-dir=${dir}\n`), [4321]);
+  for (const other of ['/usr/bin/vim notes.txt', '', `/usr/bin/vim ${dir}/notes`, `/usr/bin/google-chrome --user-data-dir=${dir}2 --lang=en`, '/usr/bin/google-chrome --user-data-dir=/home/me/.config/google-chrome']) assert.deepEqual(ended(other), [], other);
+  HB.quit('bot-quit', { command: () => { throw new Error('no such process'); }, end: () => assert.fail('it could not be confirmed') });
+  assert.ok(fs.lstatSync(lock), 'nothing is removed');
+});
+
+test('a real process that is not that Chrome survives a stale lock', async t => {
+  const dir = HB.mcp('bot-stale').env.AGENT_BROWSER_PROFILE, start = (...args) => { const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', ...args], { stdio: 'ignore' }); t.after(() => p.kill()); return p; };
+  const lock = p => { fs.rmSync(path.join(dir, 'SingletonLock'), { force: true }); fs.symlinkSync(`host-${p.pid}`, path.join(dir, 'SingletonLock')); };
+  const other = start('something'), mine = start(`--user-data-dir=${dir}`), gone = new Promise(r => mine.once('exit', r));
+  await Promise.all([other, mine].map(p => new Promise(r => p.once('spawn', r))));
+  lock(other); HB.quit('bot-stale'); lock(mine); HB.quit('bot-stale'); await gone;
+  assert.deepEqual([other.exitCode, other.signalCode, mine.signalCode], [null, null, 'SIGTERM']);
 });
 
 test('a deleted Bot loses its profile, sign ins included', async () => {

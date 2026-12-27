@@ -85,5 +85,17 @@ export function close(agentId, where, done) {
   try { execFile(BIN, ['close', '--config', CONFIG], { timeout: 20_000, env: { ...process.env, ...env } }, () => done()); } catch { done(); }
 }
 
+// Give the engine one command for a Bot's browser, as Brok itself, with no Bot and no gate. Resolves what the engine
+// answered, { success, data, error }, and never rejects.
+export function run(agentId, { where = '', env = {} }, command) {
+  const own = server(agentId, { where, env }).env;
+  return new Promise(done => {
+    try { execFile(BIN, ['--json', '--config', CONFIG, ...command], { maxBuffer: 64e6, env: { ...process.env, ...own } }, (e, out) => { try { done(JSON.parse(out)); } catch { done({ success: false, error: e?.message || 'No answer' }); } }); }
+    catch (e) { done({ success: false, error: e.message }); }
+  });
+}
+// Whether a Bot's session is open. When the engine cannot say, it counts as open.
+export const isOpen = async (agentId, where = '') => (await run(agentId, { where }, ['session', 'list'])).data?.sessions?.includes(sessionOf(agentId, where)) ?? true;
+
 // What a Bot is told about the tools, whichever browser they drive.
 export const HOWTO = 'agent_browser_open opens a page. agent_browser_snapshot lists what can be used on it, each with a ref such as @e12 that the other tools take; take a new one after the page changes. agent_browser_read gives the page as text, which is the way to read an article. ';

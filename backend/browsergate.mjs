@@ -7,6 +7,7 @@
 //   names more of them, for a browser where they mean nothing
 //   drops structuredContent from results. Claude Code gives the model that copy in place of the text, and it is
 //   about twice the size of the same page as text
+//   keeps a call waiting while Brok itself has the Bot's browser open, which the file BROWSERGATE_HOLD says
 //   cuts a result longer than BROWSERGATE_MAX_CHARS, and says so, so one huge page cannot fill the Bot's memory.
 // It imports nothing of Brok's, so starting it reads no settings and opens no data.
 import fs from 'node:fs';
@@ -51,6 +52,11 @@ export function capped(result, max) {
   return { ...result, content };
 }
 
+// A look at a page is over well within this, so an older file was left behind by a Brok that stopped halfway.
+const HOLD_MS = 90_000;
+const held = file => { try { return Date.now() - fs.statSync(file).mtimeMs < HOLD_MS; } catch { return false; } };
+export async function released(file) { while (file && held(file)) await new Promise(r => setTimeout(r, 100)); }
+
 const parse = line => { try { const m = JSON.parse(line); return m && typeof m === 'object' ? m : null; } catch { return null; } };
 
 // One gate per connection. Each side's lines go in, and what comes out is either the line to pass on or, from the
@@ -65,7 +71,7 @@ export function makeGate({ maxChars = 0, locked = [] } = {}) {
         return { answer: JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: `${m.params.name} is not one of your browser tools.` }] } }) };
       asked.set(m.id, m.method);
       if (m.method !== 'tools/call') return { forward: line };
-      return { forward: JSON.stringify({ ...m, params: { ...m.params, arguments: cleanArgs(m.params?.arguments, lock) } }) };
+      return { drives: true, forward: JSON.stringify({ ...m, params: { ...m.params, arguments: cleanArgs(m.params?.arguments, lock) } }) };
     },
     fromEngine(line) {
       const m = parse(line);
@@ -85,6 +91,8 @@ if (process.argv[1] && real(process.argv[1]) === fileURLToPath(import.meta.url))
   const out = line => process.stdout.write(line + '\n');
   engine.on('error', () => process.exit(1)).on('exit', code => process.exit(code ?? 0));
   engine.stdin.on('error', () => {});
-  readline.createInterface({ input: process.stdin }).on('line', line => { const r = gate.fromBot(line); if (r.answer) out(r.answer); else engine.stdin.write(r.forward + '\n'); }).on('close', () => engine.kill());
+  let before = Promise.resolve();
+  const pass = async line => { const r = gate.fromBot(line); if (r.answer) return out(r.answer); if (r.drives) await released(process.env.BROWSERGATE_HOLD); engine.stdin.write(r.forward + '\n'); };
+  readline.createInterface({ input: process.stdin }).on('line', line => { before = before.then(() => pass(line)); }).on('close', () => engine.kill());
   readline.createInterface({ input: engine.stdout }).on('line', line => out(gate.fromEngine(line)));
 }

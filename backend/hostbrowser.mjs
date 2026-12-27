@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import * as C from './config.mjs';
 import * as P from './platform.mjs';
 import * as AB from './agentbrowser.mjs';
@@ -33,10 +34,36 @@ export const status = () => ({ enabled: enabled(), ...AB.state(), chrome: chrome
 // Whether a Bot can be given this browser now.
 export const ready = (engine = AB) => enabled() && !!chrome() && engine.want();
 
-// The Bot's `browser` MCP server.
-export function mcp(agentId) {
+// Why a Bot cannot be given it now, for the user, or '' when it can.
+export function missing(engine = AB) {
+  if (ready(engine)) return '';
+  if (!AB.asset()) return 'The Bots’ browser is not available on this kind of computer.';
+  if (!chrome()) return 'With Google Chrome installed, and “Give Bots a browser on this computer” turned on in Settings, Brok can look at pages like this.';
+  if (!enabled()) return 'Turn on “Give Bots a browser on this computer” in Settings, and Brok can look at pages like this.';
+  return AB.state().engine === 'failed' ? 'The Bots’ browser could not be downloaded. Settings says why.' : 'The Bots’ browser is still being downloaded, so try again in a few minutes.';
+}
+
+// How the engine starts a Bot's Chrome.
+export function launch(agentId) {
   fs.mkdirSync(profileOf(agentId), { recursive: true });
-  return AB.server(agentId, { env: { AGENT_BROWSER_PROFILE: profileOf(agentId), AGENT_BROWSER_EXECUTABLE_PATH: chrome()?.bin || '' } });
+  return { AGENT_BROWSER_PROFILE: profileOf(agentId), AGENT_BROWSER_EXECUTABLE_PATH: chrome()?.bin || '' };
+}
+// The session in which Brok itself uses a Bot's Chrome, apart from the Bot's own (browserlook.mjs).
+export const LOOK = 'look';
+// A profile can be open in one Chrome only. While this file is fresh, Brok itself has it open, and the gate keeps the
+// Bot's calls waiting.
+export const holdOf = agentId => profileOf(agentId) + '.hold';
+// The Bot's `browser` MCP server.
+export const mcp = agentId => AB.server(agentId, { env: { ...launch(agentId), BROWSERGATE_HOLD: holdOf(agentId) } });
+// End the Chrome that has a Bot's profile open. Chrome keeps its own process id in the name its lock points to. A lock
+// left by a crash may name a program that has nothing to do with it, so only a process started on this profile is ended.
+const commandOf = pid => execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+export function quit(agentId, { command = commandOf, end = pid => process.kill(pid) } = {}) {
+  const profile = profileOf(agentId);
+  try {
+    const pid = Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(profile, 'SingletonLock')))[1]);
+    if (pid > 1 && `${command(pid).trim()} `.includes(` --user-data-dir=${profile} `)) end(pid);
+  } catch {}
 }
 
 export function prompt() {
@@ -46,4 +73,4 @@ export function prompt() {
 }
 
 // A deleted Bot: close its browser and remove its profile, sign-ins included.
-export const forget = agentId => AB.close(agentId, '', () => fs.rmSync(profileOf(agentId), { recursive: true, force: true }));
+export const forget = agentId => AB.close(agentId, LOOK, () => AB.close(agentId, '', () => fs.rmSync(profileOf(agentId), { recursive: true, force: true })));

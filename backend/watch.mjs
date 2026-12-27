@@ -10,6 +10,7 @@ import * as T from './transcript.mjs';
 import * as TH from './threads.mjs';
 import * as R from './webread.mjs';
 import * as PAGE from './watchpage.mjs';
+import * as BROWSER from './browserlook.mjs';
 import * as C from './changed.mjs';
 import * as AT from './attention.mjs';
 import * as IN from './inbox.mjs';
@@ -22,8 +23,8 @@ import { outside } from './outside.mjs';
 
 const MAX = 60, LEAST = 5, SLOWEST = 7 * 24 * 60, USUAL = { page: 30, email: 5 }, AT_ONCE = 3, PER_HOUR = 6;
 const TOLD_FAILS = 3, OFFLINE_FAIL = 6 * 60, SLOWEST_RETRY = 6 * 60, DRAFTS = 40, EVENTS = 20, THEN = 1200, LINK = 2000;
-// How a page is downloaded, where email comes from and how long things take, in ms. Tests set their own with configure.
-const how = { fetch: R.get, mail: EM, minute: 60_000, tick: 10_000, settle: 4000, again: 12_000 };
+// How a page is read, where email comes from and how long things take, in ms. Tests set their own with configure.
+const how = { fetch: R.get, browser: BROWSER.reader(), mail: EM, minute: 60_000, tick: 10_000, settle: 4000, again: 12_000 };
 export const configure = more => Object.assign(how, more);
 
 const all = () => (db.watches ??= {}), drafts = () => (db.watchDrafts ??= {});
@@ -48,7 +49,7 @@ const about = w => `${w.name} (${where(w)}${w.url ? `, ${w.url}` : ''})`;
 const full = () => { if (Object.keys(all()).length >= MAX) throw new Error(`Your Bots already watch ${MAX} things. Stop one first.`); };
 export function draftOut(d) {
   const conds = d.conds.some(c => c.is === d.cond.is) ? d.conds.map(c => c.is === d.cond.is ? d.cond : c) : [d.cond, ...d.conds];
-  return { id: d.id, status: d.status, kind: d.kind, agentId: d.agentId, name: d.name, url: d.url || '', where: where(d), part: d.part, parts: (d.parts || []).map(p => ({ path: p.path, text: short(p.text, 120) })), text: short(d.text, 160), count: d.count ?? null, missed: d.missed || '',
+  return { id: d.id, status: d.status, kind: d.kind, agentId: d.agentId, name: d.name, url: d.url || '', where: where(d), part: d.part, parts: (d.parts || []).map(p => ({ path: p.path, text: short(p.text, 120) })), text: short(d.text, 160), count: d.count ?? null, missed: d.missed || '', why: d.missed ? d.why || '' : '',
     cond: d.cond, conds: conds.map(c => ({ ...c, say: sayOf(d, c) })), every: d.every, often: [...new Set([LEAST, 30, 1440, d.every])].sort((a, b) => a - b).map(m => ({ every: m, say: sayEvery(m) })), then: d.then, fault: d.fault || '', already: !!d.already };
 }
 function show(d) { const row = T.entry(d.row); if (row) T.update(row.chat, row, { message: { type: 'watch-ask', draft: draftOut(d) } }); }
@@ -66,7 +67,7 @@ export async function draft(agentId, x) {
   if (kind === 'page') {
     const u = R.clean(x.link); if (u.href.length > LINK) throw new R.Fault('link', 'That link is too long to watch.');
     d.url = u.href; d.host = u.hostname.replace(/^www\./, '');
-    Object.assign(d, await PAGE.firstLook(d.url, x.part, how.fetch));
+    Object.assign(d, await PAGE.firstLook(d, x.part, how));
   } else {
     d.from = words(x.from); d.words = words(x.words);
     if (!d.from && !d.words) throw new Error('Give a link, or from or words for email.');
@@ -106,8 +107,8 @@ export async function start(id) {
   const d = openDraft(id); full();
   d.status = 'busy'; d.fault = ''; show(d);
   try {
-    const { agentId, name, kind, url, host, from, words, part, sig, cond, every, then } = d;
-    const w = { id: rid('w_'), createdAt: now(), on: true, events: [], agentId, name, kind, url, host, from, words, part, sig, number: /\d/.test(d.text), cond, every, then };
+    const { agentId, name, kind, url, host, from, words, part, sig, reader, cond, every, then } = d;
+    const w = { id: rid('w_'), createdAt: now(), on: true, events: [], agentId, name, kind, url, host, from, words, part, sig, reader, number: /\d/.test(d.text), cond, every, then };
     w.seen = { at: now(), text: '', keys: [] };
     if (kind === 'page') await firstSeen(w); else await take(w);
     full(); if (!db.agents[agentId]) throw new Error('No such Bot');
@@ -117,8 +118,8 @@ export async function start(id) {
     return out(w);
   } catch (e) { d.status = 'ask'; d.fault = e.message; save(); show(d); throw e; }
 }
-async function firstSeen(w) {
-  const a = await take(w);
+async function firstSeen(w, a) {
+  a ??= await take(w); w.reader = a.reader;
   w.seen = { at: now(), text: a.text, keys: a.items?.map(i => i.key) };
   // A page looked at as a whole may differ on every visit: what already differs a moment later is left out from now on.
   if (!w.part && !a.items) { await wait(how.settle); const b = await take(w).catch(() => null); if (b) { w.noisy = C.noise(a.text, b.text); w.seen.text = b.text; } }
@@ -139,18 +140,19 @@ async function takeMail(w) {
 }
 async function take(w) {
   if (w.kind === 'email') return takeMail(w);
-  const r = await PAGE.look(w, how.fetch);
+  const r = await PAGE.look(w, how);
   if (w.cond.is === 'new' && !r.items) throw new R.Fault('lost', 'There is no list to read there any more.');
   return r;
 }
 
-const RETELL = new Set(['signin', 'gone', 'lost', 'blocked', 'number', 'script']);
+const RETELL = new Set(['signin', 'gone', 'lost', 'blocked', 'number', 'script']), PASSES = new Set(['offline', 'busy']);
 // A look that failed. What the user can do something about is said after a second try, a sign-in at once, and anything
-// else only when it keeps failing. Being offline counts only when it lasts. Looks slow down until one works again.
+// else only when it keeps failing. Being offline, or having to wait for something in use, counts only when it lasts.
+// Looks slow down until one works again.
 function trip(w, e) {
   const kind = e.kind || 'fail', t = now(), soon = Math.min(w.every, LEAST) * how.minute;
-  w.lookedAt = t;
-  if (kind === 'offline') { w.offSince ??= t; if (t - w.offSince < OFFLINE_FAIL * how.minute) { w.nextAt = t + soon; return; } }
+  if (kind !== 'busy') w.lookedAt = t;
+  if (PASSES.has(kind)) { w.offSince ??= t; if (t - w.offSince < OFFLINE_FAIL * how.minute) { w.nextAt = t + soon; return; } }
   w.fails = (w.fails || 0) + 1;
   w.nextAt = t + Math.min(w.every * 2 ** Math.min(w.fails - 1, 6), Math.max(w.every, SLOWEST_RETRY)) * how.minute;
   if (RETELL.has(kind) && w.fails < (kind === 'signin' ? 1 : 2)) { w.nextAt = t + soon; return; }
@@ -165,18 +167,24 @@ export async function look(id, asked = false) {
   busy.add(id); changed();
   const { cond } = w, stale = () => all()[id] !== w || (!w.on && !asked) || w.cond !== cond;
   try { await compare(w, stale); }
-  catch (e) { if (!stale()) trip(w, e); if (!(e instanceof R.Fault)) console.log(`watch ${w.id}: ${e.message}`); }
+  catch (e) { if (!stale()) trip(w, e); if (!(e instanceof R.Fault)) console.log(`watch ${w.id}: ${e.message}`); if (asked && e.kind === 'busy') throw e; }
   finally { busy.delete(id); save(); changed(); }
   return out(w);
 }
+function looked(w) { delete w.fault; delete w.offSince; w.fails = 0; w.lookedAt = now(); w.nextAt = now() + w.every * how.minute; }
+// A whole page reads a little differently in a browser than as a download. That is not news: when the way of reading
+// changed, what is there now is what later looks compare with.
+const readAnew = (w, r) => w.kind === 'page' && (w.reader || '') !== r.reader && !w.part && !r.items && !C.NEEDS_VALUE.includes(w.cond.is);
+async function startOver(w, r, stale) { if (!stale()) await firstSeen(w, r); if (!stale()) looked(w); }
 async function compare(w, stale) {
   let r = await take(w), j = C.judge(w, r);
+  if (readAnew(w, r)) return startOver(w, r, stale);
   // A page that changed is looked at once more, so that a passing hiccup is not taken for news.
-  if (w.kind === 'page' && j.moved && !r.items) { await wait(how.again); if (stale()) return; r = await take(w); j = C.judge(w, r); }
+  if (w.kind === 'page' && j.moved && !r.items) { w.reader = r.reader; await wait(how.again); if (stale()) return; r = await take(w); j = C.judge(w, r); }
+  if (readAnew(w, r)) return startOver(w, r, stale);
   if (stale()) return;
   if (j.blind) throw new R.Fault('number', 'There is no number to read there any more.');
-  delete w.fault; delete w.offSince; w.fails = 0;
-  w.lookedAt = now(); w.nextAt = now() + w.every * how.minute;
+  looked(w); w.reader = r.reader;
   w.told = (w.told ?? []).filter(t => t > now() - 60 * how.minute);
   if (j.tell && w.told.length >= PER_HOUR) return;
   if (j.moved) {
@@ -287,14 +295,14 @@ async function watchFor(a, x) {
   const d = await offer(a, { ...x, when: x.tell_when, every: x.every_minutes });
   return ['The user sees this in the chat now, with a Start watching button, and can change the choices there. Nothing is watched until they press it. Say in one short line what you would watch; do not repeat the choices and do not set up a routine for it as well.',
     d.refused ? `Your tell_when was not used: ${d.refused}` : '',
-    d.missed ? 'The text you gave in part is not on the page as Brok reads it (the page may fill it in with JavaScript, which Brok does not run), so it is set to the whole page. The user can choose another part, or call this again with text from the list below.' : '',
+    d.missed ? `The text you gave in part is not on the page as Brok reads it${d.why ? ` (${d.why})` : ''}, so it is set to the whole page. The user can choose another part, or call this again with text from the list below.` : '',
     `It sees now: ${outside(short(d.text, 600) || (d.kind === 'email' ? 'New emails from now on' : 'Nothing yet'))}`,
     d.missed ? `Parts on the page: ${outside(d.parts.map(p => short(p.text, 80)).join('\n'))}` : ''].filter(Boolean).join('\n');
 }
 const listed = w => ({ id: w.id, bot: nameOf(w.agentId), name: w.name, where: w.where, link: w.url || undefined, sees: w.sees || undefined, tells: w.tells, looks: w.often, then: w.then || undefined, on: w.on, waiting: w.waits ? 'A change you asked for waits for the user' : undefined, problem: w.fault || undefined, last_changes: w.events.map(e => `${new Date(e.at).toLocaleString('en-GB')}: ${e.line}`) });
 const WHEN = { type: 'string', enum: C.CONDS, description: 'any change, big change, lower or higher number, below or above value, has or lacks the words in value, new item on a list' };
 export const TOOLS = [
-  { name: 'watch_for', description: 'Offer to keep an eye on something for the user and be woken only when it changes. Brok looks by itself on a timer without using any AI, so this is far cheaper than a routine: use it whenever the user wants to know when something changes (a price, stock, a web page, a feed, an email from someone). Pass link for a web page or feed, or from / words for email. For a page, pass part with the exact text now on the page that matters, such as "£1,099", so only that part is watched. Only pages that open without signing in can be watched. The user sees it in the chat and presses Start watching.',
+  { name: 'watch_for', description: 'Offer to keep an eye on something for the user and be woken only when it changes. Brok looks by itself on a timer without using any AI, so this is far cheaper than a routine: use it whenever the user wants to know when something changes (a price, stock, a web page, a feed, an email from someone). Pass link for a web page or feed, or from / words for email. For a page, pass part with the exact text now on the page that matters, such as "£1,099", so only that part is watched. A page that needs JavaScript or a sign-in is read in your own browser, if the user has given Bots one; when that is said to be open, close it and call this again. The user sees it in the chat and presses Start watching.',
     inputSchema: { type: 'object', properties: { name: str('Short name for the user, such as "Price of the MacBook Air"'), link: str('Web page or feed to watch'), part: str('Exact text on the page now that should be watched'), from: str('Email: name or address it comes from'), words: str('Email: words in the subject or text'),
       tell_when: WHEN, value: str('Number or words for below, above, has, lacks'), every_minutes: { type: 'number', description: `How often to look, at least ${LEAST}. ${USUAL.page} is fine for most things` }, then: str('Optional: what you should do when it changes, as instructions to yourself, such as "Check if another shop is cheaper". Leave out when telling the user is enough; then no AI is used at all') } },
     run: watchFor },

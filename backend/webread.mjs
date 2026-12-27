@@ -7,7 +7,7 @@ import net from 'node:net';
 import zlib from 'node:zlib';
 import { parseDocument } from 'htmlparser2';
 
-const MAX_BYTES = 4e6, WAIT_MS = 20_000, HOPS = 6;
+export const MAX_BYTES = 4e6, WAIT_MS = 20_000, HOPS = 6;
 const AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const HIDDEN = new Set(['script', 'style', 'noscript', 'template', 'svg', 'head', 'title', 'iframe', 'object', 'canvas', 'select']);
 const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'del', 'em', 'font', 'i', 'ins', 'kbd', 'label', 'mark', 'q', 's', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr']);
@@ -41,9 +41,19 @@ export const lookupWith = resolve => (host, opts, cb) => resolve(host, { ...opts
   return opts.all ? cb(null, list) : cb(null, list[0].address, list[0].family);
 });
 const lookup = lookupWith(dns.lookup);
+const OFFLINE = ['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN', 'EHOSTUNREACH', 'EADDRNOTAVAIL'];
+const unreached = () => new Fault('offline', 'The page could not be reached.');
+// The host of a link, once it and every address its name leads to are known to be on the internet, and one of those
+// addresses, which is '' when the link names an address itself.
+export async function checked(link, find = lookup) {
+  const { hostname } = clean(link);
+  if (net.isIP(hostname.replace(/^\[|\]$/g, ''))) return { hostname, address: '' };
+  if (!/^[a-z0-9._-]+$/.test(hostname)) throw new Fault('link', 'That does not look like a link.');
+  const list = await new Promise((ok, no) => find(hostname, { all: true }, (e, l) => (e ? no(e instanceof Fault ? e : unreached()) : ok(l))));
+  return { hostname, address: (list.find(a => a.family === 4) || list[0]).address };
+}
 
 // ---- downloading ------------------------------------------------------------------
-const OFFLINE = ['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN', 'EHOSTUNREACH', 'EADDRNOTAVAIL'];
 // What a server's answer holds: { next } for a redirect, or { status, type, body }.
 export function received(res, max = MAX_BYTES) {
   return new Promise((resolve, reject) => {
@@ -76,7 +86,7 @@ export async function get(link, one = ask) {
   for (let i = 0; i < HOPS; i++) {
     let r;
     try { r = await one(u); }
-    catch (e) { throw e instanceof Fault ? e : new Fault(...(OFFLINE.includes(e.code) ? ['offline', 'The page could not be reached.'] : ['fail', 'The page did not answer.'])); }
+    catch (e) { throw e instanceof Fault ? e : OFFLINE.includes(e.code) ? unreached() : new Fault('fail', 'The page did not answer.'); }
     if (r.next) { u = clean(new URL(r.next, u).href); continue; }
     return { url: u.href, status: r.status, type: r.type, text: decoded(r.type, r.body) };
   }
