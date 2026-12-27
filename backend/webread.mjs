@@ -43,11 +43,14 @@ export const lookupWith = resolve => (host, opts, cb) => resolve(host, { ...opts
 const lookup = lookupWith(dns.lookup);
 const OFFLINE = ['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN', 'EHOSTUNREACH', 'EADDRNOTAVAIL'];
 const unreached = () => new Fault('offline', 'The page could not be reached.');
-// The link as a URL, once it and every address its name leads to are known to be on the internet.
+// The host of a link, once it and every address its name leads to are known to be on the internet, and one of those
+// addresses, which is '' when the link names an address itself.
 export async function checked(link, find = lookup) {
-  const u = clean(link), host = u.hostname.replace(/^\[|\]$/g, '');
-  if (!net.isIP(host)) await new Promise((ok, no) => find(host, { all: true }, e => (e ? no(e instanceof Fault ? e : unreached()) : ok())));
-  return u;
+  const { hostname } = clean(link);
+  if (net.isIP(hostname.replace(/^\[|\]$/g, ''))) return { hostname, address: '' };
+  if (!/^[a-z0-9._-]+$/.test(hostname)) throw new Fault('link', 'That does not look like a link.');
+  const list = await new Promise((ok, no) => find(hostname, { all: true }, (e, l) => (e ? no(e instanceof Fault ? e : unreached()) : ok(l))));
+  return { hostname, address: (list.find(a => a.family === 4) || list[0]).address };
 }
 
 // ---- downloading ------------------------------------------------------------------

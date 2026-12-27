@@ -61,6 +61,14 @@ test('a local or private address is refused, before it is opened and after a red
   assert.equal((await browser({ check }).get('ada', LINK)).url, LINK);
 });
 
+test('the browser is tied to the address that was checked', async () => {
+  const args = async (link, ...found) => { const b = browser({ check: l => R.checked(l, (host, o, cb) => cb(null, found.map(address => ({ address, family: address.includes(':') ? 6 : 4 })))) }); await b.get('ada', link); return b.how.env.AGENT_BROWSER_ARGS; };
+  assert.equal(await args(LINK, '2606:4700::1', '93.184.216.34'), '--host-resolver-rules=MAP shop.example 93.184.216.34');
+  assert.equal(await args(LINK, '2606:4700::1'), '--host-resolver-rules=MAP shop.example [2606:4700::1]');
+  assert.equal(await args('https://93.184.216.34/', '1.1.1.1'), undefined, 'an address needs no looking up');
+  for (const odd of ['https://a,b.example/', 'https://*.example/']) await assert.rejects(args(odd, '1.1.1.1'), fault('link'), odd);
+});
+
 test('without anything brought in, the reader checks addresses for itself', async () => {
   await assert.rejects(L.reader().get('ada', 'http://127.0.0.1:8799/'), fault('local'));
 });

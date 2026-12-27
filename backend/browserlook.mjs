@@ -13,6 +13,8 @@ import { drivesHost } from './browsers.mjs';
 // The whole of a look, and how long a page that never goes quiet is waited for, in ms.
 const LOOK_MS = 40_000, QUIET_MS = 12_000;
 const OFF = { AGENT_BROWSER_HEADED: 'false', AGENT_BROWSER_IDLE_TIMEOUT_MS: '60000', AGENT_BROWSER_DOWNLOAD_PATH: os.devNull };
+// Chrome looks names up itself, and a name can change its answer. So the page's own is tied to the address that was checked.
+const tied = ({ hostname, address }) => (address ? { AGENT_BROWSER_ARGS: `--host-resolver-rules=MAP ${hostname} ${address.includes(':') ? `[${address}]` : address}` } : {});
 // Runs in the page: waits until its words stand still, then gives what is there. A feed is given as it was sent.
 const SEEN = `(async () => {
   const words = () => document.body?.innerText || '', type = document.contentType;
@@ -64,8 +66,7 @@ export function reader({ host = HB, engine = AB, check = R.checked, own = drives
     // The page as webread.mjs's get gives it, as the browser shows it. signIn is what the user can do when it wants one,
     // or '' when the Bot does not use this browser itself.
     get: (agentId, link) => inTurn(async () => {
-      await check(link);
-      const launch = host.launch(agentId), hold = host.holdOf(agentId); fs.writeFileSync(hold, '');
+      const launch = { ...host.launch(agentId), ...tied(await check(link)) }, hold = host.holdOf(agentId); fs.writeFileSync(hold, '');
       try {
         if (await engine.isOpen(agentId)) throw inUse(agentId);
         const seen = await visit(agentId, link, launch), { hostname } = await check(seen.url);
