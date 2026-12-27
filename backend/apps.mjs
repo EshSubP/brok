@@ -191,7 +191,7 @@ export async function use(agentId, x) {
     else if (c.type === 'resource' && c.resource?.text) out.push(c.resource.text);
     else if (c.type === 'resource_link') out.push(`${c.name || ''} ${c.uri || ''}`);
   }
-  const pics = out.filter(o => o && typeof o === 'object').map(o => o.file), said = out.filter(o => typeof o === 'string').join('\n').replaceAll('[[image:', '[ [image:') || (r?.structuredContent ? JSON.stringify(r.structuredContent) : 'Done.');
+  const pics = out.filter(o => o && typeof o === 'object').map(o => o.file), said = out.filter(o => typeof o === 'string').join('\n') || (r?.structuredContent ? JSON.stringify(r.structuredContent) : 'Done.');
   if (r?.isError) throw new Error(said.slice(0, 4000));
   return [said.length > 60000 ? said.slice(0, 60000) + '\n(cut short here, ask for less at a time)' : said, ...pics.map(V.imageMarker)].join('\n');
 }
