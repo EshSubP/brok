@@ -28,8 +28,8 @@
   function html(r, bot) {
     const m = r.b.message || {}, made = { card, page }[m.type];
     if (!made) return null;
-    const what = m.type === 'card' ? 'Card' : 'Page';
-    return `<div class="row" data-row="${esc(r.id)}"><div class="who">${what} by your Bot, ${esc(bot)}${m.type === 'page' ? `<span class="nm">${esc(m.page.title)}</span>` : ''}</div>${made(m, r.id)}</div>`;
+    const who = m.by === 'brok' ? 'Notice from the Brok app' : `${m.type === 'card' ? 'Card' : 'Page'} by your Bot, ${esc(bot)}`;
+    return `<div class="row" data-row="${esc(r.id)}"><div class="who">${who}${m.type === 'page' ? `<span class="nm">${esc(m.page.title)}</span>` : ''}</div>${made(m, r.id)}</div>`;
   }
   window.BrokShown = { html, kinds: Object.keys(DRAW) };
 })();

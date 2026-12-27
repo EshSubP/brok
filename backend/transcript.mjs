@@ -116,6 +116,8 @@ export function* cards(type) {
 export const after = (ms, kind) => read('kind = ? AND at > ? ORDER BY at, seq', kind, ms);
 // The words of a row: what was said, or the plain text kept with something a Bot showed.
 export const words = b => (b.kind === 'message' ? b.content : b.kind === 'send-message' ? b.message?.content ?? b.message?.text : '') || '';
+// The maker (message.by) of a card Brok made itself. A Bot's card has the Bot's id there.
+export const BROK = 'brok';
 const SAID = `CASE WHEN kind = 'message' THEN body ->> '$.content' ELSE COALESCE(body ->> '$.message.content', body ->> '$.message.text') END`;
 // Messages holding the words, newest first: { id, row, text, at } where at is where the words start in text.
 // chats limits the search to those chats; without it every chat is searched.
