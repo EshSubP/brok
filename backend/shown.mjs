@@ -1,5 +1,6 @@
 // What a Bot shows in the chat: a card Brok draws (cards.mjs) or a page the Bot wrote (pages.mjs). Each is one row, kept
-// with the plain text it reads as and the Bot that made it, and only that Bot can replace it.
+// with the plain text it reads as and who made it (by), and only that Bot can replace it. Brok makes cards of its own
+// with noticeCard, from the same parts: they are marked as Brok's, and no Bot can make or replace one.
 import fs from 'node:fs';
 import path from 'node:path';
 import { rid } from './store.mjs';
@@ -18,9 +19,9 @@ function own(agentId, type, id) {
   if (m?.type !== type || m.by !== agentId) throw new Error(`id: you have no ${type} with that id in this chat. Leave id out to show a new one.`);
   return row;
 }
-function put(agentId, type, what, text, was) {
-  const message = { type, [type]: what, text, by: agentId, rev: (was?.body.message.rev ?? 0) + 1 };
-  return was ? T.update(was.chat, was, { message }) : T.append(TH.here(agentId), { id: rid(`${type}_`), kind: 'send-message', message });
+function put(chat, by, type, what, text, was) {
+  const message = { type, [type]: what, text, by, rev: (was?.body.message.rev ?? 0) + 1 };
+  return was ? T.update(was.chat, was, { message }) : T.append(chat, { id: rid(`${type}_`), kind: 'send-message', message });
 }
 const told = (type, row) => `The ${type} is in the chat, where the user sees it. Its id is ${row.entryId}; call this again with that id to replace it. Do not repeat what it says in your reply.`;
 
@@ -40,13 +41,17 @@ function pageFile(agentId, file) {
 export function showCard(agentId, { id, ...x }) {
   const was = id ? own(agentId, 'card', id) : null;
   const card = CARD.cleanCard(x, { picture: file => picture(agentId, file) });
-  return put(agentId, 'card', card, CARD.plainCard(card), was);
+  return put(TH.here(agentId), agentId, 'card', card, CARD.plainCard(card), was);
+}
+export function noticeCard(chat, x) {
+  const card = CARD.cleanCard(x);
+  return put(chat, T.BROK, 'card', card, CARD.plainCard(card));
 }
 export function showPage(agentId, { id, html, path: file, title, height }) {
   if (html && file) throw new Error('Give html or path, not both.');
   const was = id ? own(agentId, 'page', id) : null;
   const page = PAGE.cleanPage({ html: file ? pageFile(agentId, file) : html, title, height });
-  return put(agentId, 'page', page, PAGE.plainPage(page), was);
+  return put(TH.here(agentId), agentId, 'page', page, PAGE.plainPage(page), was);
 }
 // The page in a chat row, or null when there is none under that id.
 export function pageOf(entryId) {

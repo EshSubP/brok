@@ -4,7 +4,7 @@
 //
 // A thread is one object: { id, bot, title, kind, createdAt, activeAt, archivedAt, pinned } plus what its model
 // sessions need (SESSION below). Change it, then keep() it. kind is 'main', 'chat' for one the user started, or
-// 'routine' for the chat a routine's runs show in (routines.mjs).
+// 'routine' for the chat of something that runs by itself (ownChat).
 import { db, save, now, rid } from './store.mjs';
 import * as C from './chatdb.mjs';
 import * as T from './transcript.mjs';
@@ -60,6 +60,15 @@ export function create(bot, { title = '', kind = 'chat' } = {}) {
   const t = make(rid('th_'), bot, kind, titleOf(title), now());
   changed(bot);
   return t;
+}
+// A routine (routines.mjs) and a watch (watch.mjs) show in a chat of their own under their Bot, named after them and made
+// the first time there is something to show. x is { agentId, name, thread }, and thread is set here. If that chat was
+// deleted, or x has gone to another Bot, a new one is made. A room has no chats but its own.
+export function ownChat(x) {
+  let t = x.thread ? get(x.thread) : null;
+  if (t?.bot !== x.agentId) { t = create(x.agentId, { title: x.name, kind: 'routine' }); x.thread = t?.id; save(); }
+  else if (t.title !== titleOf(x.name)) rename(t.id, x.name);
+  return t?.id ?? x.agentId;
 }
 function edit(id, change, { main = false } = {}) {
   const t = get(id);

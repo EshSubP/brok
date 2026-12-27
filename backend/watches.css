@@ -1,0 +1,10 @@
+/* The card that asks before a watch starts. It sits with the cards of shown.css, a little stronger, as it is Brok's own. */
+section.wask { width:560px; background:var(--raise); border-color:transparent;
+  .opts { display:grid; grid-template-columns:92px minmax(0,1fr); gap:8px 12px; align-items:start; font-size:13px; } .opts > span,.opts > label { color:var(--t54); line-height:32px; }
+  .picks { display:flex; flex-wrap:wrap; gap:2px; } .picks button { min-height:32px; padding:6px 11px; border-radius:10px; color:var(--t66); line-height:20px; text-align:start; overflow-wrap:anywhere; } .picks button:hover { color:var(--text); } .picks button[aria-pressed=true] { background:var(--b18); color:var(--text); font-weight:600; }
+  .opts input,.opts textarea { width:100%; min-height:34px; font-size:13px; line-height:18px; } .opts textarea { field-sizing:content; resize:vertical; }
+  .chg { display:grid; grid-template-columns:44px minmax(0,1fr); gap:2px 8px; padding:8px 0; font-size:13px; line-height:18px; } .chg + .chg { border-top:1px solid var(--line); } .chg b { grid-column:1 / -1; font-weight:600; } .chg span { color:var(--t54); } .chg p { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .btn.pri { background:var(--text); color:#121212; border-color:transparent; } .btn.pri:hover { background:#fff; }
+}
+section.wask .bad,.line .nm small.bad { color:var(--amber); }
+@media (max-width:720px) { section.wask .opts { grid-template-columns:minmax(0,1fr); gap:2px; } }

@@ -1,15 +1,19 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mascotGet } from './mascotlink.mjs';
 import * as P from './platform.mjs';
 
-const MARK = /\[\[image:([^\]]+)\]\]/g;
+// A tool shows a picture by putting a mark in its text. The mark holds a key made at every start, so words from a page, an
+// email or a file cannot make one and have a file of their choice attached.
+const KEY = crypto.randomBytes(12).toString('hex');
+const MARK = new RegExp(`\\[\\[image:${KEY}:([^\\]]+)\\]\\]`, 'g');
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp)$/i;
 const SCREENS = path.join(os.homedir(), 'Brok/screens');
 
-export const imageMarker = (file) => `[[image:${file}]]`;
+export const imageMarker = (file) => `[[image:${KEY}:${file}]]`;
 
 export function splitImages(text) {
   const files = [...String(text).matchAll(MARK)].map((m) => m[1]).filter((f) => fs.existsSync(f));
