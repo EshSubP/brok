@@ -13,6 +13,7 @@ import * as BR from './brain.mjs';
 import * as FOCUS from './focus.mjs';
 import * as G from './macguard.mjs';
 import { mascotPost } from './mascotlink.mjs';
+import { clip, tableShape } from './cards.mjs';
 
 const MAX_ROUNDS = 40, MAX_MS = 10 * 60_000, SCREENS_KEPT = 2, SCREEN_CHARS = 22_000, READ_CHARS = 24_000;
 const FEW_CONTROLS = 5;
@@ -508,7 +509,6 @@ export async function useMac(agentId, goal) {
 }
 
 const CARD_TEXT = 1200, CARD_ITEMS = 12, CARD_ROWS = 12, CARD_COLS = 6;
-const clip = (v, n = 120) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 export function cleanCard(x) {
   if (!x || typeof x !== 'object') throw new Error('A card needs a title and at least one of text, metrics, items, bars or table.');
   const card = { title: clip(x.title, 80) };
@@ -577,7 +577,7 @@ export const TOOLS = [
       actions: { type: 'array', description: 'Up to 3 buttons at the bottom, for example Approve, Pick this one, Do it. Pressing one sends you its send text, plus which checklist rows the user ticked', items: { type: 'object', properties: { label: str('One or two words'), send: str('What the user tells you when they press it, first person') } } },
       bars: { type: 'array', description: 'A simple bar chart, up to 8 bars', items: { type: 'object', properties: { label: str(''), value: num('') } } },
       unit: str('Unit for bars, for example £ or min'),
-      table: { type: 'object', description: 'Up to 6 columns and 12 rows', properties: { columns: { type: 'array', items: { type: 'string' } }, rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } } } },
+      table: tableShape(CARD_COLS, CARD_ROWS),
     } },
     run: async (agentId, x) => {
       if (agentId !== db.settings.mainAgentId) return 'Only Brok can show cards on the screen.';

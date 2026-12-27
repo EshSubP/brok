@@ -10,7 +10,7 @@ import { stepKind, stepWord } from './stepkind.mjs';
 
 const AUTO_MS = Number(process.env.BROK_TASK_MS) || 60_000;
 const KEEP_TRAIL = 40;
-const QUIET_TOOLS = /^(task|listTasks|askUser|askForm|updatePlan|taskCreate|taskUpdate|taskList|taskGet|toolSearch|notifyUser|messageBot|requestSecret|approve|remember|sendFile)$/;
+const QUIET_TOOLS = /^(task|listTasks|askUser|askForm|updatePlan|taskCreate|taskUpdate|taskList|taskGet|toolSearch|notifyUser|messageBot|requestSecret|approve|remember|sendFile|showWidget|showHtml)$/;
 const PAPERS = /\.(md|pdf|docx?|xlsx?|csv|pptx?|txt|html|png|jpe?g|gif|webp|mp4|mov|mp3|zip)$/i;
 const OFFER = /^(want|would you|shall i|should i|do you want|do you need|need |anything|any other|sound good|okay\?|ok\?|does that|is there|let me know|or would)/i;
 const DECIDE = /\b(?:send|post|publish|buy|pay|book|order|delete|remove|submit|reply|go ahead|merge|deploy)\b|\w or (?!anything|something|would|should|is|are|do\b)\w/i;

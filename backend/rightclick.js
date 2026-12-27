@@ -1,5 +1,5 @@
 (() => {
-const plain = b => b.kind === 'send-message' ? (b.message?.type === 'text' ? b.message.content : '') : b.kind === 'message' ? b.content : '';
+const plain = b => b.kind === 'send-message' ? b.message?.content ?? b.message?.text ?? '' : b.kind === 'message' ? b.content : '';
 const fail = e => toast(e?.message || 'That did not work');
 const ask = (op, body, done) => async () => { const r = await api(op, body); toast(typeof done === 'function' ? done(r) : done); };
 const copy = (text, done = 'Copied') => async () => { await navigator.clipboard.writeText(text); toast(done); };
@@ -130,7 +130,7 @@ function menuFor(t, x, y) {
   if (t.closest('#identBtn') && byId(cur)) return botMenu(byId(cur), x, y);
   if (view !== 'chat' || !t.closest('#chat')) return null;
   let top = t; while (top && top.parentElement?.id !== 'rows') top = top.parentElement;
-  const row = top?._k?.startsWith('r:') && t.closest('.msg') && rows.get(top._k.slice(2));
+  const row = top?._k?.startsWith('r:') && t.closest('.msg,.shown') && rows.get(top._k.slice(2));
   return row && messageMenu(row) || chatMenu();
 }
 addEventListener('contextmenu', e => {

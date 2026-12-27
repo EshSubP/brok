@@ -114,7 +114,9 @@ export function* cards(type) {
 }
 // Rows of one kind written after a moment, oldest first.
 export const after = (ms, kind) => read('kind = ? AND at > ? ORDER BY at, seq', kind, ms);
-const SAID = `CASE WHEN kind = 'message' THEN body ->> '$.content' WHEN type = 'text' THEN body ->> '$.message.content' END`;
+// The words of a row: what was said, or the plain text kept with something a Bot showed.
+export const words = b => (b.kind === 'message' ? b.content : b.kind === 'send-message' ? b.message?.content ?? b.message?.text : '') || '';
+const SAID = `CASE WHEN kind = 'message' THEN body ->> '$.content' ELSE COALESCE(body ->> '$.message.content', body ->> '$.message.text') END`;
 // Messages holding the words, newest first: { id, row, text, at } where at is where the words start in text.
 // chats limits the search to those chats; without it every chat is searched.
 export function search(words, { chats, limit = 50 } = {}) {

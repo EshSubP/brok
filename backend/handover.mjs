@@ -50,8 +50,8 @@ export function isDue(t) {
 }
 
 export function recentMessages(chat) {
-  return T.tail(chat, RECENT_MESSAGES, r => r.kind === 'message' && r.body.content?.trim())
-    .map(r => ({ from: r.body.role === 'user' ? 'User' : 'You', at: r.body.timestampMs, text: r.body.content.trim().slice(0, RECENT_CHARS) }));
+  return T.tail(chat, RECENT_MESSAGES, r => T.words(r.body).trim())
+    .map(r => ({ from: r.body.role === 'user' ? 'User' : 'You', at: r.body.timestampMs, text: T.words(r.body).trim().slice(0, RECENT_CHARS) }));
 }
 
 export function complete(t, note, recent) {
