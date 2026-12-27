@@ -11,6 +11,8 @@ import * as F from './files.mjs';
 import * as HO from './handoff.mjs';
 import * as AT from './attention.mjs';
 import * as IN from './inbox.mjs';
+import * as SHOWN from './shown.mjs';
+import * as PAGES from './pages.mjs';
 import * as P from './platform.mjs';
 import * as CTL from './control.mjs';
 import { OPS as SETTINGS } from './settingsops.mjs';
@@ -23,7 +25,7 @@ import { audioFile } from './meetings.mjs';
 
 const big = (k, v) => typeof v === 'bigint' ? Number(v) : v;
 const send = (res, o, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o ?? {}, big)); };
-const page = (res, f, type) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); res.end(fs.readFileSync(new URL(f, import.meta.url))); };
+const page = (res, f, type, more = {}) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', ...more }); res.end(fs.readFileSync(new URL(f, import.meta.url))); };
 
 // A Bot's threads, the one it is working in right now (at), and when anything was last said in any of them.
 function chatsOf(a) {
@@ -34,7 +36,7 @@ function chatsOf(a) {
 const onThread = fn => async x => { const t = TH.get(String(x.thread || '')); return t && t.id !== t.bot ? fn(t, x) : { error: 'That chat no longer exists' }; };
 const agentOut = a => ({ paused: CTL.isPaused(a.id), id: a.id, name: a.name, purpose: a.purpose || a.title || '', description: a.description || '', color: a.faceColor || a.avatarColor || '', shape: a.avatarShape || '',
   avatarUrl: a.avatarUrl || '', room: a.kind === 2, members: a.memberAgentIds || [], createdAt: a.createdAtMs, ...chatsOf(a) });
-const rowOut = r => ({ seq: r.seq, u: r.updatedSeq, id: r.entryId, b: r.body });
+const rowOut = r => ({ seq: r.seq, u: r.updatedSeq, id: r.entryId, b: PAGES.lean(r.body) });
 const handoffs = () => Object.fromEntries(Object.keys(db.agents).map(id => [id, HO.current(id)]).filter(([, h]) => h));
 
 function state() {
@@ -65,6 +67,12 @@ function serveFile(req, res, p) {
   const abs = path.resolve(p || '');
   if (!ALLOWED.some(d => abs.startsWith(d + path.sep)) || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) { res.writeHead(404); return res.end(); }
   F.stream(req, res, abs, { 'cache-control': 'private, max-age=3600' });
+}
+
+function serveShown(req, res, id) {
+  const shown = SHOWN.pageOf(id);
+  if (!shown) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, PAGES.headers(req.headers.host)); res.end(PAGES.seal(shown));
 }
 
 function serveMeeting(req, res, id) {
@@ -145,7 +153,7 @@ function search(dir, name, depth) {
   return null;
 }
 
-const ASSETS = new Set(['app.js', 'chatlist.js', 'markdown.js', 'welcome.js', 'welcome.css', 'faces.js', 'ears.js', 'tape.js', 'voice.js', 'voicethreads.js', 'voicecheck.js', 'voicecheck.css', 'dictate.js', 'attach.js', 'speaker.js', 'ctxmenu.js', 'rightclick.js', 'trouble.js', 'kit.js', 'kit.css', 'modelpicker.js', 'modelpicker.css', 'apps.js', 'apps.css', 'applogos.js', 'logos.js', 'settings.js', 'settingsthinking.js', 'settingsusage.js', 'settingsrest.js', 'settingsvoice.js', 'settings.css', 'meeting.js', 'meetrec.js', 'meeting.css', 'tasks.js', 'tasks.css']);
+const ASSETS = new Set(['app.js', 'chatlist.js', 'markdown.js', 'bridge.js', 'shown.js', 'shown.css', 'welcome.js', 'welcome.css', 'faces.js', 'ears.js', 'tape.js', 'voice.js', 'voicethreads.js', 'voicecheck.js', 'voicecheck.css', 'dictate.js', 'attach.js', 'speaker.js', 'ctxmenu.js', 'rightclick.js', 'trouble.js', 'kit.js', 'kit.css', 'modelpicker.js', 'modelpicker.css', 'apps.js', 'apps.css', 'applogos.js', 'logos.js', 'settings.js', 'settingsthinking.js', 'settingsusage.js', 'settingsrest.js', 'settingsvoice.js', 'settings.css', 'meeting.js', 'meetrec.js', 'meeting.css', 'tasks.js', 'tasks.css']);
 
 const OPS = {
   ...SETTINGS, ...AUDIO, ...VOICE, ...MEET.OPS, ...WELCOME, ...APPS,
@@ -264,13 +272,14 @@ const OPS = {
 
 export async function route(req, res, p, input, isPost) {
   try {
-    if (p === '/brok/app') return page(res, './app.html', 'text/html; charset=utf-8');
+    if (p === '/brok/app') return page(res, './app.html', 'text/html; charset=utf-8', { 'content-security-policy': PAGES.WINDOW_RULES });
     if (ASSETS.has(p.slice(6))) return page(res, './' + p.slice(6), p.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8');
     const u = new URL(req.url, 'http://x');
     if (p === '/brok/app/notch-picture') return page(res, './notch.webp', 'image/webp');
     if (p === '/brok/app/state') return send(res, state());
     if (p === '/brok/app/events') return events(req, res);
     if (p === '/brok/app/meeting-audio') return serveMeeting(req, res, new URL(req.url, 'http://x').searchParams.get('id'));
+    if (p === '/brok/app/page-frame') return serveShown(req, res, u.searchParams.get('id'));
     if (p === '/brok/app/file') return serveFile(req, res, u.searchParams.get('path'));
     if (p === '/brok/app/rows') {
       const id = u.searchParams.get('agent'), before = Number(u.searchParams.get('before') || 0), limit = Math.min(400, Number(u.searchParams.get('limit') || 120));

@@ -233,6 +233,7 @@ function renderRow(r) {
       return `<div class="row"><div class="chipcard" title="${esc(ap.command || ap.summary || '')}"><span class="ic">${ICON.shield}</span><b>Auto-review</b><span class="d">${esc(st)} · ${esc(ap.cardDescription || ap.summary || '')}</span></div></div>`;
     }
     if (m.type === 'app-ask') return BrokApps.askHtml(r);
+    const shown = BrokShown.html(r, (byId(m.by) || a)?.name || 'a Bot'); if (shown) return shown;
     const c = card(r); if (c) return `<div class="row" data-row="${esc(r.id)}">${c}</div>`;
     const who = b.author ? `<div class="who">${byId(b.author.id) ? face(byId(b.author.id), 's24') : ''}${esc(b.author.name)}</div>` : '';
     if (m.type === 'text') return `<div class="row">${who}<div class="msg text">${md(m.content)}</div>${readActs(r.id, m.content, b.author?.name)}</div>`;
@@ -414,7 +415,9 @@ function streamBody(row, src) {
 
 function patchRows(parts, box = $('rows')) {
   const have = new Map();
-  for (const el of [...box.children]) if (el._k) have.set(el._k, el); else el.remove();
+  // What is no longer shown goes first, so that nothing left has to move: a moved frame loads its page again.
+  const wanted = new Set(parts.filter(([, html]) => html).map(([k]) => k));
+  for (const el of [...box.children]) if (wanted.has(el._k)) have.set(el._k, el); else el.remove();
   let at = box.firstChild;
   for (const [k, html, body] of parts) {
     if (!html) continue;
@@ -431,7 +434,6 @@ function patchRows(parts, box = $('rows')) {
     have.delete(k);
     if (el === at) at = at.nextSibling; else box.insertBefore(el, at);
   }
-  for (const el of have.values()) el.remove();
 }
 
 const find = { open: false, q: '', hits: [], at: 0 };
@@ -450,7 +452,7 @@ function findRun(jump) {
   const q = $('findq').value.trim().toLowerCase();
   const changed = q !== find.q; find.q = q; find.hits = [];
   if (q) {
-    const walk = document.createTreeWalker($('rows'), NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest('.msg') && !n.parentElement.closest('button,.msgacts,.follow') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const walk = document.createTreeWalker($('rows'), NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest('.msg,.shown') && !n.parentElement.closest('button,.msgacts,.follow') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
     for (let n; (n = walk.nextNode());) {
       const low = n.data.toLowerCase();
       for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) { const r = new Range(); r.setStart(n, i); r.setEnd(n, i + q.length); find.hits.push(r); }
@@ -745,6 +747,18 @@ async function send() {
   sending = true;
   const chat = cur;
   try { if (await Dictate.stop() && cur === chat && view === 'chat') return await sendNow(); } finally { sending = false; }
+}
+// Put words in the message box for the person to send, after anything they have already written there.
+let suggested = '';
+function suggest(text) {
+  const box = $('input'), had = box.value.trim();
+  box.value = suggested = had && box.value !== suggested ? `${had}\n${text}` : text;
+  box.dispatchEvent(new Event('input')); box.focus();
+}
+// Send words as they are, leaving alone whatever is in the message box.
+async function say(text) {
+  await api('send', { agentId: cur, thread: curThread || undefined, text });
+  $('chat').scrollTop = $('chat').scrollHeight;
 }
 async function sendNow() {
   const box = $('input'), text = box.value.trim();
@@ -1099,6 +1113,12 @@ addEventListener('message', e => {
   if (e.data.brok === 'open-agent' && byId(e.data.id)) openAgent(e.data.id);
 });
 
+addEventListener('message', e => {
+  const ask = BrokBridge.asked(e, [...document.querySelectorAll('#rows iframe[data-page]')], !!navigator.userActivation?.isActive);
+  if (ask?.open) window.open(ask.open, '_blank', 'noopener');
+  if (ask?.send) suggest(ask.send);
+});
+
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-trouble],[data-tab],[data-agent],[data-act],[data-side],[data-page],[data-set],[data-sug],[data-quote],[data-find],[data-unchip],[data-tools] .sum,[data-tool] .n,[data-routine],[data-routine-run],[data-color],[data-open-agent],#identBtn,.copy,.path,img.img');
   if (!e.target.closest('#menu, #identBtn, #modelBtn, #attach')) closeMenu();
@@ -1154,6 +1174,7 @@ document.addEventListener('click', async e => {
     if (act === 'fold') { const b = t.dataset.bot; folds[b] = folds[b] === false; localStorage.setItem('brokFolds', JSON.stringify(folds)); return renderList(); }
     if (act === 'all-chats') { const b = t.dataset.bot; showAll.has(b) ? showAll.delete(b) : showAll.add(b); return renderList(); }
     if (act === 'approve') { t.disabled = true; try { await api('approve', { requestId: t.dataset.req, resolution: +t.dataset.res }); } catch (e) { t.disabled = false; throw e; } return; }
+    if (act === 'card-send') { t.disabled = true; try { await say(t.dataset.say); } finally { t.disabled = false; } return; }
     if (act === 'answer') { await api('widget', { agentId: cur, entryId: row, value: t.dataset.val }); return; }
     if (act === 'pick') { const s = picked[row] ||= []; const v = t.dataset.val; s.includes(v) ? s.splice(s.indexOf(v), 1) : s.push(v); t.classList.toggle('picked'); return; }
     if (act === 'answer-multi') { const v = (picked[row] || []).join(', '); if (!v) return toast('Pick at least one'); await api('widget', { agentId: cur, entryId: row, value: v }); return; }

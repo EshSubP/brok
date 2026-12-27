@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { now } from './store.mjs';
 import * as P from './platform.mjs';
+import { isOffLimits } from './offlimits.mjs';
 
 export const UPLOADS = process.env.BROK_UPLOADS || path.join(P.DATA, 'uploads');
 const pending = new Map(); // token -> {file, name, size}
@@ -31,6 +32,16 @@ export function complete(token) {
   const p = pending.get(token); if (!p || !fs.existsSync(p.file)) return { refusal: 4 };
   pending.delete(token);
   return { alias: p.file, fileName: p.name, sizeBytes: BigInt(fs.statSync(p.file).size), contentType: mime(p.file) };
+}
+const realPath = f => { try { return fs.realpathSync(f); } catch { return ''; } };
+export const isInside = (file, folder) => realPath(file).startsWith(realPath(folder) + path.sep);
+// The real path of a file a Bot names: absolute, under ~ or in its own folder. Links are followed before the check that
+// Bots may read it.
+export function readable(file, folder) {
+  const asked = path.resolve(folder, String(file).replace(/^~(?=\/)/, os.homedir())), real = realPath(asked);
+  if (isOffLimits(asked) || isOffLimits(real)) throw new Error('Bots may not read that file.');
+  if (!real || !fs.statSync(real).isFile()) throw new Error('No such file: ' + file);
+  return real;
 }
 const itemsIn = dir => fs.readdirSync(dir).filter(n => !n.startsWith('.')).length;
 export function folder(dir) {

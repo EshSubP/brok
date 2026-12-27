@@ -33,6 +33,7 @@ import * as MAC from './mac.mjs';
 import * as CODING from './coding.mjs';
 import * as DAY from './day.mjs';
 import * as APPS from './apps.mjs';
+import * as SHOWN from './shown.mjs';
 
 const tokens = new Map(); // token -> agentId
 export function urlFor(agentId, port) {
@@ -191,7 +192,7 @@ const TOOLS = [
       hooks.sendToBot?.(target.id, x.message, a); BR.pulse(a, target.id); return `Sent to ${target.name}.`;
     } },
 ];
-TOOLS.push(...PIM.TOOLS, ...FOCUS.TOOLS, ...TEAMT.TOOLS, ...PHONE.TOOLS, ...STEPS.TOOLS, ...MAC.TOOLS, ...CODING.TOOLS, ...DAY.TOOLS, ...APPS.TOOLS);
+TOOLS.push(...PIM.TOOLS, ...FOCUS.TOOLS, ...TEAMT.TOOLS, ...PHONE.TOOLS, ...STEPS.TOOLS, ...MAC.TOOLS, ...CODING.TOOLS, ...DAY.TOOLS, ...APPS.TOOLS, ...SHOWN.TOOLS);
 if (!P.MAC) {
   const macOnly = new Set(['draft_imessage', 'read_imessages', 'see_screen', 'look_here', 'use_mac', 'ask_for_mac_step', 'show_card', 'edit_card', 'my_day', ...PIM.TOOLS.map(t => t.name)]);
   for (let i = TOOLS.length - 1; i >= 0; i--) if (macOnly.has(TOOLS[i].name)) TOOLS.splice(i, 1);
