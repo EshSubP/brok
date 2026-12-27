@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import * as C from './config.mjs';
 import * as P from './platform.mjs';
 import * as AB from './agentbrowser.mjs';
@@ -54,9 +55,15 @@ export const LOOK = 'look';
 export const holdOf = agentId => profileOf(agentId) + '.hold';
 // The Bot's `browser` MCP server.
 export const mcp = agentId => AB.server(agentId, { env: { ...launch(agentId), BROWSERGATE_HOLD: holdOf(agentId) } });
-// End the Chrome that has a Bot's profile open. Chrome keeps its own process id in the name its lock points to.
-export function quit(agentId) {
-  try { process.kill(Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(profileOf(agentId), 'SingletonLock')))[1])); } catch {}
+// End the Chrome that has a Bot's profile open. Chrome keeps its own process id in the name its lock points to. A lock
+// left by a crash may name a program that has nothing to do with it, so only a process started on this profile is ended.
+const commandOf = pid => execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+export function quit(agentId, { command = commandOf, end = pid => process.kill(pid) } = {}) {
+  const profile = profileOf(agentId);
+  try {
+    const pid = Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(profile, 'SingletonLock')))[1]);
+    if (pid > 1 && `${command(pid).trim()} `.includes(` --user-data-dir=${profile} `)) end(pid);
+  } catch {}
 }
 
 export function prompt() {
