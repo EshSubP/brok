@@ -22,3 +22,8 @@ test('a notice says it is from the Brok app, and a Bot\'s card says whose it is'
   assert.match(by('brok'), /Notice from the Brok app/);
   assert.match(by('bot_1'), /Card by your Bot, Brok/);
 });
+test('the card for a change shows it from what to what, escaped, and closes once answered', () => {
+  const html = status => win.BrokWatch.changeHtml({ id: 'r', b: { message: { type: 'watch-change', change: { id: 'wc_1', agentId: 'a', status, name: 'Kettle', where: 'shop.example', rows: [{ label: 'Then', from: 'Only tells you', to: 'Buy <it>' }], fault: '' } } } }), h = html('ask');
+  for (const x of ['Question from the Brok app', 'From', 'Only tells you', 'Buy &lt;it&gt;', 'data-w="yes"', 'data-w="keep"']) assert.ok(h.includes(x), x);
+  for (const s of ['yes', 'no', 'gone']) assert.doesNotMatch(html(s), /data-w=/, s);
+});

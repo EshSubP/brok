@@ -11,7 +11,7 @@ import * as W from '../watch.mjs';
 import { get } from '../webread.mjs';
 import { showCard } from '../shown.mjs';
 import { recentMessages } from '../handover.mjs';
-import { callTool } from '../mcp.mjs';
+import { callTool, toolSpecs } from '../mcp.mjs';
 
 // The pages the stand-in for the internet serves, by link: HTML, { status, type, text, url }, or an error to throw.
 const site = {}, MIN = 60_000, LINK = 'https://shop.example/air';
@@ -177,14 +177,89 @@ test('at most 60 watches, and at most 6 notices an hour from one', async () => {
   assert.equal(Object.keys(db.watches).length, 60);
 });
 
-test('a watch can be paused, changed and stopped, by its own Bot or the main one', async () => {
+test('a watch can be paused and stopped, by its own Bot or the main one', async () => {
   fresh(); const { id, w } = await begun(), other = bot();
   await assert.rejects(callTool(other, 'change_watch', { id: w.id, stop: true }), /do not watch anything by that id/);
-  assert.match(await callTool(id, 'change_watch', { id: w.id, tell_when: 'below', value: '900', every_minutes: 1 }), /watched every 5 minutes[\s\S]*under £900/);
   assert.equal(W.OPS['watch-pause']({ id: w.id, paused: true }).on, false);
   assert.match(await callTool(id, 'list_watches', {}), /"on": false/);
   assert.match(await callTool(id, 'change_watch', { id: w.id, stop: true }), /Stopped/);
   assert.deepEqual(W.list(), []);
+});
+
+const asked = (chat, k = -1) => T.list(chat, 0, 99).map(r => r.body.message).filter(m => m?.type === 'watch-change').at(k)?.change;
+const kept = w => structuredClone((({ name, cond, every, then, on }) => ({ name, cond, every, then, on }))(w));
+
+test('a Bot may pause, slow down and stop a watch by itself', async () => {
+  fresh(); const { id, w } = await begun();
+  assert.doesNotMatch(await callTool(id, 'change_watch', { id: w.id, every_minutes: 60 }), /Not changed yet/);
+  await callTool(id, 'change_watch', { id: w.id, on: false });
+  assert.deepEqual([w.every, w.on, asked(id)], [60, false, undefined]);
+  await callTool(id, 'change_watch', { id: w.id, name: w.name, on: false, every_minutes: 60 });
+  assert.equal(asked(id), undefined, 'what is so already is not asked');
+  await callTool(id, 'change_watch', { id: w.id, stop: true });
+  assert.deepEqual(db.watches, {});
+});
+
+for (const [what, args, row, now] of [
+  ['resume', { on: true }, { label: 'Watching', from: 'Paused', to: 'On' }, { on: true }],
+  ['look more often', { every_minutes: 10 }, { label: 'Looks', from: 'every 30 minutes', to: 'every 10 minutes' }, { every: 10 }],
+  ['change the condition', { tell_when: 'below', value: '900' }, { label: 'Tells you when', from: 'It gets cheaper', to: 'It is under £900' }, { cond: { is: 'below', value: 900 } }],
+  ['change what it does then', { then: 'Buy it' }, { label: 'Then', from: 'Only tells you', to: 'Buy it' }, { then: 'Buy it' }],
+  ['rename it', { name: 'Holiday' }, { label: 'Name', from: 'Price of MacBook Air', to: 'Holiday' }, { name: 'Holiday' }],
+]) test(`a Bot that wants to ${what} waits for the user`, async () => {
+  fresh(); const { id, w } = await begun(); if (args.on) W.pause(w.id, true);
+  const was = kept(w);
+  assert.match(await callTool(id, 'change_watch', { id: w.id, ...args }), /Not changed yet[\s\S]*has to agree first/);
+  assert.deepEqual([kept(w), asked(id).status, asked(id).rows], [was, 'ask', [row]]);
+  W.OPS['watch-change-no']({ id: asked(id).id });
+  assert.deepEqual([kept(w), asked(id).status, w.ask], [was, 'no', undefined]);
+  assert.match(notes.at(-1).said, /said no/);
+  await callTool(id, 'change_watch', { id: w.id, ...args });
+  W.OPS['watch-change-yes']({ id: asked(id).id });
+  assert.deepEqual([kept(w), asked(id).status, asked(id).rows, w.ask], [{ ...was, ...now }, 'yes', [row], undefined]);
+  assert.throws(() => W.answerChange(asked(id).id, true), /not open any more/);
+});
+
+test('in one call, what a Bot may do happens at once and the rest waits', async () => {
+  fresh(); const { id, w } = await begun();
+  await callTool(id, 'change_watch', { id: w.id, on: false, every_minutes: 60, then: 'Buy it' });
+  assert.deepEqual([w.on, w.every, w.then, asked(id).rows.map(r => r.label)], [false, 60, '', ['Then']]);
+});
+
+test('a second change replaces the first, and a wrong one leaves it alone', async () => {
+  fresh(); const { id, w } = await begun();
+  await callTool(id, 'change_watch', { id: w.id, then: 'One' }); const first = asked(id).id;
+  await assert.rejects(callTool(id, 'change_watch', { id: w.id, tell_when: 'new', on: false }), /no list there/);
+  assert.deepEqual([w.on, w.ask.id], [true, first]);
+  await callTool(id, 'change_watch', { id: w.id, name: 'Two' });
+  assert.deepEqual([asked(id, 0).status, asked(id).status], ['gone', 'ask']);
+  assert.throws(() => W.answerChange(first, true), /not open any more/);
+  W.answerChange(asked(id).id, true);
+  assert.deepEqual([w.name, w.then], ['Two', '']);
+});
+
+test('no tool lets a Bot say yes to its own change', async () => {
+  fresh(); const { id, w } = await begun(), was = kept(w);
+  await callTool(id, 'change_watch', { id: w.id, then: 'Buy it' }); const ask = asked(id).id;
+  assert.ok(!toolSpecs().some(t => /^watch-|change-yes|answer_change/.test(t.name)));
+  await assert.rejects(callTool(id, 'watch-change-yes', { id: ask }), /unknown tool/);
+  await assert.rejects(callTool(id, 'change_watch', { id: ask, on: true }), /by that id/);
+  await callTool(id, 'change_watch', { id: w.id, then: 'Buy it', yes: true, confirm: true, status: 'yes', ask: null });
+  await callTool(id, 'list_watches', {});
+  assert.throws(() => showCard(id, { title: 'x', parts: [{ text: 'x' }], id: w.ask.row }), /no card with that id/);
+  assert.deepEqual([kept(w), w.ask.want], [was, { then: 'Buy it' }]);
+});
+
+test('the card keeps up with what the user does meanwhile', async () => {
+  fresh(); const { id, w } = await begun(); W.pause(w.id, true);
+  await callTool(id, 'change_watch', { id: w.id, on: true, then: 'Buy it' });
+  W.pause(w.id, false);
+  assert.deepEqual([w.on, asked(id).rows.map(r => r.label)], [true, ['Then']]);
+  W.remove(w.id); assert.equal(asked(id).status, 'gone');
+  const b = await begun(); await callTool(b.id, 'change_watch', { id: b.w.id, tell_when: 'below', value: '900' });
+  b.w.seen.text = 'Sold out';
+  assert.throws(() => W.answerChange(asked(b.id).id, true), /no number there/);
+  assert.deepEqual([b.w.cond.is, asked(b.id).status, /no number/.test(asked(b.id).fault)], ['lower', 'ask', true]);
 });
 
 test('a watch stopped or changed during a look says nothing', async () => {

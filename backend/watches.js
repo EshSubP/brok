@@ -33,6 +33,21 @@
     return `<div class="row" data-morph="w" data-row="${esc(r.id)}" data-draft="${esc(d.id)}" data-st="${st}"><div class="who">${st === 'ask' ? 'Question from the Brok app' : 'Watching'}</div><section class="shown wask">${st === 'ask' ? ask(d, bot) : DONE[st](d, esc(bot))}</section></div>`;
   }
 
+  // A change a Bot wants to a watch the user has already agreed to.
+  const CHANGE = {
+    ask: (c, bot) => `<h4>Change the watch on ${esc(c.name)}?</h4><p class="soft">${bot} would like to change this. ${esc(c.where)}. It stays as it is until you agree.</p>
+      <div class="rows">${c.rows.map(r => `<div class="chg"><b>${esc(r.label)}</b><span>From</span><p>${esc(r.from)}</p><span>To</span><p>${esc(r.to)}</p></div>`).join('')}</div>
+      ${c.fault ? `<p class="bad" role="alert">${esc(c.fault)}</p>` : ''}
+      <div class="btns">${btn('yes', 'Change it', c.id, 'pri')}${btn('keep', 'Leave it as it is', c.id)}</div>`,
+    yes: c => `<p class="soft">You agreed to the change to the watch on ${esc(c.name)}.</p>`,
+    no: c => `<p class="soft">You left the watch on ${esc(c.name)} as it was.</p>`,
+    gone: c => `<p class="soft">This change to the watch on ${esc(c.name)} is no longer open.</p>`,
+  };
+  function changeHtml(r) {
+    const c = r.b.message.change;
+    return `<div class="row" data-morph="w" data-row="${esc(r.id)}" data-st="${c.status}"><div class="who">${c.status === 'ask' ? 'Question from the Brok app' : 'Watching'}</div><section class="shown wask">${CHANGE[c.status](c, esc(byId(c.agentId)?.name || 'Your Bot'))}</section></div>`;
+  }
+
   function state(w) {
     if (w.fault) return w.fault;
     if (!w.on) return 'Paused';
@@ -54,6 +69,7 @@
     part: (v, el) => set(el, { part: v }), every: (v, el) => set(el, { every: +v }),
     is: (v, el) => { const i = v.indexOf('|'); return set(el, { is: v.slice(0, i), value: v.slice(i + 1) }); },
     start: async v => { await saved; await api('watch-start', { id: v }); }, no: v => api('watch-no', { id: v }),
+    yes: v => api('watch-change-yes', { id: v }), keep: v => api('watch-change-no', { id: v }),
     now: v => api('watch-now', { id: v }), pause: (v, el) => api('watch-pause', { id: v, paused: el.dataset.on === '1' }),
     stop: v => confirm('Stop watching this for good?') && api('watch-remove', { id: v }),
   };
@@ -61,5 +77,5 @@
   document.addEventListener('click', e => { const t = e.target.closest('[data-w]'); if (t && !t.disabled) run(() => does[t.dataset.w](t.dataset.v, t)); });
   document.addEventListener('change', e => { const t = e.target.closest('[data-wc]'); if (t) run(() => set(t, t.dataset.wc === 'value' ? { is: t.dataset.v, value: t.value } : { then: t.value })); });
 
-  window.BrokWatch = { askHtml, listHtml, box, news };
+  window.BrokWatch = { askHtml, changeHtml, listHtml, box, news };
 })();

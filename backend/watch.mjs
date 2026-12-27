@@ -3,6 +3,8 @@
 // woken only if it left itself something to do. Nothing is watched before the user has pressed Start watching.
 //
 // An offer is a draft (db.watchDrafts), shown by the card in the row it names. A started one is a watch (db.watches).
+// A Bot may pause, slow down or stop a watch by itself. Any other change it wants waits on the watch (w.ask), with a card
+// of its own, until the user says yes.
 import { db, save, now, rid } from './store.mjs';
 import * as T from './transcript.mjs';
 import * as TH from './threads.mjs';
@@ -217,18 +219,52 @@ function tell(w, what, j) {
 
 // ---- managing ------------------------------------------------------------------------------
 export const out = w => ({ id: w.id, agentId: w.agentId, name: w.name, kind: w.kind, url: w.url || '', where: where(w), often: sayEvery(w.every), tells: sayOf(w), then: w.then, on: w.on, busy: busy.has(w.id), fault: w.fault?.text || '', sees: w.part ? short(w.seen.text, 140) : '',
-  lookedAt: w.lookedAt, changedAt: w.events.at(-1)?.at || 0, events: w.events.slice(-4).reverse() });
+  waits: !!w.ask, lookedAt: w.lookedAt, changedAt: w.events.at(-1)?.at || 0, events: w.events.slice(-4).reverse() });
 export const list = agentId => Object.values(all()).filter(w => db.agents[w.agentId] && (!agentId || w.agentId === agentId)).sort((a, b) => b.createdAt - a.createdAt).map(out);
-export function change(id, x) {
-  const w = all()[id]; if (!w) throw new Error('Nothing is watched there any more.');
-  if (x.is) { w.cond = C.suited(C.condition(x.is, x.value), seenIn(w)); w.seen.met = C.starts(w.cond, w.seen.text); }
-  if (x.every) { w.every = minutes(x.every); w.nextAt = Math.min(w.nextAt, now() + w.every * how.minute); }
-  if (x.then !== undefined) w.then = thenOf(x.then);
-  if (x.name) w.name = short(x.name, LIMITS.title);
-  if (typeof x.on === 'boolean' && x.on !== w.on) { w.on = x.on; if (x.on) { w.nextAt = now(); if (w.kind === 'email') w.seen.at = now(); } }
-  save(); changed(); return out(w);
+// What of want, by the names a watch keeps them under, is not so already.
+const unlike = (w, want) => Object.fromEntries(Object.entries(want).filter(([k, v]) => JSON.stringify(w[k]) !== JSON.stringify(v)));
+// What a Bot asks to change, in the same shape. A condition that could never be met is refused.
+const wanted = (w, x) => unlike(w, {
+  ...(x.name ? { name: short(x.name, LIMITS.title) } : {}), ...(x.is ? { cond: C.suited(C.condition(x.is, x.value), seenIn(w)) } : {}),
+  ...(x.every ? { every: minutes(x.every) } : {}), ...(x.then !== undefined ? { then: thenOf(x.then) } : {}), ...(typeof x.on === 'boolean' ? { on: x.on } : {}),
+});
+function change(w, want) {
+  const { cond, every, on } = want = unlike(w, want);
+  if (cond) { C.suited(cond, seenIn(w)); w.seen.met = C.starts(cond, w.seen.text); }
+  Object.assign(w, want);
+  if (every) w.nextAt = Math.min(w.nextAt, now() + every * how.minute);
+  if (on) { w.nextAt = now(); if (w.kind === 'email') w.seen.at = now(); }
+  save(); changed();
 }
-export function remove(id) { if (all()[id]) { delete all()[id]; save(); changed(); } return { ok: true }; }
+export function pause(id, paused) { const w = all()[id]; if (!w) throw new Error('Nothing is watched there any more.'); change(w, { on: !paused }); refreshAsk(w); return out(w); }
+export function remove(id) { const w = all()[id]; if (w) { delete all()[id]; if (w.ask) endAsk(w, 'gone'); save(); changed(); } return { ok: true }; }
+
+// ---- changes a Bot wants --------------------------------------------------------------------
+const MAY = { on: (w, v) => !v, every: (w, v) => v > w.every };
+const SHOWN_AS = { name: ['Name', (w, v) => v], cond: ['Tells you when', (w, v) => sayOf(w, v)], every: ['Looks', (w, v) => sayEvery(v)], then: ['Then', (w, v) => v || 'Only tells you'], on: ['Watching', (w, v) => v ? 'On' : 'Paused'] };
+const rowsOf = w => Object.entries(unlike(w, w.ask.want)).map(([k, v]) => { const [label, say] = SHOWN_AS[k]; return { label, from: say(w, w[k]), to: say(w, v) }; });
+const changeCard = (w, status) => ({ id: w.ask.id, status, agentId: w.ask.by, name: w.name, where: where(w), rows: w.ask.rows, fault: w.ask.fault || '' });
+const putAsk = (w, status) => { const row = T.entry(w.ask.row); if (row) T.update(row.chat, row, { message: { type: 'watch-change', change: changeCard(w, status) } }); };
+function showAsk(w) { w.ask.rows = rowsOf(w); putAsk(w, 'ask'); }
+// After any other change: what waits may be partly or wholly so by now.
+function refreshAsk(w) { if (w.ask) Object.keys(unlike(w, w.ask.want)).length ? showAsk(w) : endAsk(w, 'gone'); save(); }
+function endAsk(w, status) { putAsk(w, status); delete w.ask; }
+// Only the last thing a Bot asked for can still be said yes to.
+function askChange(by, w, want) {
+  if (w.ask) endAsk(w, 'gone');
+  w.ask = { id: rid('wc_'), by, want }; w.ask.rows = rowsOf(w);
+  w.ask.row = T.append(TH.here(by), { id: rid('watch_'), kind: 'send-message', message: { type: 'watch-change', change: changeCard(w, 'ask') } }).entryId;
+  save(); changed();
+}
+// The user's answer, from the window only.
+export function answerChange(id, yes) {
+  const w = Object.values(all()).find(y => y.ask?.id === id); if (!w) throw new Error('This is not open any more.');
+  const { by, want, row } = w.ask;
+  if (yes) try { change(w, want); } catch (e) { w.ask.fault = e.message; showAsk(w); save(); throw e; }
+  endAsk(w, yes ? 'yes' : 'no'); save(); changed();
+  noteFor?.(by, `watch ${w.id}`, yes ? `The user agreed to the change you asked for. Watch ${w.id} now has it.` : `The user said no to the change you asked for. Watch ${w.id} is as it was.`, T.entry(row)?.chat);
+  return out(w);
+}
 
 function tick() {
   for (const w of Object.values(all())) {
@@ -255,7 +291,7 @@ async function watchFor(a, x) {
     `It sees now: ${outside(short(d.text, 600) || (d.kind === 'email' ? 'New emails from now on' : 'Nothing yet'))}`,
     d.missed ? `Parts on the page: ${outside(d.parts.map(p => short(p.text, 80)).join('\n'))}` : ''].filter(Boolean).join('\n');
 }
-const listed = w => ({ id: w.id, bot: nameOf(w.agentId), name: w.name, where: w.where, link: w.url || undefined, sees: w.sees || undefined, tells: w.tells, looks: w.often, then: w.then || undefined, on: w.on, problem: w.fault || undefined, last_changes: w.events.map(e => `${new Date(e.at).toLocaleString('en-GB')}: ${e.line}`) });
+const listed = w => ({ id: w.id, bot: nameOf(w.agentId), name: w.name, where: w.where, link: w.url || undefined, sees: w.sees || undefined, tells: w.tells, looks: w.often, then: w.then || undefined, on: w.on, waiting: w.waits ? 'A change you asked for waits for the user' : undefined, problem: w.fault || undefined, last_changes: w.events.map(e => `${new Date(e.at).toLocaleString('en-GB')}: ${e.line}`) });
 const WHEN = { type: 'string', enum: C.CONDS, description: 'any change, big change, lower or higher number, below or above value, has or lacks the words in value, new item on a list' };
 export const TOOLS = [
   { name: 'watch_for', description: 'Offer to keep an eye on something for the user and be woken only when it changes. Brok looks by itself on a timer without using any AI, so this is far cheaper than a routine: use it whenever the user wants to know when something changes (a price, stock, a web page, a feed, an email from someone). Pass link for a web page or feed, or from / words for email. For a page, pass part with the exact text now on the page that matters, such as "£1,099", so only that part is watched. Only pages that open without signing in can be watched. The user sees it in the chat and presses Start watching.',
@@ -264,12 +300,16 @@ export const TOOLS = [
     run: watchFor },
   { name: 'list_watches', description: 'What you keep an eye on for the user (the main Bot sees every Bot’s), with the last changes.', inputSchema: { type: 'object', properties: {} },
     run: a => { const l = list(a === db.settings.mainAgentId ? '' : a); return l.length ? outside(JSON.stringify(l.map(listed), null, 1)) : 'Nothing is watched yet.'; } },
-  { name: 'change_watch', description: 'Change, pause or stop something you watch, only when the user asks for it.',
+  { name: 'change_watch', description: 'Change, pause or stop something you watch, only when the user asks for it. Pausing, stopping and looking less often happen at once. Anything else is shown to the user on a card and happens only if they agree.',
     inputSchema: { type: 'object', required: ['id'], properties: { id: str('From list_watches'), stop: { type: 'boolean', description: 'Stop watching for good' }, on: { type: 'boolean', description: 'false pauses it, true starts it again' }, tell_when: WHEN, value: str('For below, above, has, lacks'), every_minutes: { type: 'number' }, then: str('What to do when it changes. Empty means only tell the user'), name: str('') } },
     run: (a, x) => {
-      const { id } = mine(a, x.id); if (x.stop) { remove(id); return `Stopped watching ${id}.`; }
-      const w = change(id, { is: x.tell_when, value: x.value, every: x.every_minutes, then: x.then, on: x.on, name: x.name });
-      return `${id} is ${w.on ? `watched ${w.often}` : 'paused'}. ${outside(`${w.name}. Tells the user when: ${lower(w.tells)}`)}`;
+      const w = mine(a, x.id); if (x.stop) { remove(w.id); return `Stopped watching ${w.id}.`; }
+      const want = Object.entries(wanted(w, { is: x.tell_when, value: x.value, every: x.every_minutes, then: x.then, on: x.on, name: x.name })), may = ([k, v]) => !!MAY[k]?.(w, v);
+      const own = want.filter(may), rest = want.filter(y => !may(y));
+      if (own.length) { change(w, Object.fromEntries(own)); refreshAsk(w); }
+      if (rest.length) askChange(a, w, Object.fromEntries(rest));
+      return [`As it is now, ${w.id} is ${w.on ? `watched ${sayEvery(w.every)}` : 'paused'}. ${outside(`${w.name}. Tells the user when: ${lower(sayOf(w))}`)}`,
+        rest.length ? `Not changed yet: ${rest.map(([k]) => SHOWN_AS[k][0].toLowerCase()).join(', ')}. The user sees this on a card now and has to agree first. Do not say or assume that it is done, and do not ask for it again; you will hear what they chose.` : ''].filter(Boolean).join('\n');
     } },
 ];
 export const OPS = {
@@ -278,6 +318,8 @@ export const OPS = {
   'watch-start': x => start(x.id),
   'watch-no': x => decline(x.id),
   'watch-now': x => look(x.id, true),
-  'watch-pause': x => change(x.id, { on: !x.paused }),
+  'watch-pause': x => pause(x.id, x.paused),
+  'watch-change-yes': x => answerChange(x.id, true),
+  'watch-change-no': x => answerChange(x.id, false),
   'watch-remove': x => remove(x.id),
 };

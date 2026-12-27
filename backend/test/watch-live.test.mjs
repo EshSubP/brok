@@ -25,10 +25,15 @@ test('a Bot offers, the user starts it, the page changes, and the notice is ther
   assert.deepEqual([chat.title, card.by, card.card.parts[0].rows[0]], ['Price of Kettle', 'brok', { label: 'Now', value: '£899', was: '£1,099' }]);
   await until(async () => (await b.said(chat.id)).some(x => x.startsWith('bot: echo: ')), 'the Bot to follow it up there');
   assert.ok(b.heard().some(x => x.includes('What to do now, agreed with the user: Compare the price')));
-  await b.idle(); await sleep(1200); await b.stop();
+  await b.idle();
+  assert.match(await b.tool('change_watch', { id: w.id, then: 'Buy it' }), /Not changed yet/);
+  await sleep(1200); await b.stop();
 
   const again = await boot(t, { ...how, home: b.home });
   assert.equal((await again.api('watches', {})).list[0].id, w.id);
+  const { change } = (await again.rows(b.bot)).find(r => r.message?.type === 'watch-change').message;
+  assert.equal((await again.api('watches', {})).list[0].then, 'Compare the price');
+  assert.equal((await again.api('watch-change-yes', { id: change.id })).then, 'Buy it', 'a change that waited is still open');
   assert.ok((await again.rows(chat.id)).some(r => r.message?.by === 'brok'));
   const seen = looks; await until(() => looks > seen + 1, 'looks after the restart');
 });

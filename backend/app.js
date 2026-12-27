@@ -234,6 +234,7 @@ function renderRow(r) {
     }
     if (m.type === 'app-ask') return BrokApps.askHtml(r);
     if (m.type === 'watch-ask') return BrokWatch.askHtml(r);
+    if (m.type === 'watch-change') return BrokWatch.changeHtml(r);
     const shown = BrokShown.html(r, (byId(m.by) || a)?.name || 'a Bot'); if (shown) return shown;
     const c = card(r); if (c) return `<div class="row" data-row="${esc(r.id)}">${c}</div>`;
     const who = b.author ? `<div class="who">${byId(b.author.id) ? face(byId(b.author.id), 's24') : ''}${esc(b.author.name)}</div>` : '';
