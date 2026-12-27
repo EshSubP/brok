@@ -1,6 +1,9 @@
 import './setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const G = await import('../browsergate.mjs');
@@ -120,6 +123,20 @@ test('everything else passes through untouched, in both directions', () => {
   assert.equal(g.fromEngine(asks), asks, 'a request from the engine is not an answer, even with an id the Bot used');
   assert.equal(g.fromEngine(failed), failed);
   assert.equal(g.fromEngine('not json'), 'not json');
+});
+
+test('a call waits while Brok has the browser open, and an old mark left behind does not count', async t => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gate-')), 'x.hold'); t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+  const waits = async () => { let over = false; const done = G.released(file).then(() => { over = true; }); await new Promise(r => setTimeout(r, 30)); return { waiting: !over, done }; };
+  assert.equal((await waits()).waiting, false);
+  fs.writeFileSync(file, '');
+  const { waiting, done } = await waits();
+  assert.equal(waiting, true);
+  fs.rmSync(file); await done;
+  fs.writeFileSync(file, ''); fs.utimesSync(file, new Date(), new Date(Date.now() - 10 * 60_000));
+  assert.equal((await waits()).waiting, false);
+  const g = G.makeGate();
+  assert.deepEqual([!!g.fromBot(req(1, 'tools/call', { name: 'agent_browser_open' })).drives, !!g.fromBot(req(2, 'tools/list', {})).drives], [true, false], 'only a call uses the browser');
 });
 
 test('run as a process, the gate stands in front of the engine it is given', async t => {
